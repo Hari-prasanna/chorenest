@@ -1,7 +1,9 @@
 <script>
 // The signed-in session on this device: the server-signed token and when it expires. The token is the only thing that
 // identifies the roommate to the server; the page never sends a roommate id. It is kept in localStorage so a reload
-// stays signed in (up to 14 days); if storage is blocked it lasts for this visit only.
+// stays signed in until the server's expiry (30 days from sign-in); if storage is blocked it lasts for this visit only.
+// Only the server ending the session (UNAUTHENTICATED, or an expired temporary password) or Sign out clears it: a
+// network or server error never does.
 const SESSION_STORAGE_KEY = 'chorenest-session';
 const LEGACY_PICK_KEY = 'chorenest-roommate'; // the old, unverified "Who are you?" pick
 // Answers that end this device's session: back to the sign-in screen.

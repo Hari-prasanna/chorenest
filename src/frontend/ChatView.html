@@ -1,0 +1,139 @@
+<script>
+// House Talk: the Chat tab. Data in, HTML strings out; no DOM access and no server calls. Every piece of text that came
+// from a person (message text, names) goes through escapeHtml, so a message can only ever be shown as text.
+const CHAT_MAX_CHARS = 1000;
+const CHAT_GROUP_GAP_MS = 5 * 60 * 1000; // the same author within this time shares one name and avatar
+const CHAT_MESSAGES = {
+  MESSAGE_EMPTY: 'Write something first.',
+  MESSAGE_TOO_LONG: 'That message is too long. Keep it under 1000 characters.',
+  MESSAGE_RATE_LIMITED: 'You’re sending messages very quickly. Wait a moment, then try again.',
+  MESSAGE_NOT_FOUND: 'That message isn’t there any more.',
+  MESSAGE_NOT_YOURS: 'You can only delete your own messages.',
+  BUSY: 'Someone else is saving right now. Try again in a moment.',
+  DATABASE_NOT_SET_UP: 'House Talk isn’t set up yet. Ask the app owner.',
+};
+const CHAT_FALLBACK = 'Something went wrong. Your text is still here, so you can try again.';
+const CHAT_UNCONFIRMED = 'We couldn’t confirm that it was sent. Your text is still here, and sending again is safe: a repeat isn’t posted twice.';
+
+function chatMessage(code) {
+  return Object.prototype.hasOwnProperty.call(CHAT_MESSAGES, code) ? CHAT_MESSAGES[code] : CHAT_FALLBACK;
+}
+
+function isValidChatList(result) {
+  return Boolean(result) && result.ok === true && Array.isArray(result.messages) && (result.next_cursor === null || typeof result.next_cursor === 'string') &&
+    result.messages.every(isValidChatMessage);
+}
+
+function isValidChatMessage(message) {
+  return Boolean(message) && typeof message.message_id === 'string' && message.message_id !== '' && typeof message.text === 'string' &&
+    !isNaN(Date.parse(message.created_at)) && Boolean(message.author) && typeof message.author.roommate_id === 'string' &&
+    (message.author.name === null || typeof message.author.name === 'string') && typeof message.is_yours === 'boolean' && typeof message.can_delete === 'boolean';
+}
+
+// ---------- dates (Berlin) ----------
+
+function chatDayKey(ms) {
+  const day = berlinParts(ms, { year: 'numeric', month: '2-digit', day: '2-digit' });
+  return day.year + '-' + day.month + '-' + day.day;
+}
+
+/** "Today", "Yesterday", or a short date (with the year when it is not this year). */
+function chatDayLabel(ms, nowMs) {
+  const key = chatDayKey(ms);
+  if (key === chatDayKey(nowMs)) return 'Today';
+  if (key === chatDayKey(nowMs - 24 * 60 * 60 * 1000)) return 'Yesterday';
+  const day = berlinParts(ms, SHORT_DAY);
+  const label = day.weekday + ' ' + day.day + ' ' + day.month;
+  return berlinParts(ms, { year: 'numeric' }).year === berlinParts(nowMs, { year: 'numeric' }).year ? label : label + ' ' + berlinParts(ms, { year: 'numeric' }).year;
+}
+
+function chatTime(ms) {
+  const time = berlinParts(ms, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return time.hour + ':' + time.minute;
+}
+
+// ---------- messages ----------
+
+function renderChatMessage(message, flags) {
+  const ms = Date.parse(message.created_at);
+  const person = { roommate_id: message.author.roommate_id, name: message.author.name || '' };
+  const id = escapeHtml(message.message_id);
+  const footer = flags.confirming
+    ? '<span class="chat-confirm" role="alert">Delete this message? ' +
+      '<button class="button button-small button-danger-solid" type="button" data-action="chat-delete-confirm" data-message-id="' + id + '">Delete</button>' +
+      '<button class="button button-small button-quiet" type="button" data-action="chat-delete-cancel" autofocus>Keep it</button></span>'
+    : '<span class="chat-foot"><time datetime="' + escapeHtml(message.created_at) + '">' + escapeHtml(chatTime(ms)) + '</time>' +
+      (message.is_yours && message.can_delete
+        ? '<button class="chat-delete" type="button" data-action="chat-delete" data-message-id="' + id + '" aria-label="Delete message">' + icon('trash') + '</button>'
+        : '') + '</span>';
+  return '<li class="chat-msg' + (message.is_yours ? ' is-mine' : '') + (flags.showAuthor ? ' has-author' : '') + '" data-message-id="' + id + '">' +
+    (message.is_yours ? '' : flags.showAuthor ? avatar(person, 'sm') : '<span class="chat-avatar-gap" aria-hidden="true"></span>') +
+    '<div class="chat-bubble">' +
+    (flags.showAuthor && !message.is_yours ? '<span class="chat-name">' + escapeHtml(displayName(person)) + '</span>' : '') +
+    '<p class="chat-text">' + escapeHtml(message.text) + '</p>' + footer + '</div></li>';
+}
+
+/**
+ * The list's content. view: { status: 'loading' | 'ready' | 'error' | 'network', messages, hasMore, loadingOlder, pendingDelete, nowMs }.
+ * Date separators and name groups are worked out here, oldest first.
+ */
+function renderChatMessages(view) {
+  if (view.status === 'loading') return '<li class="chat-state" role="status"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></li>';
+  if (view.status === 'error' || view.status === 'network') {
+    return '<li class="chat-state"><section class="card state state-compact"><h3>Couldn’t load the chat</h3><p>' +
+      (view.status === 'network' ? 'Check your connection and try again.' : 'Try again in a moment.') + '</p>' +
+      '<button class="button" type="button" data-action="chat-retry">Try again</button></section></li>';
+  }
+  const top = view.hasMore
+    ? '<li class="chat-older"><button class="button button-quiet button-small" type="button" data-action="chat-older"' + (view.loadingOlder ? ' disabled' : '') + '>' +
+      (view.loadingOlder ? 'Loading…' : 'Load older messages') + '</button></li>'
+    : '<li class="chat-older chat-start">' + (view.messages.length ? 'The start of the conversation' : 'No messages yet. Say hi to the house.') + '</li>';
+  let html = top;
+  let previous = null;
+  view.messages.forEach(function (message) {
+    const ms = Date.parse(message.created_at);
+    const newDay = !previous || chatDayKey(Date.parse(previous.created_at)) !== chatDayKey(ms);
+    if (newDay) html += '<li class="chat-day" role="separator"><span>' + escapeHtml(chatDayLabel(ms, view.nowMs)) + '</span></li>';
+    const showAuthor = newDay || previous.author.roommate_id !== message.author.roommate_id || ms - Date.parse(previous.created_at) > CHAT_GROUP_GAP_MS;
+    html += renderChatMessage(message, { showAuthor: showAuthor, confirming: view.pendingDelete === message.message_id });
+    previous = message;
+  });
+  return html;
+}
+
+function renderChatNotice(notice) {
+  return notice ? '<p class="notice notice-' + escapeHtml(notice.kind) + '" role="' + (notice.kind === 'error' ? 'alert' : 'status') + '">' + escapeHtml(notice.text) + '</p>' : '';
+}
+
+// The emoji picker's choices, as code points (the page has no decorative emojis: these appear only when the picker is open,
+// and only in the message box). A sequence is more than one code point, for example a heart and its variation selector.
+const CHAT_EMOJI_CODES = [
+  [0x1F600], [0x1F602], [0x1F642], [0x1F609], [0x1F60D], [0x1F970], [0x1F60E], [0x1F914], [0x1F605], [0x1F62C], [0x1F648], [0x1F973],
+  [0x1F917], [0x1F622], [0x1F62D], [0x1F621], [0x1F634], [0x1F64F], [0x1F44D], [0x1F44E], [0x1F44F], [0x1F64C], [0x1F4AA], [0x1F44B],
+  [0x1F91D], [0x1F440], [0x1F389], [0x1F525], [0x2728], [0x2764, 0xFE0F], [0x1F494], [0x2705], [0x274C], [0x23F0], [0x1F9F9], [0x1F9FD],
+  [0x1F9FA], [0x1F5D1, 0xFE0F], [0x1F6BF], [0x1F9FC], [0x1F355], [0x2615], [0x1F37B], [0x1F3E0], [0x1F6D2], [0x1F95B], [0x1F9FB],
+];
+
+/** The picker's buttons: one per emoji. Drawn only while the picker is open. */
+function renderChatEmojiPanel() {
+  return CHAT_EMOJI_CODES.map(function (codes) {
+    const emoji = String.fromCodePoint.apply(null, codes);
+    return '<button class="emoji-choice" type="button" data-action="chat-emoji" data-emoji="' + emoji + '">' + emoji + '</button>';
+  }).join('');
+}
+
+/** The whole tab, built once: heading, the list, a notice line and the composer. `draft` is the unsent text. */
+function renderChatShell(view, draft) {
+  return '<section class="chat" aria-label="House Talk">' +
+    '<div class="chat-head"><h2 class="panel-title">House Talk</h2><p class="vacation-intro">Everyone in the house can read this. Keep it friendly.</p></div>' +
+    '<ul class="chat-list" id="chat-list" role="log" aria-live="polite" aria-label="Messages">' + renderChatMessages(view) + '</ul>' +
+    '<div class="chat-status" id="chat-status">' + renderChatNotice(view.notice) + '</div>' +
+    '<div class="emoji-panel" id="chat-emoji" role="group" aria-label="Emoji" hidden></div>' +
+    '<div class="chat-composer">' +
+    '<textarea class="text-input chat-input" id="chat-input" rows="1" maxlength="' + CHAT_MAX_CHARS + '" placeholder="Message the house" aria-label="Message the house" ' +
+    'autocomplete="off" autocapitalize="sentences" enterkeyhint="send">' + escapeHtml(draft || '') + '</textarea>' +
+    '<button class="button button-quiet emoji-button" id="chat-emoji-toggle" type="button" data-action="chat-emoji-toggle" aria-label="Emoji" aria-expanded="false" aria-controls="chat-emoji">' + icon('smile') + '</button>' +
+    '<button class="button chat-send" id="chat-send" type="button" data-action="chat-send" aria-label="Send message"' + (view.sending ? ' disabled' : '') + '>' + icon('send') + '</button>' +
+    '</div></section>';
+}
+</script>

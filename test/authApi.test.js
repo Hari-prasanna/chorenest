@@ -44,7 +44,7 @@ test('signIn returns a session and the viewer, and nothing else about the accoun
   const result = call(project, 'signIn', { username: 'Alex', password: PASSWORD });
   assert.deepEqual(Object.keys(result).sort(), ['ok', 'session', 'viewer']);
   assert.deepEqual(Object.keys(result.session).sort(), ['expires_at', 'token']);
-  assert.equal(result.session.expires_at, new Date(NOW.getTime() + 14 * DAY).toISOString());
+  assert.equal(result.session.expires_at, new Date(NOW.getTime() + 30 * DAY).toISOString(), 'a fixed 30-day session');
   assert.deepEqual(result.viewer, { roommate_id: ALEX, name: 'Alex Example', role: 'ADMIN', must_change_password: false });
   assert.doesNotMatch(JSON.stringify(result), /pbkdf2|password_hash|session_version|alex@example\.com|ALX-001/);
   assert.equal(code(call(project, 'getRotationSchedule', { token: result.session.token })), 'OK');
@@ -121,7 +121,7 @@ const HOUSEHOLD = {
   getRotationSchedule: () => ({}),
   listVacations: () => ({}),
   markCleaned: () => ({ rotation_id: '44444444-4444-4444-8444-444444444444', due_at: '2026-01-18T23:00:00.000Z' }),
-  saveVacation: () => ({ start_date: '2026-02-01', return_date: '2026-02-03' }),
+  saveVacation: () => ({ start_date: '2026-06-01', return_date: '2026-06-03' }),
   cancelVacation: () => ({ vacation_id: 'v1' }),
   updateVacation: () => ({ vacation_id: 'v1', start_date: '2026-02-01', return_date: '2026-02-03', seen_start: NOW.toISOString(), seen_return: NOW.toISOString() }),
   endVacation: () => ({ vacation_id: 'v1', seen_start: NOW.toISOString(), seen_return: NOW.toISOString() }),
@@ -157,8 +157,10 @@ test('every household API refuses a missing, forged, expired, revoked or foreign
   }
   assert.equal(spreadsheet.snapshot(), before);
 
-  const twoWeeks = app(spreadsheet, { now: new Date(NOW.getTime() + 14 * DAY) });
-  for (const [name, body] of Object.entries(HOUSEHOLD)) assert.equal(code(call(twoWeeks, name, { token: valid, ...body() })), 'UNAUTHENTICATED', `${name}: expired after 14 days`);
+  const almostMonth = app(spreadsheet, { now: new Date(NOW.getTime() + 30 * DAY - 1) });
+  assert.equal(code(call(almostMonth, 'getRotationSchedule', { token: valid })), 'OK', 'still valid just before 30 days');
+  const month = app(spreadsheet, { now: new Date(NOW.getTime() + 30 * DAY) });
+  for (const [name, body] of Object.entries(HOUSEHOLD)) assert.equal(code(call(month, name, { token: valid, ...body() })), 'UNAUTHENTICATED', `${name}: expired after 30 days`);
 
   project.get('SheetDb').update('ROOMMATES', ALEX, { session_version: 1 });
   for (const [name, body] of Object.entries(HOUSEHOLD)) assert.equal(code(call(project, name, { token: valid, ...body() })), 'UNAUTHENTICATED', `${name}: revoked`);

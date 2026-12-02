@@ -18,8 +18,10 @@ const panels = {
   vacation: document.getElementById('panel-vacation'),
   swaps: document.getElementById('panel-swaps'),
   history: document.getElementById('panel-history'),
+  chat: document.getElementById('panel-chat'),
   admin: document.getElementById('panel-admin'), // not a tab: opened from Profile, for ADMIN only
 };
+const scrollElement = document.getElementById('scroll'); // the one region that scrolls; the header and the section bar stay put
 let currentSchedule = null;
 let viewer = null; // { roommate_id, name, role, must_change_password } as reported by the server
 let authBusy = false;
@@ -143,6 +145,14 @@ function resetSignedInState() {
   memberRequestId++;
   memberDialog.innerHTML = '';
   setAvatarDirectory([]);
+  stopChatPolling();
+  chat = newChatState();
+  chatDraft = '';
+  chatShellReady = false;
+  chatEmojiOpen = false;
+  panels.chat.innerHTML = '';
+  scrollElement.setAttribute('data-view', 'schedule');
+  document.documentElement.setAttribute('data-view', 'schedule');
   photoPrompt = null;
   photo = null;
   photoRequestId++;
@@ -342,9 +352,13 @@ function selectTab(tab) {
     panels[name].hidden = name !== tab;
   });
   panels.admin.hidden = true;
+  scrollElement.setAttribute('data-view', tab); // Chat fills the region and scrolls its own list; the others scroll the region
+  document.documentElement.setAttribute('data-view', tab);
   Array.from(tabsElement.querySelectorAll('[data-tab]')).forEach(function (button) {
     button.setAttribute('aria-current', button.getAttribute('data-tab') === tab ? 'page' : 'false');
   });
+  if (tab === 'chat') showChat();
+  else stopChatPolling();
   if (tab === 'schedule' && currentSchedule && !saving && Date.now() - loadedAt > STALE_AFTER_MS) loadSchedule();
   if (tab === 'vacation' && vacationStatus === 'ready' && !vacationBusy && Date.now() - vacationsLoadedAt > STALE_AFTER_MS) loadVacations();
   if (tab === 'swaps' && (swapStatus === 'idle' || (swapStatus === 'ready' && !swapBusy && Date.now() - swapsLoadedAt > STALE_AFTER_MS))) loadSwaps();
@@ -364,9 +378,19 @@ function dismissBetaNotice() {
   betaNotice.hidden = true;
 }
 
+// The menu opens right under the profile button, aligned to its right edge.
+function placeProfileMenu() {
+  if (!profileDialog.style || typeof profileButton.getBoundingClientRect !== 'function') return;
+  const box = profileButton.getBoundingClientRect();
+  if (!box || !box.width) return;
+  profileDialog.style.top = Math.round(box.bottom + 8) + 'px';
+  profileDialog.style.right = Math.max(8, Math.round(window.innerWidth - box.right)) + 'px';
+}
+
 function openProfile() {
   if (!viewer) return;
-  profileDialog.innerHTML = renderProfileDialog(viewer);
+  profileDialog.innerHTML = renderProfileDialog(viewer, themeChoice);
+  placeProfileMenu();
   if (!profileDialog.open) profileDialog.showModal();
 }
 
@@ -1020,6 +1044,381 @@ photoDialog.addEventListener('cancel', function (event) {
   if (!(photo && (photo.stage === 'uploading' || photo.stage === 'deleting' || photo.stage === 'working'))) closePhoto();
 });
 
+// ---------- House Talk (the server checks the session, the author and the rate limit on every call) ----------
+
+const CHAT_REFRESH_MS = 30 * 1000;
+const CHAT_NEAR_BOTTOM_PX = 80;
+const CHAT_INPUT_MAX_PX = 144;
+let chat = newChatState();
+let chatDraft = ''; // the unsent text, kept across failures, refreshes and tab switches
+let chatTimer = null;
+let chatShellReady = false;
+let chatEmojiOpen = false;
+
+function newChatState() {
+  return { status: 'idle', messages: [], nextCursor: null, requesting: false, loadingOlder: false, sending: false, deleting: false, notice: null, pendingDelete: null, loadedAt: 0 };
+}
+
+function chatView() {
+  return {
+    status: chat.status === 'idle' ? 'loading' : chat.status,
+    messages: chat.messages,
+    hasMore: chat.nextCursor !== null,
+    loadingOlder: chat.loadingOlder,
+    pendingDelete: chat.pendingDelete,
+    sending: chat.sending,
+    notice: chat.notice,
+    nowMs: Date.now(),
+  };
+}
+
+/** Chat is only worked on while it is the tab in front, the page is visible and someone is signed in. */
+function chatActive() {
+  return Boolean(viewer) && !panels.chat.hidden && !document.hidden;
+}
+
+function startChatPolling() {
+  if (chatTimer !== null || typeof setInterval !== 'function') return;
+  chatTimer = setInterval(function () {
+    if (chatActive()) refreshChat();
+  }, CHAT_REFRESH_MS);
+}
+
+function stopChatPolling() {
+  if (chatTimer === null) return;
+  clearInterval(chatTimer);
+  chatTimer = null;
+}
+
+function autosizeChatInput() {
+  const input = document.getElementById('chat-input');
+  if (!input || !input.style) return;
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight || 0, CHAT_INPUT_MAX_PX) + 'px';
+}
+
+/** Redraws the messages. 'bottom' goes to the newest, 'stick' stays at the bottom only if you were there, 'older' keeps
+ *  what you were reading when older messages arrive above it, 'keep' leaves the scroll position alone. */
+function paintChatList(mode) {
+  const list = document.getElementById('chat-list');
+  if (!list) return;
+  const previousTop = list.scrollTop || 0;
+  const previousHeight = list.scrollHeight || 0;
+  const wasAtBottom = previousHeight - previousTop - (list.clientHeight || 0) <= CHAT_NEAR_BOTTOM_PX;
+  list.innerHTML = renderChatMessages(chatView());
+  if (mode === 'bottom' || (mode === 'stick' && wasAtBottom)) list.scrollTop = list.scrollHeight;
+  else if (mode === 'older') list.scrollTop = previousTop + ((list.scrollHeight || 0) - previousHeight);
+  else list.scrollTop = previousTop;
+}
+
+function paintChatComposer() {
+  const status = document.getElementById('chat-status');
+  if (status) status.innerHTML = renderChatNotice(chat.notice);
+  const send = document.getElementById('chat-send');
+  if (send) send.disabled = chat.sending;
+}
+
+// The emoji picker sits above the message box. It is drawn only while open; the list stays at the bottom if it was there.
+function setChatEmoji(open) {
+  const panel = document.getElementById('chat-emoji');
+  const toggle = document.getElementById('chat-emoji-toggle');
+  if (!panel || !toggle || chatEmojiOpen === open) return;
+  const list = document.getElementById('chat-list');
+  const wasAtBottom = Boolean(list) && (list.scrollHeight || 0) - (list.scrollTop || 0) - (list.clientHeight || 0) <= CHAT_NEAR_BOTTOM_PX;
+  chatEmojiOpen = open;
+  panel.innerHTML = open ? renderChatEmojiPanel() : '';
+  panel.hidden = !open;
+  toggle.setAttribute('aria-expanded', String(open));
+  if (list && wasAtBottom) list.scrollTop = list.scrollHeight;
+}
+
+// Puts an emoji into the message box at the cursor (or in place of the selection; at the end if the box is not focused),
+// whole, so a sequence such as a heart with its variation selector stays together. The box never loses its text or focus.
+function insertChatEmoji(emoji) {
+  const input = document.getElementById('chat-input');
+  if (!input || typeof emoji !== 'string' || emoji === '') return;
+  const value = input.value;
+  const focused = document.activeElement === input && typeof input.selectionStart === 'number';
+  const start = focused ? input.selectionStart : value.length;
+  const end = focused ? input.selectionEnd : value.length;
+  const next = value.slice(0, start) + emoji + value.slice(end);
+  if (next.length > CHAT_MAX_CHARS) return;
+  input.value = next;
+  if (input.setSelectionRange) input.setSelectionRange(start + emoji.length, start + emoji.length);
+  chatDraft = next;
+  autosizeChatInput();
+}
+
+function showChat() {
+  if (!chatShellReady) {
+    panels.chat.innerHTML = renderChatShell(chatView(), chatDraft);
+    chatShellReady = true;
+    autosizeChatInput();
+  }
+  if (chat.status === 'idle') loadChat();
+  else if (Date.now() - chat.loadedAt > CHAT_REFRESH_MS) refreshChat();
+  startChatPolling();
+}
+
+/** One list request at a time: the first load, a background refresh and "Load older" never overlap. */
+function chatList(request, onResult, onFailure) {
+  chat.requesting = true;
+  const epoch = sessionEpoch;
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch) return;
+      chat.requesting = false;
+      if (handleSessionRefusal(result)) return;
+      onResult(result);
+    })
+    .withFailureHandler(function () {
+      if (epoch !== sessionEpoch) return;
+      chat.requesting = false;
+      onFailure();
+    })
+    .listMessages(Object.assign({ token: sessionToken() }, request));
+}
+
+function loadChat() {
+  if (chat.requesting) return;
+  chat.status = 'loading';
+  paintChatList('keep');
+  chatList({}, function (result) {
+    if (!isValidChatList(result)) {
+      chat.status = 'error';
+      paintChatList('keep');
+      return;
+    }
+    chat.messages = result.messages;
+    chat.nextCursor = result.next_cursor;
+    chat.status = 'ready';
+    chat.loadedAt = Date.now();
+    paintChatList('bottom');
+  }, function () {
+    chat.status = 'network';
+    paintChatList('keep');
+  });
+}
+
+/** Background refresh: the newest page replaces the tail of what is loaded, older loaded messages stay, and a failure is silent. */
+function refreshChat() {
+  if (chat.requesting || chat.status !== 'ready' || !chatActive()) return;
+  chatList({}, function (result) {
+    if (!isValidChatList(result)) return;
+    mergeLatestChat(result);
+    chat.loadedAt = Date.now();
+    paintChatList('stick');
+  }, function () {});
+}
+
+function mergeLatestChat(result) {
+  const page = result.messages;
+  if (!page.length) {
+    chat.messages = [];
+    chat.nextCursor = null;
+    return;
+  }
+  const ids = {};
+  page.forEach(function (message) {
+    ids[message.message_id] = true;
+  });
+  const first = chat.messages.findIndex(function (message) {
+    return ids[message.message_id] === true;
+  });
+  const newest = Date.parse(page[page.length - 1].created_at);
+  // A message sent while this request was on its way is newer than the page and must not vanish until the next refresh.
+  const sentMeanwhile = chat.messages.filter(function (message) {
+    return ids[message.message_id] !== true && Date.parse(message.created_at) > newest;
+  });
+  if (first === -1) {
+    chat.messages = page.concat(sentMeanwhile);
+    chat.nextCursor = result.next_cursor;
+  } else {
+    chat.messages = chat.messages.slice(0, first).concat(page, sentMeanwhile);
+  }
+}
+
+function loadOlderChat() {
+  if (chat.requesting || chat.nextCursor === null || chat.status !== 'ready') return;
+  chat.loadingOlder = true;
+  chat.notice = null;
+  paintChatList('keep');
+  paintChatComposer();
+  chatList({ before: chat.nextCursor }, function (result) {
+    chat.loadingOlder = false;
+    if (!isValidChatList(result)) {
+      chat.notice = { kind: 'error', text: 'Couldn’t load older messages. Try again.' };
+      paintChatList('keep');
+      paintChatComposer();
+      return;
+    }
+    const known = {};
+    chat.messages.forEach(function (message) {
+      known[message.message_id] = true;
+    });
+    chat.messages = result.messages.filter(function (message) {
+      return known[message.message_id] !== true;
+    }).concat(chat.messages);
+    chat.nextCursor = result.next_cursor;
+    paintChatList('older');
+  }, function () {
+    chat.loadingOlder = false;
+    chat.notice = { kind: 'error', text: 'Couldn’t load older messages. Check your connection and try again.' };
+    paintChatList('keep');
+    paintChatComposer();
+  });
+}
+
+// A send never clears the text until the server says it was stored; a repeat of the same text is safe (the server
+// recognises it), and a second tap while one is on its way does nothing.
+function sendChat() {
+  const input = document.getElementById('chat-input');
+  if (!input || chat.sending || chat.status !== 'ready') return;
+  const typed = input.value;
+  chatDraft = typed;
+  if (!typed.trim()) return;
+  chat.sending = true;
+  chat.notice = null;
+  paintChatComposer();
+  const epoch = sessionEpoch;
+  const finish = function (notice) {
+    chat.sending = false;
+    chat.notice = notice;
+    paintChatComposer();
+  };
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
+      if (result && result.ok === true && isValidChatMessage(result.message)) {
+        if (input.value === typed) {
+          input.value = '';
+          chatDraft = '';
+          autosizeChatInput();
+        }
+        if (!chat.messages.some(function (message) {
+          return message.message_id === result.message.message_id;
+        })) chat.messages = chat.messages.concat([result.message]);
+        finish(null);
+        setChatEmoji(false);
+        paintChatList('bottom');
+        return;
+      }
+      finish({ kind: 'error', text: chatMessage(errorCodeOf(result)) });
+    })
+    .withFailureHandler(function () {
+      if (epoch === sessionEpoch) finish({ kind: 'info', text: CHAT_UNCONFIRMED });
+    })
+    .sendMessage({ token: sessionToken(), text: typed });
+}
+
+function askDeleteChat(messageId) {
+  const message = chat.messages.filter(function (candidate) {
+    return candidate.message_id === messageId;
+  })[0];
+  if (!message || !message.is_yours || !message.can_delete || chat.deleting) return;
+  chat.pendingDelete = messageId;
+  paintChatList('keep');
+}
+
+function cancelDeleteChat() {
+  chat.pendingDelete = null;
+  paintChatList('keep');
+}
+
+function confirmDeleteChat() {
+  const messageId = chat.pendingDelete;
+  if (!messageId || chat.deleting) return;
+  chat.deleting = true;
+  const epoch = sessionEpoch;
+  const finish = function (notice, removed) {
+    chat.deleting = false;
+    chat.pendingDelete = null;
+    chat.notice = notice;
+    if (removed) {
+      chat.messages = chat.messages.filter(function (message) {
+        return message.message_id !== messageId;
+      });
+    }
+    paintChatList('keep');
+    paintChatComposer();
+  };
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
+      const code = errorCodeOf(result);
+      if (!code) finish(null, true);
+      else finish({ kind: 'error', text: chatMessage(code) }, code === 'MESSAGE_NOT_FOUND');
+    })
+    .withFailureHandler(function () {
+      if (epoch === sessionEpoch) finish({ kind: 'info', text: 'We couldn’t confirm that it was deleted. Check the chat before trying again.' }, false);
+    })
+    .deleteMessage({ token: sessionToken(), message_id: messageId });
+}
+
+panels.chat.addEventListener('click', function (event) {
+  const action = actionOf(event);
+  const source = carrier(event, '[data-action]');
+  const messageId = source ? source.getAttribute('data-message-id') : null;
+  if (action === 'chat-send') sendChat();
+  if (action === 'chat-emoji-toggle') setChatEmoji(!chatEmojiOpen);
+  if (action === 'chat-emoji') insertChatEmoji(source.getAttribute('data-emoji'));
+  if (action === 'chat-older') loadOlderChat();
+  if (action === 'chat-retry') {
+    chat.status = 'idle';
+    loadChat();
+  }
+  if (action === 'chat-delete') askDeleteChat(messageId);
+  if (action === 'chat-delete-confirm') confirmDeleteChat();
+  if (action === 'chat-delete-cancel') cancelDeleteChat();
+});
+
+// Pressing an emoji or the emoji button must not take focus from the message box (that would close a phone keyboard and lose the cursor).
+panels.chat.addEventListener('mousedown', function (event) {
+  const action = actionOf(event);
+  if ((action === 'chat-emoji' || action === 'chat-emoji-toggle') && event.preventDefault) event.preventDefault();
+});
+
+// Typing only updates the draft and the box height: the composer is never redrawn, so the caret and the keyboard stay.
+panels.chat.addEventListener('input', function () {
+  const input = document.getElementById('chat-input');
+  if (input) chatDraft = input.value;
+  autosizeChatInput();
+});
+
+// Ctrl or Command with Enter sends; a plain Enter is a new line (on a phone that is what the keyboard expects).
+panels.chat.addEventListener('keydown', function (event) {
+  if (event && event.key === 'Escape' && chatEmojiOpen) setChatEmoji(false);
+  if (event && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    if (event.preventDefault) event.preventDefault();
+    sendChat();
+  }
+});
+
+if (document.addEventListener) {
+  document.addEventListener('visibilitychange', function () {
+    if (chatActive() && chat.status === 'ready' && Date.now() - chat.loadedAt > CHAT_REFRESH_MS) refreshChat();
+  });
+}
+
+/**
+ * The visible area shrinks when a phone keyboard opens. The shell follows the visual viewport then, so the composer
+ * stays above the keyboard, and the section bar and header make room (see Styles.html, data-keyboard).
+ */
+function syncViewport() {
+  const viewport = window.visualViewport;
+  const root = document.documentElement;
+  if (!viewport || !root || !root.style) return;
+  const open = window.innerHeight - viewport.height > 120;
+  if (open) root.style.setProperty('--app-height', Math.round(viewport.height) + 'px');
+  else root.style.removeProperty('--app-height');
+  root.setAttribute('data-keyboard', open ? 'open' : 'closed');
+}
+
+if (window.visualViewport && window.visualViewport.addEventListener) {
+  window.visualViewport.addEventListener('resize', syncViewport);
+  window.visualViewport.addEventListener('scroll', syncViewport);
+}
+
 // ---------- history (read-only) ----------
 
 function renderHistoryView() {
@@ -1370,6 +1769,9 @@ function openAdmin() {
     button.setAttribute('aria-current', 'false');
   });
   panels.admin.hidden = false;
+  stopChatPolling();
+  scrollElement.setAttribute('data-view', 'admin');
+  document.documentElement.setAttribute('data-view', 'admin');
   adminNotice = null;
   loadAccounts();
 }
@@ -1702,6 +2104,9 @@ profileButton.addEventListener('click', function () {
 });
 
 profileDialog.addEventListener('click', function (event) {
+  if (event.target === profileDialog) profileDialog.close(); // a tap outside the menu
+  const choice = carrier(event, '[data-choice]');
+  if (choice) chooseTheme(choice.getAttribute('data-choice'));
   const action = actionOf(event);
   if (action === 'close-profile') profileDialog.close();
   if (action === 'open-admin') openAdmin();

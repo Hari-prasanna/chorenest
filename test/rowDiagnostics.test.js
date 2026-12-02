@@ -10,7 +10,7 @@ const { asSignedIn } = require('./support/appsScript');
 const ALEX = FIXTURES.ROOMMATES[0].roommate_id;
 const ALEX_SLOT = FIXTURES.ROTATION[0].rotation_id;
 const NOW = new Date('2026-01-13T12:00:00Z');
-const ALL_SHEETS = ['ROOMMATES', 'ROTATION', 'CLEANING_LOGS', 'SWAPS', 'VACATIONS'];
+const ALL_SHEETS = ['ROOMMATES', 'ROTATION', 'CLEANING_LOGS', 'SWAPS', 'VACATIONS', 'MESSAGES'];
 const due = (n) => new Date(Date.UTC(2026, 0, 11 + 7 * n, 23)); // Monday 00:00 Berlin after weekend n
 let counter = 0;
 const uuid = () => `eeeeeeee-eeee-4eee-8eee-${String(++counter).padStart(12, '0')}`;

@@ -38,27 +38,27 @@ const state = (project) => (project.properties.REMINDER_STATE ? JSON.parse(proje
 
 test('installing creates exactly one Friday trigger at 9:00 Berlin, replacing any earlier one; removing deletes it', () => {
   const project = app(database(), { maintenance: true });
-  assert.match(project.get('installFridayReminder')(), /every Friday between 9:00 and 10:00 Berlin time/);
-  project.get('installFridayReminder')();
+  assert.match(project.get('installFridayReminder_')(), /every Friday between 9:00 and 10:00 Berlin time/);
+  project.get('installFridayReminder_')();
   assert.equal(project.triggers.length, 1, 'installing again does not add a second trigger');
   assert.deepEqual(plain(project.triggers[0].spec), { weekDay: 'FRIDAY', hour: 9, timeZone: 'Europe/Berlin' });
   assert.equal(project.triggers[0].handler, 'runFridayReminder');
   assert.deepEqual(project.fetches, [], 'installing sends nothing');
   assert.equal(state(project), null);
-  assert.equal(project.get('removeFridayReminder')(), 'Friday reminder removed.');
+  assert.equal(project.get('removeFridayReminder_')(), 'Friday reminder removed.');
   assert.equal(project.triggers.length, 0);
-  assert.equal(project.get('removeFridayReminder')(), 'There was no Friday reminder to remove.');
+  assert.equal(project.get('removeFridayReminder_')(), 'There was no Friday reminder to remove.');
 
   for (const options of [{ maintenance: false }, { activeUser: 'roommate@example.com' }]) {
     const closed = loadProject({ properties: { ENVIRONMENT: 'DEV' }, maintenance: true, ...options, ...(options.maintenance === false ? { maintenance: false } : {}) });
-    assert.throws(() => closed.get('installFridayReminder')());
+    assert.throws(() => closed.get('installFridayReminder_')());
     assert.equal(closed.triggers.length, 0);
   }
 });
 
 test('the trigger handler refuses anything but this project’s own reminder trigger, so a browser call does nothing', () => {
   const project = app(database(), { maintenance: true });
-  project.get('installFridayReminder')();
+  project.get('installFridayReminder_')();
   const handler = project.get('runFridayReminder');
   for (const event of [undefined, null, {}, 'x', { triggerUid: '' }, { triggerUid: 'guessed-123' }, { triggerUid: 42 }]) {
     assert.deepEqual(plain(handler(event)), { ok: false, error: 'NOT_A_TRIGGER' });
@@ -114,7 +114,7 @@ test('the run acts only on a Berlin Friday morning (08:30-12:00), in winter and 
   }
   // A valid trigger event does not bypass the time check.
   const early = app(database(), { now: new Date('2026-01-16T06:00:00Z'), maintenance: true });
-  early.get('installFridayReminder')();
+  early.get('installFridayReminder_')();
   assert.equal(plain(early.get('runFridayReminder')({ triggerUid: early.triggers[0].uid })).skipped, 'OUTSIDE_WINDOW');
   assert.deepEqual(early.fetches, []);
 });

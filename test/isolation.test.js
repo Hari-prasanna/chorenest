@@ -21,7 +21,7 @@ const declared = (source) => [...source.matchAll(/^function ([A-Za-z0-9_]+)\(/gm
 const browserCallable = (files) => files.flatMap((file) => declared(read(`src/backend/${file}`))).filter((name) => !name.endsWith('_')).sort();
 
 const NOW = new Date('2026-01-13T12:00:00Z'); // the fixture turn (Sam's, covered by Alex) is open
-const ALL_SHEETS = ['ROOMMATES', 'ROTATION', 'CLEANING_LOGS', 'SWAPS', 'VACATIONS'];
+const ALL_SHEETS = ['ROOMMATES', 'ROTATION', 'CLEANING_LOGS', 'SWAPS', 'VACATIONS', 'MESSAGES'];
 
 function database({ marker = 'DEV', sheets = {}, ...options } = {}) {
   const values = Object.fromEntries(ALL_SHEETS.map((name) => [name, fixtureSheet(name)]));
@@ -52,8 +52,8 @@ test('the browser can call exactly the page and sign-in functions; maintenance l
   // Sign-in, password change and sign-out; then the schedule, cleaning and vacations, each behind a session.
   assert.deepEqual(browserCallable(files), [
     'acceptSwap', 'adminAddRoommate', 'adminChangeRole', 'adminDisableSignIn', 'adminEndSessions', 'adminListAccounts', 'adminProvisionAccount', 'adminResetSignIn',
-    'attachCleaningPhoto', 'cancelSwap', 'cancelVacation', 'changePassword', 'declineSwap', 'deleteCleaningPhoto', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRotationSchedule', 'listCleaningHistory', 'listSwaps', 'listVacations',
-    'markCleaned', 'requestSwap', 'runFridayReminder', 'saveVacation', 'setMyAvatar', 'signIn', 'signOut', 'updateVacation',
+    'attachCleaningPhoto', 'cancelSwap', 'cancelVacation', 'changePassword', 'declineSwap', 'deleteCleaningPhoto', 'deleteMessage', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRotationSchedule', 'listCleaningHistory', 'listMessages', 'listSwaps', 'listVacations',
+    'markCleaned', 'requestSwap', 'runFridayReminder', 'saveVacation', 'sendMessage', 'setMyAvatar', 'signIn', 'signOut', 'updateVacation',
   ]);
   for (const file of backendFiles()) {
     assert.doesNotMatch(read(`src/backend/${file}`), /^(const|let|var) [A-Za-z0-9]+ = (async )?(function|\()/m, `${file}: functions must be declarations`);
@@ -160,6 +160,11 @@ test('PROD never deploys the wrappers, and push:prod is the maintenance path: HE
       fs.writeFileSync(path.join(dir, `.clasp.${environment.toLowerCase()}.json`), JSON.stringify({ environment, scriptId: `FAKE${environment}${environment}`, rootDir: 'src' }));
     }
     fs.writeFileSync(path.join(dir, 'src', 'backend', WRAPPERS), 'function setupDatabase() {}\n');
+    // As on a PROD maintenance branch (see README): the scratch copy's manifest is made owner-only, whatever the release manifest says.
+    const manifest = path.join(dir, 'src', 'appsscript.json');
+    const json = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    json.webapp = { executeAs: 'USER_DEPLOYING', access: 'MYSELF' };
+    fs.writeFileSync(manifest, JSON.stringify(json));
     const run = (env, action) => {
       const result = spawnSync(process.execPath, ['scripts/clasp-env.js', env, action], { cwd: dir, encoding: 'utf8' });
       return { status: result.status, output: result.stderr + result.stdout };
@@ -187,9 +192,25 @@ test('PROD never deploys the wrappers, and push:prod is the maintenance path: HE
   assert.doesNotMatch(script.split("if (action === 'push') return;")[0], /\['deploy'/, 'no deploy call before the push-only return');
 });
 
-test('deployment access is unchanged: the web app runs as the deployer and is private to the owner', () => {
+test('deployment access: the web app runs as the deployer; the public login page (ANYONE_ANONYMOUS) is the release setting, owner-only whenever the editor wrappers exist', () => {
   const { webapp } = JSON.parse(read('src/appsscript.json'));
-  assert.deepEqual(webapp, { executeAs: 'USER_DEPLOYING', access: 'MYSELF' });
+  assert.equal(webapp.executeAs, 'USER_DEPLOYING', 'never as the visitor');
+  assert.deepEqual(Object.keys(webapp).sort(), ['access', 'executeAs']);
+  // The release is public on purpose: the page is only a login screen, and every household call needs a session (see
+  // authorization.test.js). Anything wider or different, such as ANYONE or DOMAIN, still fails here.
+  assert.ok(['ANYONE_ANONYMOUS', 'MYSELF'].includes(webapp.access), `unexpected access: ${webapp.access}`);
+  if (fs.existsSync(path.join(ROOT, 'src', 'backend', WRAPPERS))) assert.equal(webapp.access, 'MYSELF', 'the editor wrappers are only allowed while the web app is owner-only');
+});
+
+test('a visitor without a session gets no household data from any browser-callable function', () => {
+  const project = webApp(database());
+  // The page itself holds no household data: the frontend files contain no roommate names or dates (see frontend.test.js).
+  for (const name of ['getRotationSchedule', 'listCleaningHistory', 'getLeaderboard', 'getMemberProfile', 'getCleaningPhoto', 'listVacations', 'listSwaps', 'adminListAccounts']) {
+    const result = plain(project.get(name)({ token: '', roommate_id: FIXTURES.ROOMMATES[0].roommate_id, log_id: 'x', period: 'all' }));
+    assert.equal(result.ok, false, name);
+    assert.ok(['UNAUTHENTICATED', 'INVALID_REQUEST'].includes(result.error.code), `${name}: ${result.error.code}`);
+    assert.doesNotMatch(JSON.stringify(result), /Example|@example\.com|ALX-|pbkdf2/, `${name}: nothing about the household`);
+  }
 });
 
 // Minimal information

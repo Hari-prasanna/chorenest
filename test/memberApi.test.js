@@ -238,6 +238,8 @@ test('the avatar IDs the server accepts are exactly the ones the page can draw',
   const server_ = loadProject();
   const accepted = [...server_.get('AVATAR_IDS')];
   const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'frontend', 'ScheduleView.html'), 'utf8');
-  const drawn = [...page.matchAll(/^\s+\{ id: '([a-z]+)', label: '[^']+', tone: \d, glyph: /gm)].map((m) => m[1]);
-  assert.deepEqual(drawn, accepted);
+  const legacy = [...page.matchAll(/^\s+\{ id: '([a-z]+)', label: '[^']+', tone: \d, glyph: /gm)].map((m) => m[1]);
+  const people = [...page.matchAll(/^\s+\{ id: '([a-z]+)', label: '[^']+', look: /gm)].map((m) => m[1]);
+  assert.equal(people.length, 14);
+  assert.deepEqual([...legacy, ...people], accepted, 'the eight older ones, then the people: older picks stay valid');
 });

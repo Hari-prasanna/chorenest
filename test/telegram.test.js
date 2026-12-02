@@ -234,14 +234,14 @@ test('if the reminder cannot be built, nothing is sent and the reason is a fixed
 
 test('the editor preview shows the message, never sends it, and only runs for the owner in the maintenance window', () => {
   const project = app(database({ logs: [alexDone] }), { properties: { ...CONFIGURED, TELEGRAM_DRY_RUN: 'false' }, urlFetch: sentOk, maintenance: true });
-  const preview = plain(project.get('previewFridayReminder')());
+  const preview = plain(project.get('previewFridayReminder_')());
   assert.match(preview.text, /Sam Example is up/);
   assert.equal(preview.wouldSend, true);
   assert.deepEqual(project.fetches, [], 'a preview is never sent');
-  const dry = plain(app(database({ logs: [alexDone] }), { maintenance: true }).get('previewFridayReminder')());
+  const dry = plain(app(database({ logs: [alexDone] }), { maintenance: true }).get('previewFridayReminder_')());
   assert.equal(dry.wouldSend, false);
   assert.deepEqual(dry.missing, ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'APP_URL']);
-  assert.throws(() => app(database(), { maintenance: false }).get('previewFridayReminder')(), /Maintenance is closed/);
+  assert.throws(() => app(database(), { maintenance: false }).get('previewFridayReminder_')(), /Maintenance is closed/);
 });
 
 test('nothing in Telegram.js is browser-callable, and it logs only fixed words and codes', () => {

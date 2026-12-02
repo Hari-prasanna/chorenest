@@ -89,7 +89,7 @@ const vacations = () => ({
 /** Installs the mock before the page's own scripts run. `config` is plain data, so it can cross into the browser. */
 async function installMock(page, config = {}) {
   await page.addInitScript((settings) => {
-    window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, viewer: null, accounts: null, history: null, swaps: null }, settings);
+    window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, chat: { messages: [] }, viewer: null, accounts: null, history: null, swaps: null }, settings);
     window.__calls = [];
     // `hold: true` parks every answer until the test calls window.__mock.release(), so loading states can be
     // asserted without racing a timer.
@@ -155,7 +155,7 @@ async function installMock(page, config = {}) {
           if (name === 'getLeaderboard' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
             const period = args[0].period;
             const row = (name, rank, points, extra = {}) => ({
-              rank, roommate: { roommate_id: 'id-' + name, name, avatar: null, active: true }, is_you: name === 'Hari', points,
+              rank, roommate: { roommate_id: 'id-' + name, name, avatar: window.__mock.avatars['id-' + name] || null, active: true }, is_you: name === 'Hari', points,
               completed: Math.round(points / 15), on_time: Math.round(points / 15), late: 0, missed: 0, skipped: 0,
               on_time_percent: points ? 100 : null, best_streak: 3, current_streak: points ? 2 : 0, ...extra,
             });
@@ -165,6 +165,29 @@ async function installMock(page, config = {}) {
               entries: [row('Hari', 1, 45 * scale), row('Jijo', 2, 30 * scale), row('Arun', 2, 30 * scale),
                 row('Kim', 4, 15 * scale, { roommate: { roommate_id: 'id-Kim', name: 'Kim', avatar: null, active: false } })],
             };
+          }
+          // House Talk: an in-memory chat. Entries are { message_id, text, created_at, author }, oldest first; the answers
+          // mark is_yours for whoever is signed in, like the server, and page by cursor, 30 at a time.
+          if (name === 'listMessages' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const me = window.__mock.viewer && window.__mock.viewer.roommate_id;
+            const all = window.__mock.chat.messages.filter((m) => !m.deleted);
+            const request = args[0] || {};
+            const end = request.before ? all.findIndex((m) => m.message_id === request.before) : all.length;
+            const older = all.slice(0, end < 0 ? all.length : end);
+            const page = older.slice(-30);
+            const mine = (m) => m.author.roommate_id === me;
+            return { ok: true, messages: page.map((m) => ({ ...m, is_yours: mine(m), can_delete: mine(m) })), next_cursor: older.length > page.length ? page[0].message_id : null };
+          }
+          if (name === 'sendMessage' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const me = window.__mock.viewer;
+            const message = { message_id: 'sent-' + (window.__mock.chat.messages.length + 1), text: String(args[0].text).trim(), created_at: new Date().toISOString(), author: { roommate_id: me.roommate_id, name: me.name, avatar: null, active: true } };
+            window.__mock.chat.messages.push(message);
+            return { ok: true, duplicate: false, message: { ...message, is_yours: true, can_delete: true } };
+          }
+          if (name === 'deleteMessage' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const found = window.__mock.chat.messages.find((m) => m.message_id === args[0].message_id);
+            if (found) found.deleted = true;
+            return { ok: true };
           }
           // Photos: a stored upload comes back as it was sent; anything else is a small generated JPEG, so images really render.
           if (name === 'attachCleaningPhoto' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {

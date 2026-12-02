@@ -34,7 +34,7 @@ test('maintenance is closed unless the owner opens a window of at most an hour',
 test('inside the window the owner can run maintenance, and a stranger still cannot', () => {
   for (const minutes of [1, 30, 60]) {
     const { project, spreadsheet } = maintenanceProject(inMinutes(minutes));
-    assert.deepEqual(JSON.parse(JSON.stringify(project.get('setupDatabase_')())).length, 5);
+    assert.deepEqual(JSON.parse(JSON.stringify(project.get('setupDatabase_')())).length, 6, 'one line per sheet');
     assert.ok(spreadsheet.getSheetByName('ROOMMATES'));
   }
   for (const activeUser of ['', 'roommate@example.com']) {

@@ -29,11 +29,19 @@ const SCHEMAS = {
     columns: ['vacation_id', 'roommate_id', 'start_date', 'return_date', 'created_at', 'cancelled_at'],
     required: ['roommate_id', 'start_date', 'return_date'],
   },
+  // House Talk (see Messages.js). message_text is stored with a leading MESSAGE_PREFIX; rows are never deleted, only
+  // given a deleted_at time.
+  MESSAGES: {
+    idColumn: 'message_id',
+    columns: ['message_id', 'roommate_id', 'message_text', 'created_at', 'deleted_at'],
+    required: ['roommate_id', 'message_text'],
+  },
 };
 
 const CREATED_AT_COLUMN = 'created_at';
 // The bundled avatars. The page draws them (frontend/ScheduleView.html AVATARS); only these IDs can be stored.
-const AVATAR_IDS = ['sun', 'moon', 'bolt', 'flame', 'wave', 'peak', 'star', 'drop'];
+const AVATAR_IDS = ['sun', 'moon', 'bolt', 'flame', 'wave', 'peak', 'star', 'drop',
+  'ana', 'ben', 'chen', 'dara', 'eli', 'fatima', 'gus', 'hana', 'ivo', 'jules', 'kofi', 'lena', 'miro', 'noor'];
 const CLEANING_OUTCOMES = ['completed', 'admin_resolved', 'vacation_skipped'];
 const MEMBER_CODE_PATTERN = /^[A-Z]{3}-\d{3,}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -41,6 +49,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // password hashes never start with them, so every stored text is checked.
 const FORMULA_START_PATTERN = /^[=+\-@\t\r]/;
 const TELEGRAM_PATTERN = /^[A-Za-z][A-Za-z0-9_]{4,31}$/;
+// A stored chat message starts with this zero-width space, so Sheets never reads it as a formula, number or date.
+const MESSAGE_PREFIX = '\u200b';
 // A Drive file or folder ID: letters, digits, - and _ only, so it can never be read as a formula or a path.
 const DRIVE_ID_PATTERN = /^[A-Za-z0-9_-]{10,128}$/;
 
@@ -97,6 +107,19 @@ function validateRecord_(sheetName, record) {
   });
   if (sheetName === 'CLEANING_LOGS') assertLogOutcome_(record);
   if (sheetName === 'ROOMMATES') assertRoommate_(record);
+  if (sheetName === 'MESSAGES') assertMessage_(record);
+}
+
+/** A chat message is stored as MESSAGE_PREFIX + 1-1000 characters of text, and a deletion time is a date. */
+function assertMessage_(message) {
+  const text = message.message_text;
+  if (typeof text !== 'string' || text.charAt(0) !== MESSAGE_PREFIX || text.length < 2 || Array.from(text).length > MESSAGE_MAX_CHARS + 1) {
+    throw new Error('MESSAGES: message_text must be 1-1000 characters stored after the text prefix.');
+  }
+  if (typeof message.roommate_id !== 'string' || message.roommate_id === '') throw new Error('MESSAGES: roommate_id must be a roommate ID.');
+  if (!isBlank_(message.deleted_at) && !(Object.prototype.toString.call(message.deleted_at) === '[object Date]' && !isNaN(message.deleted_at.getTime()))) {
+    throw new Error('MESSAGES: deleted_at must be a date.');
+  }
 }
 
 /** Roommate fields are checked on every write, so no code path can store a malformed member. */

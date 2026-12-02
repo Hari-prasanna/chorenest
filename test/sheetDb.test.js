@@ -187,6 +187,7 @@ test('setupDatabase creates all sheets with headers and marks the environment', 
     'CLEANING_LOGS: created',
     'SWAPS: created',
     'VACATIONS: created',
+    'MESSAGES: created',
   ]);
   assert.deepEqual(spreadsheet.getSheetByName('ROOMMATES').values, [ROOMMATE_HEADERS]);
   assert.equal(spreadsheet.getSheetByName('SWAPS').frozenRows, 1);

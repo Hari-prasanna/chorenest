@@ -6,18 +6,28 @@ const THEME_DEFAULT = 'dark'; // a first visit (nothing saved, or an unknown val
 
 const systemDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : { matches: false, addEventListener: function () {} };
 let themeChoice = readThemeChoice();
-let themeToggle = null;
+let themeToggle = null; // the sun/moon button in the header; Light, Dark and System are also chosen in the profile menu
 
 function readThemeChoice() {
   const saved = readStored(THEME_STORAGE_KEY);
   return THEME_CHOICES.indexOf(saved) === -1 ? THEME_DEFAULT : saved;
 }
 
+function resolvedTheme() {
+  return themeChoice === 'system' ? (systemDark.matches ? 'dark' : 'light') : themeChoice;
+}
+
 function applyTheme() {
-  const theme = themeChoice === 'system' ? (systemDark.matches ? 'dark' : 'light') : themeChoice;
+  const theme = resolvedTheme();
   document.documentElement.setAttribute('data-theme', theme);
-  if (!themeToggle) return;
-  Array.from(themeToggle.querySelectorAll('[data-choice]')).forEach(function (button) {
+  if (themeToggle) themeToggle.setAttribute('aria-label', theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+  syncThemeChoices();
+}
+
+// The Light / Dark / System buttons in the profile menu show which one is chosen (the menu is drawn when it opens).
+function syncThemeChoices() {
+  if (!document.querySelectorAll) return;
+  Array.from(document.querySelectorAll('[data-choice]')).forEach(function (button) {
     button.setAttribute('aria-pressed', String(button.getAttribute('data-choice') === themeChoice));
   });
 }
@@ -29,10 +39,11 @@ function chooseTheme(choice) {
   applyTheme();
 }
 
+// The header button flips between Light and Dark (from whatever System currently shows).
 function bindThemeToggle(element) {
   themeToggle = element;
-  element.addEventListener('click', function (event) {
-    chooseTheme(event.target && event.target.getAttribute ? event.target.getAttribute('data-choice') : null);
+  element.addEventListener('click', function () {
+    chooseTheme(resolvedTheme() === 'dark' ? 'light' : 'dark');
   });
   applyTheme();
 }

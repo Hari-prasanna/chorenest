@@ -7,7 +7,7 @@
  * so it can be raised later; a successful sign-in silently re-hashes an older, weaker hash.
  *
  * Sessions: stateless tokens signed with HMAC-SHA256 (Script Property SESSION_SECRET). A token names the roommate,
- * the environment and the roommate's session_version, and expires after 14 days. Logging out, changing or resetting
+ * the environment and the roommate's session_version, and expires 30 days after it is issued (a fixed lifetime: using the app does not extend it). Logging out, changing or resetting
  * the password, and deactivating the roommate all invalidate every existing token of that roommate.
  */
 const AUTH_SETTINGS = {
@@ -15,7 +15,9 @@ const AUTH_SETTINGS = {
   iterations: 600000,
   minIterations: 10000,
   maxIterations: 5000000,
-  sessionDays: 14,
+  // Fixed lifetime of a new session. A token already issued keeps the expiry it was signed with (the check below only
+  // rejects a token whose lifetime is LONGER than this), so lengthening this never shortens or extends an existing one.
+  sessionDays: 30,
   temporaryPasswordHours: 72,
   maxClockSkewMs: 5 * 60 * 1000,
   lockAfterFailures: 5,
@@ -348,7 +350,7 @@ function signSessionPayload_(encodedPayload) {
   return base64Url_(hmacSha256_(utf8Bytes_(SESSION_TOKEN_VERSION + '.' + encodedPayload), utf8Bytes_(getAuthSecrets_().sessionSecret)));
 }
 
-/** Issues a 14-day token bound to this environment and the roommate's current session_version. */
+/** Issues a token (AUTH_SETTINGS.sessionDays long) bound to this environment and the roommate's current session_version. */
 function issueSessionToken_(roommate, now) {
   const issuedAt = now.getTime();
   const payload = {

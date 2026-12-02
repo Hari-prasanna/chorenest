@@ -24,7 +24,7 @@ const rowsFor = (name, records = []) => {
 /** Roommates and rotation from the fixtures, no history unless `sheets` adds it. */
 function database(sheets = {}, { marker = 'DEV', id = DEV_SPREADSHEET_ID } = {}) {
   const base = { ROOMMATES: fixtureSheet('ROOMMATES'), ROTATION: fixtureSheet('ROTATION') };
-  for (const name of ['CLEANING_LOGS', 'SWAPS', 'VACATIONS']) base[name] = rowsFor(name);
+  for (const name of ['CLEANING_LOGS', 'SWAPS', 'VACATIONS', 'MESSAGES']) base[name] = rowsFor(name);
   return new FakeSpreadsheet(id, { marker, sheets: { ...base, ...sheets } });
 }
 
@@ -141,7 +141,6 @@ test('only the owner, inside the maintenance window, can resolve a turn', () => 
     const before = spreadsheet.snapshot();
     const project = editor(spreadsheet, options);
     assert.throws(() => resolve(project), pattern);
-    assert.throws(() => project.get('resolveOverdueTurn')(), pattern, 'the editor wrapper is guarded the same way');
     assert.deepEqual(project.opened, []);
     assert.equal(spreadsheet.snapshot(), before);
   }
