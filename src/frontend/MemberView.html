@@ -71,7 +71,7 @@ function renderAvatarPicker(member, view) {
   return '<div class="dialog-body dialog-scroll"><h2 id="member-title">Choose your avatar</h2>' +
     '<p class="who-note">Everyone in the household sees it. You can change it any time.</p>' + renderMemberNotice(view.notice) +
     '<div class="avatar-grid" role="group" aria-label="Avatars">' + AVATARS.map(function (spec) {
-      return choice(spec.id, spec.label, '<span class="avatar avatar-xl tone-' + spec.tone + '" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + spec.glyph + '</svg></span>');
+      return choice(spec.id, spec.label, avatarMarkup(spec, 'xl'));
     }).join('') + choice('', 'Initial', initial) + '</div>' +
     (view.busy ? '<p class="auth-status" role="status"><span class="spinner" aria-hidden="true"></span>Saving…</p>' : '') +
     '<div class="dialog-actions dialog-actions-single"><button class="button button-quiet" type="button" data-action="member-back"' + (view.busy ? ' disabled' : '') + '>' +

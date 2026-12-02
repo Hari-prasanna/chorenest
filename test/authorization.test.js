@@ -32,6 +32,9 @@ const HOUSEHOLD = {
   getLeaderboard: () => ({ period: 'all' }),
   attachCleaningPhoto: () => ({ log_id: ID, photo: '/9j/2Q==' }),
   getCleaningPhoto: () => ({ log_id: ID }),
+  sendMessage: () => ({ text: 'Hello house' }),
+  listMessages: () => ({}),
+  deleteMessage: () => ({ message_id: ID }),
   deleteCleaningPhoto: () => ({ log_id: ID }),
   getMemberProfile: () => ({ roommate_id: SAM }),
   setMyAvatar: () => ({ avatar: 'sun' }),
@@ -40,9 +43,9 @@ const HOUSEHOLD = {
   acceptSwap: () => ({ swap_id: ID }),
   declineSwap: () => ({ swap_id: ID }),
   cancelSwap: () => ({ swap_id: ID }),
-  saveVacation: () => ({ start_date: '2026-02-02', return_date: '2026-02-04' }),
+  saveVacation: () => ({ start_date: '2026-06-02', return_date: '2026-06-04' }),
   cancelVacation: () => ({ vacation_id: ID }),
-  updateVacation: () => ({ vacation_id: ID, start_date: '2026-02-02', return_date: '2026-02-04', seen_start: '2026-02-01T23:00:00.000Z', seen_return: '2026-02-03T23:00:00.000Z' }),
+  updateVacation: () => ({ vacation_id: ID, start_date: '2026-06-02', return_date: '2026-06-04', seen_start: '2026-02-01T23:00:00.000Z', seen_return: '2026-02-03T23:00:00.000Z' }),
   endVacation: () => ({ vacation_id: ID, seen_start: '2026-02-01T23:00:00.000Z', seen_return: '2026-02-03T23:00:00.000Z' }),
   changePassword: () => ({ current_password: 'Wrong-password-1', new_password: 'Another-password-2' }),
   signOut: () => ({}),
@@ -110,8 +113,8 @@ const SCENARIOS = {
     },
     expect: 'UNAUTHENTICATED',
   },
-  'an expired session (15 days later)': {
-    prepare: (project, spreadsheet) => ({ token: sessionToken(project, SAM), later: new Date(NOW.getTime() + 15 * 24 * 3600e3), spreadsheet }),
+  'an expired session (31 days later)': {
+    prepare: (project, spreadsheet) => ({ token: sessionToken(project, SAM), later: new Date(NOW.getTime() + 31 * 24 * 3600e3), spreadsheet }),
     expect: 'UNAUTHENTICATED',
   },
   'a temporary password that must still be changed': {

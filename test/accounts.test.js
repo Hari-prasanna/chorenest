@@ -57,7 +57,7 @@ test('createAccount gives an existing roommate an account, adds no roommate, and
   const before = { others: otherSheets(spreadsheet), roommates: spreadsheet.getSheetByName('ROOMMATES').values.length, ids: plain(owner(spreadsheet).get('SheetDb').list('ROOMMATES').map((r) => r.roommate_id)) };
   const project = owner(spreadsheet, { ACCOUNT_MEMBER_CODE: ' alx-001 ', ACCOUNT_USERNAME: ' Alex ', ACCOUNT_ROLE: 'admin', ACCOUNT_TEMP_PASSWORD: ` ${temporary} ` });
 
-  const result = run(project, 'createAccount');
+  const result = run(project, 'createAccount_');
   assert.equal(result.ok, true, result.message);
   assert.equal(result.summary, 'Created the ADMIN account "alex" for ALX-001 (Alex Example). Give them the temporary password in person; they must change it at the first sign-in, within 72 hours.');
   const alex = row(project);
@@ -81,7 +81,7 @@ test('createAccount gives an existing roommate an account, adds no roommate, and
 
 test('the role defaults to ROOMMATE', () => {
   const project = owner(database(), { ACCOUNT_MEMBER_CODE: 'SMA-002', ACCOUNT_USERNAME: 'sam', ACCOUNT_TEMP_PASSWORD: tempPassword.temporaryPassword() });
-  assert.equal(run(project, 'createAccount').ok, true);
+  assert.equal(run(project, 'createAccount_').ok, true);
   assert.equal(row(project, '22222222-2222-4222-8222-222222222222').role, 'ROOMMATE');
 });
 
@@ -111,7 +111,7 @@ test('bad requests change nothing in the Sheet, and the temporary password is al
     const before = spreadsheet.snapshot();
     const temporary = 'ACCOUNT_TEMP_PASSWORD' in request ? request.ACCOUNT_TEMP_PASSWORD : tempPassword.temporaryPassword();
     const project = owner(spreadsheet, { ...request, ACCOUNT_TEMP_PASSWORD: temporary });
-    const result = run(project, 'createAccount');
+    const result = run(project, 'createAccount_');
     assert.equal(result.code, code, label);
     assert.match(result.message, /Nothing was changed/, label);
     if (temporary) assert.ok(!result.message.includes(temporary), `${label}: the password is never echoed`);
@@ -124,13 +124,13 @@ test('resetAccountPassword revokes every session, clears a lock and forces a cha
   const spreadsheet = database();
   const first = tempPassword.temporaryPassword();
   const created = owner(spreadsheet, { ACCOUNT_MEMBER_CODE: 'ALX-001', ACCOUNT_USERNAME: 'alex', ACCOUNT_TEMP_PASSWORD: first });
-  assert.equal(run(created, 'createAccount').ok, true);
+  assert.equal(run(created, 'createAccount_').ok, true);
   const oldToken = created.get('signInWithPassword_')('alex', first).token;
   created.get('SheetDb').update('ROOMMATES', ALEX_ID, { failed_logins: 0, locked_until: new Date(NOW.getTime() + 600000) });
 
   const second = tempPassword.temporaryPassword();
   const reset = owner(spreadsheet, { ACCOUNT_MEMBER_CODE: 'ALX-001', ACCOUNT_TEMP_PASSWORD: second });
-  const result = run(reset, 'resetAccountPassword');
+  const result = run(reset, 'resetAccountPassword_');
   assert.equal(result.ok, true, result.message);
   assert.match(result.summary, /^Reset the password of "alex" \(ALX-001 \(Alex Example\)\)\. All their sessions have ended\./);
   const alex = row(reset);
@@ -145,13 +145,13 @@ test('resetAccountPassword revokes every session, clears a lock and forces a cha
   assert.equal(reset.get('verifyPassword_')(second, alex.password_hash), true);
 
   const missing = owner(database(), { ACCOUNT_MEMBER_CODE: 'SMA-002', ACCOUNT_TEMP_PASSWORD: tempPassword.temporaryPassword() });
-  assert.equal(run(missing, 'resetAccountPassword').code, 'ACCOUNT_MISSING');
+  assert.equal(run(missing, 'resetAccountPassword_').code, 'ACCOUNT_MISSING');
 });
 
 test('outside the maintenance window or for anyone but the owner, nothing runs and nothing is consumed', () => {
   const temporary = tempPassword.temporaryPassword();
   for (const options of [{ maintenance: false }, { activeUser: '' }, { activeUser: 'roommate@example.com' }]) {
-    for (const name of ['createAccount', 'resetAccountPassword']) {
+    for (const name of ['createAccount_', 'resetAccountPassword_']) {
       const spreadsheet = database();
       const before = spreadsheet.snapshot();
       const project = owner(spreadsheet, { ACCOUNT_MEMBER_CODE: 'ALX-001', ACCOUNT_USERNAME: 'alex', ACCOUNT_TEMP_PASSWORD: temporary }, options);
@@ -178,7 +178,7 @@ test('the slow hash runs outside the script lock, and the checks are repeated un
       return library.pbkdf2(...args);
     } };
   };
-  const result = run(project, 'createAccount');
+  const result = run(project, 'createAccount_');
   assert.equal(underLock, 0);
   assert.equal(result.code, 'USERNAME_TAKEN', 'the re-check under the lock sees the new conflict');
   assert.equal(row(project).username, '');

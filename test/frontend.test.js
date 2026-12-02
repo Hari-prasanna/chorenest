@@ -152,7 +152,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'copy-status': Object.assign(element(), { textContent: '' }),
   };
   const tabs = element();
-  const tabButtons = ['schedule', 'vacation', 'swaps', 'history'].map((name) => {
+  const tabButtons = ['schedule', 'vacation', 'swaps', 'history', 'chat'].map((name) => {
     const button = element();
     button.attributes['data-tab'] = name;
     button.attributes['aria-current'] = name === 'schedule' ? 'page' : 'false';
@@ -164,8 +164,21 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     vacation: Object.assign(element(), { hidden: true }),
     swaps: Object.assign(element(), { hidden: true }),
     history: Object.assign(element(), { hidden: true }),
+    chat: Object.assign(element(), { hidden: true }),
     admin: Object.assign(element(), { hidden: true }),
   };
+  // House Talk: the list that scrolls, the composer, the scrolling region, timers and the visual viewport.
+  const chatList = Object.assign(element(), { scrollTop: 0, scrollHeight: 1000, clientHeight: 400 });
+  const chatInput = Object.assign(element(), { value: '', scrollHeight: 44, style: {}, selectionStart: 0, selectionEnd: 0, setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; } });
+  const chatEmoji = Object.assign(element(), { hidden: true });
+  const chatEmojiToggle = element();
+  const chatStatus = element();
+  const chatSend = Object.assign(element(), { disabled: false });
+  const scrollEl = element();
+  const timers = [];
+  const viewport = { height: 800, offsetTop: 0, listeners: {}, addEventListener(type, listener) { this.listeners[type] = listener; } };
+  const windowStub = { localStorage: null, matchMedia: null, innerHeight: 800, visualViewport: viewport };
+  const documentListeners = {};
   const awaySlot = element();
   const startInput = Object.assign(element(), { value: '' });
   const returnInput = Object.assign(element(), { value: '' });
@@ -205,7 +218,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
       return this;
     },
   };
-  for (const name of ['getRotationSchedule', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
+  for (const name of ['getRotationSchedule', 'sendMessage', 'listMessages', 'deleteMessage', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
     'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole']) {
     run[name] = function (...args) {
       calls.push(name);
@@ -235,6 +248,14 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'photo-camera': photoCamera,
     'photo-gallery': photoGallery,
     'photo-prompt-slot': photoSlot,
+    'panel-chat': panels.chat,
+    'chat-list': chatList,
+    'chat-input': chatInput,
+    'chat-emoji': chatEmoji,
+    'chat-emoji-toggle': chatEmojiToggle,
+    'chat-status': chatStatus,
+    'chat-send': chatSend,
+    scroll: scrollEl,
     ...swapInputs,
     'panel-admin': panels.admin,
     ...adminInputs,
@@ -253,15 +274,25 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   const downloads = [];
   const blobs = new Map();
   const downloadFlags = { blocked: false };
+  const properties = {};
+  root.style = { setProperty: (name, value) => { properties[name] = value; }, removeProperty: (name) => { delete properties[name]; } };
   const document = {
     documentElement: root,
+    hidden: false,
+    addEventListener: (type, listener) => { documentListeners[type] = listener; },
     getElementById: (id) => elements[id] || app,
+    querySelectorAll: () => buttons, // the Light / Dark / System buttons of the profile menu
     createElement: () => ({ click() { downloads.push({ href: this.href, download: this.download, text: blobs.get(this.href) }); } }),
     body: { appendChild() {}, removeChild() {} },
   };
+  windowStub.localStorage = localStorage;
+  windowStub.matchMedia = () => media;
+  let timerId = 0;
   const context = vm.createContext({
     document,
-    window: { localStorage, matchMedia: () => media },
+    window: windowStub,
+    setInterval: (callback, ms) => { timers.push({ id: ++timerId, callback, ms }); return timerId; },
+    clearInterval: (id) => { const at = timers.findIndex((timer) => timer.id === id); if (at !== -1) timers.splice(at, 1); },
     google: { script: { run } },
     Blob: class { constructor(parts, options) { this.text = parts.join(''); this.type = options.type; } },
     URL: {
@@ -284,6 +315,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   vm.runInContext(scriptOf('SwapView.html'), context);
   vm.runInContext(scriptOf('MemberView.html'), context);
   vm.runInContext(scriptOf('PhotoView.html'), context);
+  vm.runInContext(scriptOf('ChatView.html'), context);
   vm.runInContext(scriptOf('Session.html'), context);
   vm.runInContext(scriptOf('LoginView.html'), context);
   vm.runInContext(scriptOf('AdminView.html'), context);
@@ -312,6 +344,25 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     photoCamera,
     photoGallery,
     photoSlot,
+    chatList,
+    chatInput,
+    chatEmoji,
+    chatEmojiToggle,
+    focusChatInput: (on) => { document.activeElement = on ? chatInput : null; },
+    chatMouseDown: (action) => { let prevented = false; panels.chat.listeners.mousedown({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) }, preventDefault() { prevented = true; } }); return prevented; },
+    chatStatus,
+    chatSend,
+    scrollEl,
+    viewport,
+    timers,
+    rootProperties: properties,
+    rootAttribute: (name) => root.attributes[name],
+    tickTimers: () => timers.slice().forEach((timer) => timer.callback()),
+    setHidden: (hidden) => { document.hidden = hidden; if (documentListeners.visibilitychange) documentListeners.visibilitychange(); },
+    keyboard: (height) => { viewport.height = height; viewport.listeners.resize(); },
+    chatClick: (action, attributes = {}) => panels.chat.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
+    chatType: (text) => { chatInput.value = text; panels.chat.listeners.input({ target: chatInput }); },
+    chatKey: (key, extra = {}) => panels.chat.listeners.keydown({ key, preventDefault() {}, ...extra }),
     photoClick: (action, attributes = {}) => photoDialog.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
     photoEscape: () => photoDialog.listeners.cancel({ preventDefault() {} }),
     appClick: (action, attributes = {}) => app.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
@@ -359,8 +410,11 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     themeAtLoad,
     theme: () => root.attributes['data-theme'],
     pressed: () => Object.fromEntries(buttons.map((b) => [b.attributes['data-choice'], b.attributes['aria-pressed']])),
-    chooseTheme: (choice) => toggle.listeners.click({ target: buttons.find((b) => b.attributes['data-choice'] === choice) }),
-    clickToggleElsewhere: () => toggle.listeners.click({ target: { getAttribute: () => null } }),
+    // The menu's own buttons go through the profile menu's click handler; the header's sun/moon button flips Light and Dark.
+    chooseTheme: (choice) => profileDialog.listeners.click({ target: buttons.find((b) => b.attributes['data-choice'] === choice) }),
+    clickToggleElsewhere: () => profileDialog.listeners.click({ target: { getAttribute: () => null } }),
+    flipTheme: () => toggle.listeners.click({ target: toggle }),
+    toggleLabel: () => toggle.attributes['aria-label'],
     setSystemDark: (dark) => {
       media.matches = dark;
       media.listener();
@@ -713,6 +767,7 @@ test('the page includes only frontend files that exist', () => {
     'frontend/SwapView',
     'frontend/MemberView',
     'frontend/PhotoView',
+    'frontend/ChatView',
     'frontend/Session',
     'frontend/LoginView',
     'frontend/AdminView',
@@ -746,7 +801,7 @@ test('a first visit starts in Dark, whatever the system says, and it is applied 
   assert.equal(first.theme(), 'dark', 'the default does not follow the system');
 
   assert.equal(loadFrontend({ systemDark: true }).themeAtLoad, 'dark');
-  assert.match(read('Index.html'), /data-choice="dark" aria-pressed="true">Dark</, 'the toggle starts on Dark too');
+  assert.equal(first.toggleLabel(), 'Switch to light theme', 'the header button offers the other theme');
   const index = read('Index.html');
   assert.ok(index.indexOf("include_('frontend/Theme')") < index.indexOf('<body>'));
 });
@@ -818,6 +873,35 @@ test('clicks that are not a theme choice change nothing', () => {
   assert.equal(page.storage.get('chorenest-theme'), 'dark');
 });
 
+test('the header sun/moon button flips Light and Dark; System stays available in the profile menu', () => {
+  const page = loadFrontend({ systemDark: true });
+  assert.equal(page.theme(), 'dark');
+  page.flipTheme();
+  assert.equal(page.theme(), 'light');
+  assert.equal(page.storage.get('chorenest-theme'), 'light');
+  assert.equal(page.toggleLabel(), 'Switch to dark theme');
+  assert.deepEqual(page.pressed(), { light: 'true', dark: 'false', system: 'false' }, 'the menu shows the choice made with the button');
+  page.flipTheme();
+  assert.equal(page.theme(), 'dark');
+  assert.equal(page.toggleLabel(), 'Switch to light theme');
+
+  page.chooseTheme('system');
+  assert.equal(page.storage.get('chorenest-theme'), 'system');
+  assert.equal(page.theme(), 'dark', 'System follows the operating system');
+  page.flipTheme();
+  assert.equal(page.theme(), 'light', 'from System, the button picks the opposite of what is showing');
+  assert.equal(page.storage.get('chorenest-theme'), 'light');
+
+  const index = read('Index.html');
+  assert.match(index, /<button class="theme-switch" id="theme-toggle" type="button" aria-label="Switch to light theme">/);
+  assert.doesNotMatch(index, /data-choice/, 'the three-way selector is gone from the header');
+  assert.match(index, /<div class="top-actions">[\s\S]*id="theme-toggle"[\s\S]*id="profile-button"[\s\S]*<\/header>/, 'the profile entry is the last, far-right control');
+  const css = read('Styles.html');
+  assert.match(css, /\.top \{[^}]*flex-wrap: nowrap/, 'the header stays on one row');
+  assert.match(css, /\.top-actions \{[^}]*margin-left: auto/, 'the controls sit at the far right');
+  assert.match(css, /@media \(max-width: 479px\) \{[\s\S]*?\.profile-text \{\s*display: none/, 'phones show just the avatar');
+});
+
 test('the theme survives loading, error and empty states', () => {
   const page = loadFrontend();
   page.chooseTheme('dark');
@@ -880,25 +964,22 @@ test('statuses use a shape as well as a colour', () => {
 
 const frontendSources = () => fs.readdirSync(FRONTEND_DIR).map((file) => [file, read(file)]);
 
-test('the only buttons are the known ones, and the only navigation is the four-section bar', () => {
-  const group = read('Index.html').match(/<div class="theme-toggle"[^>]*>([\s\S]*?)<\/div>/);
-  assert.match(group[0], /role="group" aria-label="Theme"/);
-  const choices = [...group[1].matchAll(/<button type="button" data-choice="(\w+)" aria-pressed="(\w+)">(\w+)<\/button>/g)];
-  assert.deepEqual(choices.map((m) => m.slice(1)), [
-    ['light', 'false', 'Light'],
-    ['dark', 'true', 'Dark'],
-    ['system', 'false', 'System'],
-  ]);
+test('the only buttons are the known ones, and the only navigation is the five-section bar', () => {
+  // The theme choice: the header's sun/moon button, and Light / Dark / System in the profile menu.
+  const group = read('Shell.html').match(/<div class="theme-toggle" role="group"[^>]*>/);
+  assert.ok(group, 'the profile menu offers the three choices');
+  const choices = [...read('Shell.html').matchAll(/choice\('(\w+)', '(\w+)'\)/g)].map((m) => m.slice(1));
+  assert.deepEqual(choices, [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']]);
   for (const [file, source] of frontendSources()) {
     for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
       assert.match(
         button,
-        /data-choice="|data-tab="(schedule|vacation|swaps|history)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
+        /data-choice="|id="theme-toggle"|data-tab="(schedule|vacation|swaps|history|chat)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|chat-send|chat-emoji-toggle|chat-emoji|chat-older|chat-retry|chat-delete|chat-delete-confirm|chat-delete-cancel|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
         `${file}: ${button}`
       );
     }
     // Forms exist only on the sign-in screens, so Enter submits and password managers recognise them; they never navigate.
-    assert.doesNotMatch(source, file === 'LoginView.html' ? /<(a|textarea)\b|href=|\saction=/ : /<(a|form|textarea)\b|href=/, file);
+    assert.doesNotMatch(source, file === 'LoginView.html' ? /<(a|textarea)\b|href=|\saction=/ : file === 'ChatView.html' ? /<(a|form)\b|href=/ : /<(a|form|textarea)\b|href=/, file);
     assert.equal((source.match(/<nav\b/g) || []).length, file === 'Index.html' ? 1 : 0, file);
     // The only text controls are the vacation dates and the sign-in fields.
     for (const [input] of source.matchAll(/<input\b[^>]*>/g)) {
@@ -975,6 +1056,7 @@ test('text meets WCAG AA contrast (4.5:1) on its background in both themes', () 
     // Errors, the delete button and the active tab.
     ['danger-text', 'danger-bg'], ['danger-text', 'surface'], ['danger-text', 'surface-soft'], ['on-danger-solid', 'danger-solid'],
     ['success-text', 'success-bg'], ['warning-text', 'warning-bg'],
+    ['text', 'accent-soft'], ['muted', 'accent-soft'], ['accent-text', 'surface-soft'], ['neutral-text', 'neutral-bg'], // House Talk: own bubble, name, day separator
     ['tab-active-text', 'tab-active-bg'], ['text', 'surface-raised'], ['muted', 'surface-raised'], ['text', 'input-bg'], ['text', 'hover-bg'],
     ...[1, 2, 3, 4, 5, 6].map((n) => [`tone-${n}-fg`, `tone-${n}-bg`]),
   ];
@@ -1935,12 +2017,12 @@ test('closing the dialog drops drafts and pending confirmations', () => {
 
 const BETA_KEY = 'chorenest-beta-notice';
 
-test('the page has a four-section navigation, with Schedule showing first', () => {
+test('the page has a five-section navigation, with Schedule showing first', () => {
   const nav = read('Index.html').match(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/);
   assert.match(nav[0], /aria-label="Sections"/);
   assert.deepEqual(
     [...nav[1].matchAll(/<button class="tab" type="button" data-tab="(\w+)" aria-current="(\w+)">.*?<span>(\w+)<\/span><\/button>/g)].map((m) => m.slice(1)),
-    [['schedule', 'page', 'Schedule'], ['vacation', 'false', 'Vacation'], ['swaps', 'false', 'Swaps'], ['history', 'false', 'History']]
+    [['schedule', 'page', 'Schedule'], ['vacation', 'false', 'Vacation'], ['swaps', 'false', 'Swaps'], ['history', 'false', 'History'], ['chat', 'false', 'Chat']]
   );
   const page = loadFrontend();
   assert.deepEqual(page.shown(), ['schedule']);
@@ -2053,19 +2135,24 @@ test('the profile entry shows the signed-in name and role, as the server reports
   assert.match(textOf(odd.profileButton.innerHTML), /^Arun Roommate$/, 'an unknown role is shown as the least');
 });
 
-test('the profile dialog shows who is signed in and offers Sign out and Close', () => {
+test('the profile menu shows who is signed in, the theme choice with System, and Sign out', () => {
   const page = loadFrontend({ as: 'Hari' });
   page.succeed(schedule());
   page.openProfile();
   assert.equal(page.profileDialog.open, true);
-  assert.equal(textOf(page.profileDialog.innerHTML), 'Profile Hari Admin · Signed in My profile and avatar Manage household Signing out ends your session on all your devices. Sign out Close');
+  assert.equal(textOf(page.profileDialog.innerHTML), 'Hari Admin · Signed in Theme Light Dark System My profile and avatar Manage household Sign out Signing out ends your session on all your devices.');
+  assert.match(page.profileDialog.innerHTML, /data-choice="system" aria-pressed="false">System</, 'System lives in the menu');
+  assert.match(page.profileDialog.innerHTML, /data-choice="dark" aria-pressed="true">Dark</, 'the current choice is marked');
   const roommate = loadFrontend({ as: 'Jijo' });
   roommate.succeed(schedule());
   roommate.openProfile();
   assert.doesNotMatch(roommate.profileDialog.innerHTML, /open-admin|Manage household/, 'only admins see the admin entry');
-  assert.match(page.profileDialog.innerHTML, /data-action="close-profile" autofocus/);
+  assert.match(page.profileDialog.innerHTML, /data-action="open-member"[^>]* autofocus/);
   page.profileClick('something-else');
   assert.equal(page.profileDialog.open, true);
+  page.profileDialog.listeners.click({ target: page.profileDialog }); // a tap outside the menu, on its backdrop
+  assert.equal(page.profileDialog.open, false);
+  page.openProfile();
   page.profileClick('close-profile');
   assert.equal(page.profileDialog.open, false);
   assert.deepEqual(page.calls, LOADED, 'opening the profile never calls the server');
@@ -2097,7 +2184,7 @@ test('the navigation is a bottom bar on phones and a row on wide screens, and hi
   assert.match(css, /\[hidden\]\s*{\s*display: none !important;/);
   assert.match(blockAt(css, css.indexOf('  .scroll {')), /padding: 0 var\(--gutter\) 96px;/, 'the bar never covers the end of the content');
   assert.match(blockAt(css, css.indexOf('  html {')), /overflow: hidden;[\s\S]*background: var\(--bg\);/, 'the document does not scroll and the root has the page colour');
-  assert.match(blockAt(css, css.indexOf('  body {')), /height: 100vh;\s*height: 100dvh;\s*overflow: hidden;/, 'the shell fits the visible viewport');
+  assert.match(blockAt(css, css.indexOf('  body {')), /height: 100vh;\s*height: var\(--app-height, 100dvh\);[^\n]*\s*overflow: hidden;/, 'the shell fits the visible viewport');
   assert.match(css, /env\(safe-area-inset-bottom\)/);
   assert.match(css, /\.tab\[aria-current="page"\]/);
 });
@@ -2826,6 +2913,8 @@ test('a profile that cannot be loaded or makes no sense says so, retries, and ig
   assert.equal(out.memberDialog.innerHTML, '');
 });
 
+const HUMAN_IDS = ['ana', 'ben', 'chen', 'dara', 'eli', 'fatima', 'gus', 'hana', 'ivo', 'jules', 'kofi', 'lena', 'miro', 'noor'];
+
 test('only your own profile offers the avatar picker; a pick sends just the avatar, once, and shows everywhere', () => {
   const page = withHari();
   page.cardClick('id-Hari');
@@ -2835,7 +2924,7 @@ test('only your own profile offers the avatar picker; a pick sends just the avat
 
   page.memberClick('member-avatar');
   const picker = page.memberDialog.innerHTML;
-  assert.deepEqual([...picker.matchAll(/data-avatar="([a-z]*)"/g)].map((m) => m[1]), ['sun', 'moon', 'bolt', 'flame', 'wave', 'peak', 'star', 'drop', '']);
+  assert.deepEqual([...picker.matchAll(/data-avatar="([a-z]*)"/g)].map((m) => m[1]), [...HUMAN_IDS, 'sun', 'moon', 'bolt', 'flame', 'wave', 'peak', 'star', 'drop', '']);
   assert.equal((picker.match(/aria-pressed="true"/g) || []).length, 1, 'the current choice (the initial) is marked');
   assert.match(textOf(picker), /^Choose your avatar /);
   assert.doesNotMatch(picker, /\p{Extended_Pictographic}/u);
@@ -2919,16 +3008,39 @@ test('Profile offers a way to your own profile, and signing out forgets every av
   assert.equal(page.view('Object.keys(avatarDirectory).length'), 0, 'the next person sees none of them');
 });
 
-test('the page draws eight different avatars with no colour of their own', () => {
+test('the page draws fourteen illustrated people and the eight older avatars, with no colour of their own and nothing loaded', () => {
   const page = loadFrontend();
   const avatars = page.view('AVATARS');
-  assert.equal(avatars.length, 8);
-  assert.equal(new Set(avatars.map((a) => a.id)).size, 8);
-  assert.equal(new Set(avatars.map((a) => a.glyph)).size, 8, 'each one looks different');
-  for (const { glyph, tone } of avatars) {
+  assert.equal(avatars.length, 22);
+  assert.equal(new Set(avatars.map((a) => a.id)).size, 22);
+  const people = avatars.filter((a) => a.art);
+  assert.deepEqual([...people.map((a) => a.id)], HUMAN_IDS);
+  assert.equal(new Set(people.map((a) => a.art)).size, 14, 'each person looks different');
+  for (const { art } of people) {
+    assert.match(art, /^<rect class="av-b\d" /, 'a background first');
+    assert.match(art, /class="av-s\d"/, 'a face');
+    assert.doesNotMatch(art, /fill=|stroke=|style=|#|url\(|href|<image|<script|<text|on\w+=/, 'only classes: the colours are the --av-* tokens');
+    assert.doesNotMatch(art, /\p{Extended_Pictographic}/u);
+  }
+  const legacy = avatars.filter((a) => a.glyph);
+  assert.deepEqual([...legacy.map((a) => a.id)], ['sun', 'moon', 'bolt', 'flame', 'wave', 'peak', 'star', 'drop'], 'existing choices stay valid');
+  assert.equal(new Set(legacy.map((a) => a.glyph)).size, 8);
+  for (const { glyph, tone } of legacy) {
     assert.doesNotMatch(glyph, /fill=|stroke=|style=|#|url\(|href|<image|<script/, 'drawn in the text colour of the tone');
     assert.ok(tone >= 1 && tone <= 6);
   }
+});
+
+test('a picked person is drawn everywhere through one function; initials and older picks still work', () => {
+  const page = loadFrontend();
+  const view = (expression) => page.view(expression);
+  view("setAvatarDirectory([{ roommate_id: 'a', avatar: 'fatima' }, { roommate_id: 'b', avatar: 'flame' }, { roommate_id: 'c', avatar: null }, { roommate_id: 'd', avatar: 'ghost' }])");
+  const draw = (id, name) => view("avatar({ roommate_id: '" + id + "', name: '" + name + "' }, 'md')");
+  assert.match(draw('a', 'Ann'), /^<span class="avatar avatar-md avatar-art" aria-hidden="true"><svg viewBox="0 0 64 64"/, 'a person');
+  assert.match(draw('b', 'Bo'), /^<span class="avatar avatar-md tone-5" aria-hidden="true"><svg class="icon"/, 'an older glyph');
+  assert.match(draw('c', 'Cy'), />C<\/span>$/, 'no pick: the initial');
+  assert.match(draw('d', 'Di'), />D<\/span>$/, 'an unknown value shows the initial too');
+  assert.equal(view("avatarMarkup(avatarSpec('fatima'), 'xl')"), view("avatarMarkup(AVATARS.filter(function (a) { return a.id === 'fatima'; })[0], 'xl')"));
 });
 
 // The Clean League (Leaderboard section of History)
@@ -3471,4 +3583,469 @@ test('Schedule and the Leaderboard never download an image, and signing out forg
   assert.equal(page.view('photoPrompt'), null);
   assert.equal(page.view('Object.keys(photoCache).length'), 0);
   assert.equal(page.signedIn(), false);
+});
+
+// Session persistence
+
+test('a network or server problem at start-up never clears a valid session; only the server ending it does, and a relaunch signs straight in', () => {
+  const stored = JSON.stringify({ token: 'token-Hari', expires_at: FAR_FUTURE });
+  for (const [label, answer] of [['no network', 'network'], ['internal error', failure('INTERNAL_ERROR')], ['busy', failure('BUSY')], ['database not ready', failure('DATABASE_NOT_SET_UP')], ['nothing useful', undefined], ['malformed', { ok: true }]]) {
+    const page = loadFrontend({ as: 'Hari' });
+    if (answer === 'network') page.fail();
+    else page.succeed(answer);
+    assert.equal(page.signedIn(), true, `${label}: still in the app, not at sign-in`);
+    assert.equal(page.storage.get(SESSION_KEY), stored, `${label}: the stored session is untouched`);
+    assert.deepEqual(page.callArguments.map(([request]) => request.token), ['token-Hari', ...page.callArguments.slice(1).map(() => 'token-Hari')], `${label}: only the same token is ever sent`);
+
+    page.clickRetry();
+    page.succeedCall(page.calls.lastIndexOf('getRotationSchedule'), schedule());
+    assert.match(textOf(page.app.innerHTML), /Current turn/, `${label}: a retry works with the same session`);
+    assert.equal(page.storage.get(SESSION_KEY), stored);
+
+    const relaunch = loadFrontend({ storage: page.storage });
+    assert.equal(relaunch.signedIn(), true, `${label}: a relaunch with the same storage needs no sign-in`);
+    assert.deepEqual(relaunch.calls, ['getRotationSchedule']);
+    assert.deepEqual(plain(relaunch.callArguments[0]), [{ token: 'token-Hari' }]);
+  }
+
+  // The same relaunch after the server revoked it: back to sign-in, and the dead token is forgotten.
+  const revoked = loadFrontend({ as: 'Hari' });
+  revoked.succeed(failure('UNAUTHENTICATED'));
+  assert.equal(revoked.storage.has(SESSION_KEY), false);
+  assert.equal(loadFrontend({ storage: revoked.storage, as: null }).signedIn(), false);
+});
+
+test('the token is only ever sent as a request field: never in the address, the page text or the log', () => {
+  const page = loadFrontend({ as: 'Hari' });
+  page.succeed(schedule());
+  const everything = page.app.innerHTML + page.panels.vacation.innerHTML + page.profileButton.innerHTML + JSON.stringify([...page.storage.entries()].filter(([key]) => key !== SESSION_KEY));
+  assert.equal(everything.includes('token-Hari'), false, 'not rendered anywhere on the page, nor stored under another key');
+  for (const file of fs.readdirSync(FRONTEND_DIR)) {
+    const source = read(file);
+    assert.doesNotMatch(source, /console\.(log|info|debug|warn|error)\([^)]*(token|session)/i, `${file}: no logging of the session`);
+    assert.doesNotMatch(source, /location\.(href|search|hash)\s*=|history\.(push|replace)State|URLSearchParams|\?token=|#token=/, `${file}: the session never goes into a URL`);
+  }
+  assert.equal(page.storage.get(SESSION_KEY).includes('password'), false, 'no password is ever stored');
+});
+
+// House Talk
+
+const minutesAgo = (n) => new Date(Date.now() - n * 60 * 1000).toISOString();
+const chatMsg = (n, who = 'Jijo', extra = {}) => ({
+  message_id: `m-${n}`, text: `text ${n}`, created_at: minutesAgo(60 - n), author: { roommate_id: `id-${who}`, name: who, avatar: null, active: true },
+  is_yours: who === 'Hari', can_delete: who === 'Hari', ...extra,
+});
+const chatPage = (messages, next = null) => ({ ok: true, messages, next_cursor: next });
+const chatCall = (page) => lastCallOf(page, 'listMessages');
+const openChat = (answer = chatPage([chatMsg(1), chatMsg(2, 'Hari'), chatMsg(3)])) => {
+  const page = withHari();
+  page.tabClick('chat');
+  if (answer) page.succeedCall(chatCall(page), answer);
+  return page;
+};
+const chatText = (page) => textOf(page.chatList.innerHTML);
+
+test('the Chat tab loads the latest messages once, shows them oldest first, and lands on the newest', () => {
+  const page = withHari();
+  assert.equal(countOf(page, 'listMessages'), 0, 'nothing is fetched until Chat is opened');
+  page.tabClick('chat');
+  assert.deepEqual(page.shown(), ['chat']);
+  assert.deepEqual(page.current(), ['chat']);
+  assert.equal(page.scrollEl.attributes['data-view'], 'chat', 'the region hands scrolling to the chat list');
+  assert.deepEqual(plain(page.callArguments[chatCall(page)]), [{ token: 'token-Hari' }]);
+  assert.match(page.chatList.innerHTML, /skeleton/);
+  assert.match(textOf(page.panels.chat.innerHTML), /^House Talk Everyone in the house can read this\. Keep it friendly\./);
+
+  page.succeedCall(chatCall(page), chatPage([chatMsg(1), chatMsg(2, 'Hari'), chatMsg(3)]));
+  assert.match(chatText(page), /^The start of the conversation Today Jijo text 1 \d\d:\d\d text 2 \d\d:\d\d Jijo text 3 \d\d:\d\d$/);
+  assert.equal(page.chatList.scrollTop, page.chatList.scrollHeight, 'the newest message is in view');
+  page.tabClick('schedule');
+  assert.equal(page.scrollEl.attributes['data-view'], 'schedule');
+  page.tabClick('chat');
+  assert.equal(countOf(page, 'listMessages'), 1, 'coming back shows what is loaded, without a new request');
+});
+
+test('names, text and times are escaped; bubbles group by author and gap; days are separated; only your own can be deleted', () => {
+  const day = (ms) => new Date(Date.now() - ms).toISOString();
+  const nasty = chatMsg(3, '<b>Mallory</b>', { text: '<img src=x onerror=alert(1)>\n<script>alert(2)</script> & "quotes"', created_at: minutesAgo(10), author: { roommate_id: 'id-x', name: '<b>Mallory</b>', avatar: null, active: true } });
+  const page = openChat(chatPage([
+    chatMsg(1, 'Jijo', { created_at: day(400 * 864e5), text: 'a long time ago' }),
+    chatMsg(2, 'Jijo', { created_at: day(10 * 864e5), text: 'ten days ago' }),
+    chatMsg(4, 'Jijo', { created_at: day(24 * 36e5), text: 'yesterday-ish' }),
+    chatMsg(5, 'Jijo', { created_at: minutesAgo(30), text: 'first today' }),
+    chatMsg(6, 'Jijo', { created_at: minutesAgo(28), text: 'same author, two minutes later' }),
+    chatMsg(7, 'Jijo', { created_at: minutesAgo(20), text: 'same author, a pause' }),
+    nasty,
+    chatMsg(8, 'Hari', { created_at: minutesAgo(5), text: 'mine' }),
+  ]));
+  const html = page.chatList.innerHTML;
+  assert.doesNotMatch(html, /<img|<script|<b>/, 'nothing from a person is ever markup');
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;\n&lt;script&gt;alert\(2\)&lt;\/script&gt; &amp; &quot;quotes&quot;/);
+  assert.match(html, /&lt;b&gt;Mallory&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /\p{Extended_Pictographic}/u);
+
+  const separators = [...html.matchAll(/<li class="chat-day" role="separator"><span>([^<]*)<\/span>/g)].map((m) => m[1]);
+  assert.equal(separators.length, 4);
+  assert.match(separators[0], /^\w{3} \d{1,2} \w{3} \d{4}$/, 'another year shows the year');
+  assert.match(separators[1], /^\w{3} \d{1,2} \w{3}$/);
+  assert.deepEqual(separators.slice(2), ['Yesterday', 'Today']);
+
+  const names = [...html.matchAll(/<span class="chat-name">([^<]*)</g)].map((m) => m[1]);
+  assert.deepEqual(names, ['Jijo', 'Jijo', 'Jijo', 'Jijo', 'Jijo', '&lt;b&gt;Mallory&lt;/b&gt;'], 'a name only where the author or the day changes, or after a 5-minute pause');
+  const mine = html.match(/<li class="chat-msg is-mine[^>]*>[\s\S]*?<\/li>/)[0];
+  assert.doesNotMatch(mine, /chat-name|avatar/, 'your own messages carry no name or avatar');
+  assert.match(mine, /data-action="chat-delete" data-message-id="m-8" aria-label="Delete message"/);
+  assert.equal((html.match(/data-action="chat-delete"/g) || []).length, 1, 'no delete button on anyone else’s message');
+  assert.match(html, /<time datetime="[^"]+">\d\d:\d\d<\/time>/);
+});
+
+test('older messages load on request, once, above what is read, keeping the scroll position and never duplicating', () => {
+  const page = openChat(chatPage([chatMsg(11), chatMsg(12), chatMsg(13)], 'm-11'));
+  Object.defineProperty(page.chatList, 'scrollHeight', { configurable: true, get() { return 200 + this.innerHTML.length; } });
+  page.chatList.scrollTop = 120;
+  assert.match(page.chatList.innerHTML, /data-action="chat-older"[^>]*>Load older messages/);
+
+  page.chatClick('chat-older');
+  page.chatClick('chat-older');
+  assert.equal(countOf(page, 'listMessages'), 2, 'one request however often it is tapped');
+  assert.deepEqual(plain(page.callArguments[chatCall(page)]), [{ token: 'token-Hari', before: 'm-11' }]);
+  assert.match(page.chatList.innerHTML, /data-action="chat-older" disabled>Loading…/);
+
+  const heightWhenAnswered = page.chatList.scrollHeight;
+  page.succeedCall(chatCall(page), chatPage([chatMsg(8), chatMsg(9), chatMsg(10), chatMsg(11)], 'm-8'));
+  assert.equal(page.chatList.innerHTML.match(/data-message-id="m-11"/g).length, 1, 'the overlap is not shown twice');
+  assert.deepEqual([...page.chatList.innerHTML.matchAll(/class="chat-text">text (\d+)</g)].map((m) => m[1]), ['8', '9', '10', '11', '12', '13']);
+  assert.ok(page.chatList.scrollHeight > heightWhenAnswered);
+  assert.equal(page.chatList.scrollTop, 120 + (page.chatList.scrollHeight - heightWhenAnswered), 'what you were reading stays where it was');
+  assert.match(page.chatList.innerHTML, /data-action="chat-older"/, 'and there is still more');
+
+  page.chatClick('chat-older');
+  page.succeedCall(chatCall(page), chatPage([chatMsg(7)], null));
+  assert.match(chatText(page), /^The start of the conversation/);
+  assert.doesNotMatch(page.chatList.innerHTML, /chat-older"[^>]*><button/);
+
+  const failing = openChat(chatPage([chatMsg(11)], 'm-11'));
+  failing.chatClick('chat-older');
+  failing.failCall(chatCall(failing));
+  assert.match(textOf(failing.chatStatus.innerHTML), /Couldn’t load older messages/);
+  assert.match(failing.chatList.innerHTML, /data-action="chat-older">Load older/, 'it can be tried again');
+});
+
+test('the scroll position after older messages arrive is exactly where the reader was (height difference added)', () => {
+  const page = openChat(chatPage([chatMsg(21), chatMsg(22)], 'm-21'));
+  // The list is 1000 px tall until the older messages are drawn, then 750 px taller.
+  Object.defineProperty(page.chatList, 'scrollHeight', { configurable: true, get() { return this.innerHTML.includes('text 20') ? 1750 : 1000; } });
+  page.chatList.scrollTop = 40;
+  page.chatClick('chat-older');
+  page.succeedCall(chatCall(page), chatPage([chatMsg(20)], null));
+  assert.equal(page.chatList.scrollTop, 40 + 750);
+});
+
+test('the chat refreshes every 30 seconds only while it is visible and active, never two requests at once, and a refresh never disturbs typing', () => {
+  const page = openChat();
+  assert.equal(page.timers.length, 1);
+  assert.equal(page.timers[0].ms, 30000);
+  const shell = page.panels.chat.innerHTML;
+  page.chatType('half a sentence');
+
+  page.tickTimers();
+  assert.equal(countOf(page, 'listMessages'), 2, 'a refresh was asked for');
+  page.tickTimers();
+  page.tickTimers();
+  assert.equal(countOf(page, 'listMessages'), 2, 'ticks while one is on its way ask for nothing');
+  page.chatClick('chat-older'); // nothing older exists, so nothing is sent
+  assert.equal(countOf(page, 'listMessages'), 2);
+  page.succeedCall(chatCall(page), chatPage([chatMsg(1), chatMsg(2, 'Hari'), chatMsg(3), chatMsg(4)]));
+  assert.match(chatText(page), /text 4/);
+  assert.equal(page.panels.chat.innerHTML, shell, 'the composer is never rebuilt');
+  assert.equal(page.chatInput.value, 'half a sentence', 'and the unsent text is untouched');
+  page.tickTimers();
+  assert.equal(countOf(page, 'listMessages'), 3, 'the next tick may ask again once the last answer is in');
+  page.failCall(chatCall(page));
+  assert.equal(page.chatStatus.innerHTML, '', 'a failed refresh is silent');
+  assert.match(chatText(page), /text 4/, 'and keeps what is shown');
+
+  page.setHidden(true);
+  page.tickTimers();
+  assert.equal(countOf(page, 'listMessages'), 3, 'a hidden page does not refresh');
+  page.setHidden(false);
+
+  page.tabClick('history');
+  assert.equal(page.timers.length, 0, 'leaving Chat stops the timer');
+  page.tickTimers();
+  page.tabClick('chat');
+  assert.equal(page.timers.length, 1);
+  page.openProfile();
+  page.profileClick('open-admin');
+  assert.equal(page.timers.length, 0, 'the admin page is not Chat either');
+  page.tabClick('chat');
+  page.openProfile();
+  page.profileClick('sign-out');
+  assert.equal(page.timers.length, 0);
+  assert.equal(page.panels.chat.innerHTML, '');
+});
+
+test('a refresh keeps older loaded messages and your place, follows the bottom only if you are there, and keeps a message you just sent', () => {
+  const page = openChat(chatPage([chatMsg(11), chatMsg(12)], 'm-11'));
+  page.chatClick('chat-older');
+  page.succeedCall(chatCall(page), chatPage([chatMsg(9), chatMsg(10), chatMsg(11)], 'm-9'));
+
+  Object.defineProperty(page.chatList, 'scrollHeight', { configurable: true, get() { return 300 + this.innerHTML.length / 2; } });
+  page.chatList.clientHeight = 400;
+  page.chatList.scrollTop = 100; // reading old messages, far from the bottom
+  page.tickTimers();
+  page.succeedCall(chatCall(page), chatPage([chatMsg(11), chatMsg(12), chatMsg(13)], 'm-11'));
+  assert.deepEqual([...page.chatList.innerHTML.matchAll(/class="chat-text">text (\d+)</g)].map((m) => m[1]), ['9', '10', '11', '12', '13'], 'older loaded messages stay');
+  assert.equal(page.chatList.scrollTop, 100, 'the reader is not pulled to the bottom');
+
+  page.chatList.scrollTop = page.chatList.scrollHeight - page.chatList.clientHeight; // at the bottom now
+  page.tickTimers();
+  page.succeedCall(chatCall(page), chatPage([chatMsg(11), chatMsg(12), chatMsg(13), chatMsg(14)], 'm-11'));
+  assert.equal(page.chatList.scrollTop, page.chatList.scrollHeight, 'at the bottom, the newest message stays in view');
+
+  // A message sent while a refresh was on its way is not lost when the (older) answer arrives.
+  page.tickTimers();
+  page.chatType('just sent');
+  page.chatClick('chat-send');
+  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(15, 'Hari', { text: 'just sent', created_at: minutesAgo(0) }) });
+  page.succeedCall(chatCall(page), chatPage([chatMsg(11), chatMsg(12), chatMsg(13), chatMsg(14)], 'm-11'));
+  assert.match(chatText(page), /text 14 .*just sent/);
+});
+
+test('sending: one request with only the text, no second send while one is on its way, and the text is cleared only when the server stored it', () => {
+  const page = openChat();
+  assert.match(page.panels.chat.innerHTML, /<textarea class="text-input chat-input" id="chat-input" rows="1" maxlength="1000"/);
+  page.chatType('   ');
+  page.chatClick('chat-send');
+  assert.equal(countOf(page, 'sendMessage'), 0, 'nothing to send');
+
+  page.chatType('Who bought the sponge?');
+  page.chatClick('chat-send');
+  page.chatClick('chat-send');
+  page.chatKey('Enter', { ctrlKey: true });
+  assert.equal(countOf(page, 'sendMessage'), 1, 'a double tap is one request');
+  assert.deepEqual(plain(page.callArguments[lastCallOf(page, 'sendMessage')]), [{ token: 'token-Hari', text: 'Who bought the sponge?' }]);
+  assert.equal(page.chatSend.disabled, true);
+  assert.equal(page.chatInput.value, 'Who bought the sponge?', 'still there while sending');
+  page.chatType('Who bought the sponge? and more');
+
+  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(9, 'Hari', { text: 'Who bought the sponge?', created_at: minutesAgo(0) }) });
+  assert.equal(page.chatSend.disabled, false);
+  assert.equal(page.chatInput.value, 'Who bought the sponge? and more', 'text typed meanwhile is kept');
+  assert.match(chatText(page), /Who bought the sponge\? \d\d:\d\d$/);
+  assert.equal(page.chatList.scrollTop, page.chatList.scrollHeight);
+
+  page.chatType('Thanks!');
+  page.chatKey('Enter');
+  assert.equal(countOf(page, 'sendMessage'), 1, 'a plain Enter is a new line, not a send');
+  page.chatKey('Enter', { metaKey: true });
+  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(10, 'Hari', { text: 'Thanks!', created_at: minutesAgo(0) }) });
+  assert.equal(page.chatInput.value, '', 'cleared once stored');
+  assert.equal(page.view('chatDraft'), '');
+
+  page.chatType('Again?');
+  page.chatClick('chat-send');
+  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: true, message: chatMsg(10, 'Hari', { text: 'Thanks!', created_at: minutesAgo(0) }) });
+  assert.equal(page.chatList.innerHTML.match(/<li class="chat-msg[^>]*data-message-id="m-10"/g).length, 1, 'a message the server calls a duplicate is not shown twice');
+});
+
+test('a failed send keeps the text and says why; an unconfirmed one says a repeat is safe; either can be sent again', () => {
+  for (const [answer, pattern] of [
+    [failure('MESSAGE_RATE_LIMITED'), /very quickly/], [failure('MESSAGE_TOO_LONG'), /under 1000 characters/], [failure('MESSAGE_EMPTY'), /Write something first/], [failure('BUSY'), /Someone else is saving/],
+    [failure('WEIRD'), /Your text is still here/], ['network', /sending again is safe/], [undefined, /Your text is still here/],
+  ]) {
+    const page = openChat();
+    page.chatType('Important news');
+    page.chatClick('chat-send');
+    if (answer === 'network') page.failCall(lastCallOf(page, 'sendMessage'));
+    else page.succeedCall(lastCallOf(page, 'sendMessage'), answer);
+    assert.equal(page.chatInput.value, 'Important news', 'the text survives');
+    assert.equal(page.view('chatDraft'), 'Important news');
+    assert.match(textOf(page.chatStatus.innerHTML), pattern);
+    assert.doesNotMatch(page.chatStatus.innerHTML, /Server detail/);
+    assert.equal(page.chatSend.disabled, false);
+    page.chatClick('chat-send');
+    assert.equal(countOf(page, 'sendMessage'), 2, 'it can be sent again');
+    page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(9, 'Hari', { text: 'Important news', created_at: minutesAgo(0) }) });
+    assert.equal(page.chatInput.value, '');
+    assert.equal(page.chatStatus.innerHTML, '', 'the notice goes away');
+  }
+  const out = openChat();
+  out.chatType('hello');
+  out.chatClick('chat-send');
+  out.succeedCall(lastCallOf(out, 'sendMessage'), failure('UNAUTHENTICATED'));
+  assert.equal(out.signedIn(), false, 'an ended session goes back to sign-in');
+});
+
+test('unsent text survives leaving the tab and coming back, and is forgotten on sign-out', () => {
+  const page = openChat();
+  page.chatType('draft for later');
+  page.tabClick('swaps');
+  page.tabClick('chat');
+  assert.equal(page.chatInput.value, 'draft for later');
+  assert.equal(page.view('chatDraft'), 'draft for later');
+  page.openProfile();
+  page.profileClick('sign-out');
+  assert.equal(page.view('chatDraft'), '');
+  assert.equal(page.view('chat.messages.length'), 0);
+});
+
+test('deleting asks first, sends only the message, removes it on success, and explains a refusal', () => {
+  const page = openChat();
+  page.chatClick('chat-delete', { 'data-message-id': 'm-1' });
+  assert.doesNotMatch(page.chatList.innerHTML, /chat-confirm/, 'someone else’s message offers no delete, even if the button is forged');
+  page.chatClick('chat-delete', { 'data-message-id': 'nope' });
+  assert.equal(countOf(page, 'deleteMessage'), 0);
+
+  page.chatClick('chat-delete', { 'data-message-id': 'm-2' });
+  assert.match(textOf(page.chatList.innerHTML.match(/<span class="chat-confirm"[\s\S]*?<\/span>/)[0]), /^Delete this message\? Delete Keep it$/);
+  assert.match(page.chatList.innerHTML, /data-action="chat-delete-cancel" autofocus/, 'the safe choice has focus');
+  assert.equal(countOf(page, 'deleteMessage'), 0, 'nothing is sent until confirmed');
+  page.chatClick('chat-delete-cancel');
+  assert.doesNotMatch(page.chatList.innerHTML, /chat-confirm/);
+  assert.match(chatText(page), /text 2/);
+
+  page.chatClick('chat-delete', { 'data-message-id': 'm-2' });
+  page.chatClick('chat-delete-confirm', { 'data-message-id': 'm-2' });
+  page.chatClick('chat-delete-confirm', { 'data-message-id': 'm-2' });
+  assert.equal(countOf(page, 'deleteMessage'), 1);
+  assert.deepEqual(plain(page.callArguments[lastCallOf(page, 'deleteMessage')]), [{ token: 'token-Hari', message_id: 'm-2' }]);
+  page.succeedCall(lastCallOf(page, 'deleteMessage'), { ok: true });
+  assert.doesNotMatch(chatText(page), /text 2/);
+  assert.match(chatText(page), /text 1 .*text 3/, 'the others are still there');
+
+  for (const [answer, pattern, gone] of [[failure('MESSAGE_NOT_YOURS'), /only delete your own/, false], [failure('WRITE_FAILED'), /Your text is still here/, false], [failure('MESSAGE_NOT_FOUND'), /isn’t there any more/, true], ['network', /couldn’t confirm that it was deleted/, false]]) {
+    const other = openChat();
+    other.chatClick('chat-delete', { 'data-message-id': 'm-2' });
+    other.chatClick('chat-delete-confirm');
+    if (answer === 'network') other.failCall(lastCallOf(other, 'deleteMessage'));
+    else other.succeedCall(lastCallOf(other, 'deleteMessage'), answer);
+    assert.match(textOf(other.chatStatus.innerHTML), pattern);
+    assert.equal(/text 2/.test(chatText(other)), !gone);
+    assert.doesNotMatch(other.chatList.innerHTML, /chat-confirm/);
+  }
+});
+
+test('the emoji picker sits beside the composer, inserts at the cursor, keeps sequences whole, and never costs the unsent text', () => {
+  const page = openChat();
+  const shell = page.panels.chat.innerHTML;
+  assert.ok(shell.indexOf('id="chat-input"') < shell.indexOf('id="chat-emoji-toggle"') && shell.indexOf('id="chat-emoji-toggle"') < shell.indexOf('id="chat-send"'), 'between the box and Send');
+  assert.match(shell, /data-action="chat-emoji-toggle" aria-label="Emoji" aria-expanded="false" aria-controls="chat-emoji"/);
+  assert.doesNotMatch(shell, /\p{Extended_Pictographic}/u, 'closed, the page shows no emoji');
+  assert.equal(page.chatEmoji.hidden, true);
+
+  page.chatClick('chat-emoji-toggle');
+  assert.equal(page.chatEmoji.hidden, false);
+  assert.equal(page.chatEmojiToggle.attributes['aria-expanded'], 'true');
+  const choices = [...page.chatEmoji.innerHTML.matchAll(/data-action="chat-emoji" data-emoji="([^"]+)">([^<]+)</g)];
+  assert.equal(choices.length, 47);
+  assert.ok(choices.every((choice) => choice[1] === choice[2]));
+  assert.ok(choices.some((choice) => choice[1] === '❤\ufe0f'), 'a sequence is one choice');
+  assert.equal(new Set(choices.map((choice) => choice[1])).size, 47, 'no repeats');
+
+  // At the cursor, with the box focused.
+  const heart = '❤\ufe0f';
+  page.chatType('Hello world');
+  page.focusChatInput(true);
+  page.chatInput.setSelectionRange(5, 5);
+  page.chatClick('chat-emoji', { 'data-emoji': '\u{1F600}' });
+  assert.equal(page.chatInput.value, 'Hello\u{1F600} world');
+  assert.equal(page.chatInput.selectionStart, 7, 'the cursor follows the emoji');
+  assert.equal(page.view('chatDraft'), 'Hello\u{1F600} world', 'the draft follows');
+  // Over a selection, as one unit.
+  page.chatInput.setSelectionRange(8, 13);
+  page.chatClick('chat-emoji', { 'data-emoji': heart });
+  assert.equal(page.chatInput.value, 'Hello\u{1F600} ' + heart);
+  assert.equal(page.chatInput.selectionStart, 10);
+  // Not focused: at the end.
+  page.focusChatInput(false);
+  page.chatClick('chat-emoji', { 'data-emoji': '\u{1F44D}' });
+  assert.equal(page.chatInput.value, 'Hello\u{1F600} ' + heart + '\u{1F44D}');
+  // The box's own limit holds: an emoji that would pass 1000 is not added.
+  page.chatType('a'.repeat(999));
+  page.chatClick('chat-emoji', { 'data-emoji': '\u{1F600}' });
+  assert.equal(page.chatInput.value, 'a'.repeat(999));
+  page.chatClick('chat-emoji', { 'data-emoji': '' });
+  page.chatClick('chat-emoji', {});
+  assert.equal(page.chatInput.value, 'a'.repeat(999), 'nothing to insert, nothing changes');
+
+  // Pressing the picker must not take focus (and so not close a phone keyboard); other buttons are left alone.
+  assert.equal(page.chatMouseDown('chat-emoji'), true);
+  assert.equal(page.chatMouseDown('chat-emoji-toggle'), true);
+  assert.equal(page.chatMouseDown('chat-send'), false);
+
+  // Escape closes it; the text stays.
+  page.chatKey('Escape');
+  assert.equal(page.chatEmoji.hidden, true);
+  assert.equal(page.chatEmoji.innerHTML, '', 'and it is emptied, so the page holds no emoji again');
+  assert.equal(page.chatEmojiToggle.attributes['aria-expanded'], 'false');
+  assert.equal(page.chatInput.value, 'a'.repeat(999));
+  assert.deepEqual(page.calls.filter((name) => name === 'sendMessage'), [], 'picking sends nothing');
+});
+
+test('the phone emoji keyboard and a picked emoji are sent exactly as typed; sending closes the picker and a failed send keeps the text', () => {
+  const page = openChat();
+  const family = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}';
+  const text = 'Dinner ' + family + ' \u{1F44D}\u{1F3FD} 1\ufe0f\u20e3 \u{1F3F3}\ufe0f\u200d\u{1F308}';
+  page.chatClick('chat-emoji-toggle');
+  page.chatType(text); // the native keyboard just changes the box
+  page.chatClick('chat-send');
+  assert.deepEqual(plain(page.callArguments[lastCallOf(page, 'sendMessage')]), [{ token: 'token-Hari', text }], 'the page sends it whole: joiners, selectors and tones intact');
+  page.failCall(lastCallOf(page, 'sendMessage'));
+  assert.equal(page.chatInput.value, text, 'a failed send keeps the text');
+  assert.equal(page.chatEmoji.hidden, false, 'and the picker stays');
+
+  page.chatClick('chat-send');
+  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(20, 'Hari', { text, created_at: minutesAgo(0) }) });
+  assert.equal(page.chatInput.value, '');
+  assert.equal(page.chatEmoji.hidden, true, 'sent: the picker closes');
+  assert.ok(page.chatList.innerHTML.includes(family), 'the message is shown with its emoji, as text');
+});
+
+test('a chat message with emoji is still escaped, and nothing but the open picker puts emoji on the page', () => {
+  const page = openChat(chatPage([chatMsg(1, 'Jijo', { text: '<b>\u{1F600}</b> \u200d <img src=x onerror=alert(1)>' })]));
+  assert.match(page.chatList.innerHTML, /&lt;b&gt;\u{1F600}&lt;\/b&gt;/u);
+  assert.doesNotMatch(page.chatList.innerHTML, /<b>|<img/);
+  const source = read('ChatView.html');
+  assert.doesNotMatch(source, /\p{Extended_Pictographic}/u, 'the picker is written as code points, not as emoji');
+  assert.doesNotMatch(source, /[\u200b-\u200f\ufe0f]/, 'and no invisible characters hide in the source');
+});
+
+test('a chat that cannot load or makes no sense says so and can be retried; an ended session goes to sign-in', () => {
+  for (const answer of ['network', failure('INTERNAL_ERROR'), { ok: true }, chatPage([{ message_id: 'x' }]), undefined]) {
+    const page = openChat(null);
+    if (answer === 'network') page.failCall(chatCall(page));
+    else page.succeedCall(chatCall(page), answer);
+    assert.match(chatText(page), /Couldn’t load the chat/);
+    assert.doesNotMatch(page.chatList.innerHTML, /INTERNAL|Server detail/);
+    page.chatClick('chat-retry');
+    assert.equal(countOf(page, 'listMessages'), 2);
+    page.succeedCall(chatCall(page), chatPage([chatMsg(1)]));
+    assert.match(chatText(page), /text 1/);
+  }
+  const out = openChat(null);
+  out.succeedCall(chatCall(out), failure('UNAUTHENTICATED'));
+  assert.equal(out.signedIn(), false);
+  assert.equal(out.panels.chat.innerHTML, '');
+});
+
+test('when a phone keyboard opens, the shell follows the visible area and the composer stays above it; small changes are ignored', () => {
+  const page = openChat();
+  page.keyboard(450);
+  assert.equal(page.rootProperties['--app-height'], '450px', 'the shell is only as tall as what the keyboard leaves');
+  assert.equal(page.rootAttribute('data-keyboard'), 'open');
+  page.keyboard(800);
+  assert.equal('--app-height' in page.rootProperties, false, 'the dynamic viewport takes over again');
+  assert.equal(page.rootAttribute('data-keyboard'), 'closed');
+  page.keyboard(740); // a collapsing browser bar, not a keyboard
+  assert.equal(page.rootAttribute('data-keyboard'), 'closed');
+  assert.equal(page.rootAttribute('data-view'), 'chat');
+
+  const html = page.panels.chat.innerHTML;
+  assert.ok(html.indexOf('chat-composer') > html.indexOf('</ul>'), 'the composer sits below the list, outside the part that scrolls');
+  const css = read('Styles.html');
+  assert.match(css, /html\[data-keyboard="open"\] \.tabs \{\s*display: none;/, 'the section bar makes room for the keyboard');
+  assert.match(css, /html\[data-keyboard="open"\]\[data-view="chat"\] \.top,[\s\S]*?display: none;/, 'so do the header and heading, on Chat only');
+  assert.match(blockAt(css, css.indexOf('  .scroll[data-view="chat"] {')), /overflow: hidden;/, 'only the list scrolls on Chat');
+  assert.match(blockAt(css, css.indexOf('  .chat-list {')), /overflow-y: auto;/);
 });
