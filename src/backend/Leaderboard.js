@@ -15,7 +15,7 @@ const POINTS_LATE = 10;
  * period. Records naming nobody in ROOMMATES, and malformed rows, are left out. Equal points share a rank (1, 1, 3);
  * within a rank, names are in alphabetical order. Emails, usernames, roles, codes and notes are never sent.
  */
-function getLeaderboard(request) {
+function getLeaderboard_(request) {
   try {
     const period = leaderboardQuery_(request);
     const records = SheetDb.listMany(['ROOMMATES', 'CLEANING_LOGS']);

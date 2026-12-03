@@ -133,7 +133,7 @@ function oneTimePassword_(view, temporaryPassword, now) {
 // ---------- reads ----------
 
 /** Browser API: { token } -> { ok, accounts: [view] }. ADMIN only. */
-function adminListAccounts(request) {
+function adminListAccounts_(request) {
   return adminCall_(request, {}, function () {
     const records = SheetDb.listMany(['ROOMMATES', 'ROTATION']);
     const session = requireAdmin_(request, records.ROOMMATES);
@@ -147,7 +147,7 @@ function adminListAccounts(request) {
  * Browser API: { token, name, email, telegram?, username, role } -> { ok, account, temporary_password, expires_at }.
  * Adds a new roommate at the end of the rotation (onboardUnderLock_) and gives them an account.
  */
-function adminAddRoommate(request) {
+function adminAddRoommate_(request) {
   return adminCall_(request, { name: 'text', email: 'text', telegram: 'optional', username: 'text', role: 'role' }, function () {
     const details = normalizeOnboardingRequest_({ name: request.name, email: request.email, telegram: request.telegram || '', position: '' });
     // The same checks SheetDb applies on insert, before any slow work (the member code is assigned later).
@@ -182,7 +182,7 @@ function adminAddRoommate(request) {
 }
 
 /** Browser API: { token, roommate_id, username, role } -> { ok, account, temporary_password, expires_at }. */
-function adminProvisionAccount(request) {
+function adminProvisionAccount_(request) {
   return adminCall_(request, { roommate_id: 'id', username: 'text', role: 'role' }, function () {
     const target = { roommateId: request.roommate_id, username: normalizeUsername_(request.username), role: request.role };
     if (!USERNAME_PATTERN.test(target.username)) throw invalidAccount_('The username must be 3-32 lower-case letters, digits, . _ or -, starting with a letter.');
@@ -208,7 +208,7 @@ function adminProvisionAccount(request) {
  * Browser API: { token, roommate_id } -> { ok, account, temporary_password, expires_at }. A new temporary password
  * (also re-enables a disabled sign-in); every session of that roommate ends and any lock is cleared.
  */
-function adminResetSignIn(request) {
+function adminResetSignIn_(request) {
   return adminCall_(request, { roommate_id: 'id' }, function () {
     const target = { roommateId: request.roommate_id };
     const first = SheetDb.list('ROOMMATES');
@@ -246,7 +246,7 @@ function adminAccountChange_(request, fields, change) {
 }
 
 /** Browser API: { token, roommate_id } -> { ok, account }. Nobody can sign in to this account until it is reset. */
-function adminDisableSignIn(request) {
+function adminDisableSignIn_(request) {
   return adminAccountChange_(request, { roommate_id: 'id' }, function (session, roommate, roommates) {
     assertNotSelf_(session, roommate.roommate_id);
     const changes = {
@@ -264,7 +264,7 @@ function adminDisableSignIn(request) {
 }
 
 /** Browser API: { token, roommate_id } -> { ok, account }. Ends every session of that roommate; the password stays. */
-function adminEndSessions(request) {
+function adminEndSessions_(request) {
   return adminAccountChange_(request, { roommate_id: 'id' }, function (session, roommate) {
     assertNotSelf_(session, roommate.roommate_id);
     console.log('Admin ended the sessions of ' + roommate.member_code + '.');
@@ -273,7 +273,7 @@ function adminEndSessions(request) {
 }
 
 /** Browser API: { token, roommate_id, role } -> { ok, account }. Not your own role, and never the last admin's. */
-function adminChangeRole(request) {
+function adminChangeRole_(request) {
   return adminAccountChange_(request, { roommate_id: 'id', role: 'role' }, function (session, roommate, roommates) {
     assertNotSelf_(session, roommate.roommate_id);
     const changes = { role: request.role };

@@ -457,3 +457,26 @@ test('a roommate can store 10 new messages a minute: the 11th is refused and wri
   assert.equal(send(server(spreadsheet, new Date(NOW.getTime() + 60 * 1000 - 1)), SAM, 'almost a minute later').ok, false);
   assert.equal(send(server(spreadsheet, new Date(NOW.getTime() + 60 * 1000)), SAM, 'a minute later').ok, true);
 });
+
+test('a Sheet without a usable MESSAGES tab answers with a setup problem and logs which sheet and why', () => {
+  const missing = new FakeSpreadsheet(DEV_SPREADSHEET_ID, {
+    marker: 'DEV',
+    sheets: Object.fromEntries(Object.keys(FIXTURES).filter((name) => name !== 'MESSAGES').map((name) => [name, fixtureSheet(name)])),
+  });
+  const wrongHeaders = new FakeSpreadsheet(DEV_SPREADSHEET_ID, {
+    marker: 'DEV',
+    sheets: { ...Object.fromEntries(Object.keys(FIXTURES).map((name) => [name, fixtureSheet(name)])), MESSAGES: [['message_id', 'roommate_id', 'text']] },
+  });
+  for (const [spreadsheet, code, why] of [[missing, 'DATABASE_NOT_SET_UP', /Missing sheet: MESSAGES/], [wrongHeaders, 'SCHEMA_INVALID', /MESSAGES: unknown column: text/]]) {
+    const project = server(spreadsheet);
+    const token = tokenOf(project, SAM);
+    for (const result of [plain(project.get('listMessages')({ token })), plain(project.get('sendMessage')({ token, text: 'hi' }))]) {
+      failed(result, code);
+      assert.match(result.error.message, /isn’t set up correctly/);
+      assert.doesNotMatch(JSON.stringify(result), /MESSAGES|setupDatabase/, 'the browser never learns sheet names');
+    }
+    const logged = project.logs.join('\n');
+    assert.match(logged, new RegExp('API error ' + code + ':'));
+    assert.match(logged, why);
+  }
+});

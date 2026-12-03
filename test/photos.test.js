@@ -144,6 +144,32 @@ test('a failed upload stores nothing, keeps the cleaning as recorded, and can be
   }
 });
 
+test('a refused Drive call is logged with its reason (such as accessNotConfigured), never with the message, body, token or IDs', () => {
+  const drive = new FakeDrive({ now: () => NOW });
+  const photoFolder = drive.folder('DEV');
+  const answer = (code, body) => ({ getResponseCode: () => code, getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body)), getContent: () => [] });
+  const bodies = {
+    disabled: { error: { code: 403, status: 'PERMISSION_DENIED', message: 'Google Drive API has not been used in project 123456789 before. Bearer ya29.SECRET', errors: [{ reason: 'accessNotConfigured', message: 'secret project text' }] } },
+    quota: { error: { code: 403, errors: [{ reason: 'storageQuotaExceeded' }] } },
+    odd: { error: { status: 'not ok because <script>', errors: [{ reason: 'has spaces and 1AbC-secret' }] } },
+    html: '<html>Bearer ya29.SECRET not json</html>',
+  };
+  const expected = { disabled: ' (accessNotConfigured, PERMISSION_DENIED)', quota: ' (storageQuotaExceeded)', odd: '', html: '' };
+  for (const [name, body] of Object.entries(bodies)) {
+    const spreadsheet = database();
+    const project = loadProject({
+      properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID, PHOTO_FOLDER_ID: photoFolder.id }, spreadsheets: [spreadsheet], now: NOW, maintenance: false,
+      urlFetch: (url, options) => (url.includes('/upload/') ? answer(403, body) : drive.fetch(url, options)),
+    });
+    const result = attach(project);
+    failed(result, 'PHOTO_UPLOAD_FAILED');
+    const logged = project.logs.join('\n');
+    assert.match(logged, /API error PHOTO_UPLOAD_FAILED:/, 'the API error is logged with its code first');
+    assert.ok(logged.includes('Drive answered 403' + expected[name] + ' for POST https://www.googleapis.com/upload/drive/v3/files'), name + ': ' + logged);
+    assert.doesNotMatch(logged + JSON.stringify(result), /SECRET|secret|123456789|ya29|Bearer|<script>|<html>/, name);
+  }
+});
+
 test('if the link cannot be written, the uploaded file is removed; if even that fails, the folder setup sweeps it later', () => {
   const { drive, spreadsheet, project } = setup();
   const sheet = spreadsheet.getSheetByName('CLEANING_LOGS');

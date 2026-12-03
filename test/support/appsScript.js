@@ -13,6 +13,7 @@ const FIXTURES = require('../fixtures/database.json');
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const DEV_SPREADSHEET_ID = 'DEV_SPREADSHEET_0000000000000000000000000';
 const PROD_SPREADSHEET_ID = 'PROD_SPREADSHEET_000000000000000000000000';
+const DEV_MONITOR_ID = 'DEV_MONITORING_00000000000000000000000000';
 
 class FakeSheet {
   constructor(name, values = []) {
@@ -37,6 +38,7 @@ class FakeSheet {
 
   getRange(row, column, numRows, numColumns) {
     return {
+      getValues: () => Array.from({ length: numRows }, (_, i) => pad((this.values[row - 1 + i] || []).slice(column - 1, column - 1 + numColumns), numColumns)),
       setValues: (data) => {
         if (data.length !== numRows || data.some((r) => r.length !== numColumns)) {
           throw new Error('setValues dimensions do not match the range.');
@@ -55,6 +57,10 @@ class FakeSheet {
 
   appendRow(row) {
     this.values.push(row.slice());
+  }
+
+  deleteRows(position, count) {
+    this.values.splice(position - 1, count);
   }
 
   setFrozenRows(count) {
@@ -125,10 +131,16 @@ const listJs = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sor
  * The maintenance window is open unless `maintenance: false` or the properties set MAINTENANCE_UNTIL themselves.
  * `lock` records and controls LockService: { events, held, deny }.
  */
-function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, now, maintenance = true, lock = { events: [], held: false, deny: false }, urlFetch } = {}) {
+function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, now, maintenance = true, lock = { events: [], held: false, deny: false }, userLock = { held: false, deny: false, calls: 0 }, urlFetch, cache = new Map() } = {}) {
   const opened = [];
   const fetches = []; // every UrlFetchApp.fetch(url, options) the project makes
-  const logs = []; // everything the project writes to the execution log
+  const logs = []; // everything the project writes to the execution log as text
+  const events = []; // the structured records (one object argument), each with the console method as `level`
+  // A structured record is one plain object; anything else is joined into a text line, as the log viewer shows it.
+  const write = (level, args) => {
+    if (args.length === 1 && Object.prototype.toString.call(args[0]) === '[object Object]') events.push({ level, ...JSON.parse(JSON.stringify(args[0])) });
+    else logs.push(args.join(' '));
+  };
   // Installed triggers, as ScriptApp would hold them: { uid, handler, spec }.
   const triggers = [];
   const triggerObject = (trigger) => ({ getUniqueId: () => trigger.uid, getHandlerFunction: () => trigger.handler });
@@ -164,7 +176,14 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
     properties = { ...properties, MAINTENANCE_UNTIL: new Date((now ? now.getTime() : Date.now()) + 30 * 60 * 1000).toISOString() };
   }
   const context = vm.createContext({
-    console: { log: (...args) => logs.push(args.join(' ')), error: (...args) => logs.push(args.join(' ')) },
+    console: { log: (...args) => write('log', args), info: (...args) => write('info', args), warn: (...args) => write('warn', args), error: (...args) => write('error', args) },
+    // CacheService.getScriptCache(): `cache` is a Map of key -> value; `cache: null` makes the service fail, as when it is unavailable.
+    CacheService: {
+      getScriptCache: () => {
+        if (!cache) throw new Error('CacheService is unavailable.');
+        return { get: (key) => (cache.has(key) ? cache.get(key) : null), put: (key, value) => void cache.set(key, String(value)), remove: (key) => void cache.delete(key) };
+      },
+    },
     ScriptApp: scriptApp,
     UrlFetchApp: {
       fetch: (url, options) => {
@@ -198,6 +217,18 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
       getScriptTimeZone: () => SCRIPT_TIME_ZONE,
     },
     LockService: {
+      // The user lock is a separate lock: `userLock` records and controls it ({ held, deny, calls }); it never touches `lock.events`.
+      getUserLock: () => ({
+        tryLock: () => {
+          userLock.calls += 1;
+          if (userLock.deny || userLock.held) return false;
+          userLock.held = true;
+          return true;
+        },
+        releaseLock: () => {
+          userLock.held = false;
+        },
+      }),
       getScriptLock: () => ({
         tryLock: () => {
           if (lock.deny || lock.held) {
@@ -238,8 +269,11 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
     opened,
     fetches,
     logs,
+    events,
+    cache,
     triggers,
     lock,
+    userLock,
     utilities,
     get properties() {
       return properties;
@@ -357,6 +391,7 @@ module.exports = {
   sessionToken,
   DEV_SPREADSHEET_ID,
   PROD_SPREADSHEET_ID,
+  DEV_MONITOR_ID,
   FIXTURES,
   FakeSpreadsheet,
   fixtureRecords,

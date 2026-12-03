@@ -9,17 +9,21 @@ const TIME_ZONE_LINKS = { 'Arctic/Longyearbyen': 'Europe/Berlin' };
  */
 const SheetDb = {
   list: function (sheetName) {
-    return readRecords_(openDatabase_(), sheetName);
+    return monitorTimed_('sheets', function () {
+      return readRecords_(openDatabase_(), sheetName);
+    });
   },
 
   /** Reads several sheets with one spreadsheet open. Returns records keyed by sheet name. */
   listMany: function (sheetNames) {
-    const spreadsheet = openDatabase_();
-    const records = {};
-    sheetNames.forEach(function (sheetName) {
-      records[sheetName] = readRecords_(spreadsheet, sheetName);
+    return monitorTimed_('sheets', function () {
+      const spreadsheet = openDatabase_();
+      const records = {};
+      sheetNames.forEach(function (sheetName) {
+        records[sheetName] = readRecords_(spreadsheet, sheetName);
+      });
+      return records;
     });
-    return records;
   },
 
   /**
@@ -27,39 +31,53 @@ const SheetDb = {
    * never deleted: this is how a record is retired (for example a cancelled vacation).
    */
   update: function (sheetName, id, changes) {
-    const schema = getSchema_(sheetName);
-    Object.keys(changes).forEach(function (field) {
-      if (schema.columns.indexOf(field) === -1 || field === schema.idColumn || field === CREATED_AT_COLUMN) {
-        throw new Error(sheetName + ': ' + field + ' cannot be changed.');
-      }
-      const value = changes[field];
-      if (!isBlank_(value) && !isCellValue_(value)) throw new Error(sheetName + ': ' + field + ' must be a string, number, boolean or date.');
-      if (typeof value === 'string' && FORMULA_START_PATTERN.test(value)) throw new Error(sheetName + ': ' + field + ' must not start with = + - @ or a tab.');
-    });
-    const table = readTable_(openDatabase_(), sheetName);
-    // Blank rows are skipped when reading, so find the real row number in the raw values.
-    const raw = table.sheet.getDataRange().getValues();
-    const idColumn = table.headers.indexOf(schema.idColumn);
-    const index = raw.findIndex(function (row, i) {
-      return i > 0 && row[idColumn] === id;
-    });
-    if (index === -1) throw appError_('RECORD_NOT_FOUND', sheetName + ': no row with that ID.');
-    Object.keys(changes).forEach(function (field) {
-      table.sheet.getRange(index + 1, table.headers.indexOf(field) + 1, 1, 1).setValues([[isBlank_(changes[field]) ? '' : changes[field]]]);
+    return monitorTimed_('sheets', function () {
+      return updateRecord_(sheetName, id, changes);
     });
   },
 
   /** Validates and appends a record, assigning its ID and created_at. Returns the stored record. */
   insert: function (sheetName, record) {
-    validateRecord_(sheetName, record);
-    const table = readTable_(openDatabase_(), sheetName);
-    const stored = Object.assign({}, record);
-    stored[getSchema_(sheetName).idColumn] = Utilities.getUuid();
-    stored[CREATED_AT_COLUMN] = new Date();
-    table.sheet.appendRow(recordToRow_(table.headers, stored));
-    return stored;
+    return monitorTimed_('sheets', function () {
+      return insertRecord_(sheetName, record);
+    });
   },
 };
+
+/** Sets fields of the row with this ID (see SheetDb.update). */
+function updateRecord_(sheetName, id, changes) {
+  const schema = getSchema_(sheetName);
+  Object.keys(changes).forEach(function (field) {
+    if (schema.columns.indexOf(field) === -1 || field === schema.idColumn || field === CREATED_AT_COLUMN) {
+      throw new Error(sheetName + ': ' + field + ' cannot be changed.');
+    }
+    const value = changes[field];
+    if (!isBlank_(value) && !isCellValue_(value)) throw new Error(sheetName + ': ' + field + ' must be a string, number, boolean or date.');
+    if (typeof value === 'string' && FORMULA_START_PATTERN.test(value)) throw new Error(sheetName + ': ' + field + ' must not start with = + - @ or a tab.');
+  });
+  const table = readTable_(openDatabase_(), sheetName);
+  // Blank rows are skipped when reading, so find the real row number in the raw values.
+  const raw = table.sheet.getDataRange().getValues();
+  const idColumn = table.headers.indexOf(schema.idColumn);
+  const index = raw.findIndex(function (row, i) {
+    return i > 0 && row[idColumn] === id;
+  });
+  if (index === -1) throw appError_('RECORD_NOT_FOUND', sheetName + ': no row with that ID.');
+  Object.keys(changes).forEach(function (field) {
+    table.sheet.getRange(index + 1, table.headers.indexOf(field) + 1, 1, 1).setValues([[isBlank_(changes[field]) ? '' : changes[field]]]);
+  });
+}
+
+/** Validates and appends a record (see SheetDb.insert). */
+function insertRecord_(sheetName, record) {
+  validateRecord_(sheetName, record);
+  const table = readTable_(openDatabase_(), sheetName);
+  const stored = Object.assign({}, record);
+  stored[getSchema_(sheetName).idColumn] = Utilities.getUuid();
+  stored[CREATED_AT_COLUMN] = new Date();
+  table.sheet.appendRow(recordToRow_(table.headers, stored));
+  return stored;
+}
 
 /** Opens this project's configured spreadsheet. Fails before opening anything if configuration is invalid. */
 function openSpreadsheet_() {
@@ -72,7 +90,7 @@ function openSpreadsheet_() {
   try {
     spreadsheet = SpreadsheetApp.openById(spreadsheetId);
   } catch (error) {
-    console.error(error);
+    logError_(error);
     throw appError_('SPREADSHEET_UNAVAILABLE', 'The spreadsheet in SPREADSHEET_ID cannot be opened. Check the ID and sharing.');
   }
   return { environment: environment, spreadsheet: spreadsheet };

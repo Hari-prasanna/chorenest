@@ -1,0 +1,350 @@
+'use strict';
+
+// Monitoring persistence (MonitorStore.js): the EVENTS, HOURLY and ACTIVITY sheets of the separate monitoring
+// spreadsheet, the hourly cache buckets behind the last two, environment isolation, the storm cap, retention, and the
+// rule that a monitoring failure never changes what an operation returns.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { DEV_MONITOR_ID, DEV_SPREADSHEET_ID, FIXTURES, FakeSpreadsheet, fixtureSheet, loadProject, plain, sessionToken } = require('./support/appsScript');
+
+const at = (time) => new Date('2026-01-13T' + time + ':00Z');
+const NOW = at('12:10');
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const [ALEX, SAM] = FIXTURES.ROOMMATES.map((r) => r.roommate_id); // Alex is the ADMIN, Sam a ROOMMATE
+const SHEETS = Object.keys(FIXTURES);
+const SECRET_TEXT = 'my-private-chat-text-9f3a';
+const PASSWORD = 'correct horse battery';
+
+function database({ without = [], password } = {}) {
+  const sheets = Object.fromEntries(SHEETS.filter((name) => !without.includes(name)).map((name) => [name, fixtureSheet(name)]));
+  if (password) {
+    const headers = sheets.ROOMMATES[0];
+    sheets.ROOMMATES.forEach((row, i) => {
+      if (i > 0 && row[0] === ALEX) row[headers.indexOf('password_hash')] = password;
+    });
+  }
+  return new FakeSpreadsheet(DEV_SPREADSHEET_ID, { marker: 'DEV', sheets });
+}
+
+/** One execution (one project) at `now`; projects that share `cache`, `db` and `monitor` are executions of one deployment. */
+function app({ db = database(), monitor = new FakeSpreadsheet(DEV_MONITOR_ID), configure = true, now = NOW, cache, userLock, extra = {}, spreadsheets } = {}) {
+  const properties = { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID, ...(configure ? { MONITOR_SPREADSHEET_ID: DEV_MONITOR_ID } : {}), ...extra };
+  const project = loadProject({ properties, spreadsheets: spreadsheets || [db, monitor], now, maintenance: false, ...(cache !== undefined ? { cache } : {}), ...(userLock ? { userLock } : {}) });
+  project.get('AUTH_SETTINGS').iterations = 10000;
+  return { project, db, monitor };
+}
+
+const rows = (monitor, name) => {
+  const sheet = monitor.getSheetByName(name);
+  if (!sheet) return [];
+  const [headers, ...data] = sheet.values;
+  return data.map((row) => Object.fromEntries(headers.map((header, i) => [header, row[i]])));
+};
+const everything = (project, monitor) => JSON.stringify(project.events) + project.logs.join('\n') + monitor.snapshot();
+const isDate = (value) => Object.prototype.toString.call(value) === '[object Date]'; // the project's Dates are from another realm
+const call = (project, name, request) => plain(project.get(name)(request));
+const asSam = (project) => ({ token: sessionToken(project, SAM) });
+
+/** A monitoring spreadsheet already marked for `environment`, with these rows (arrays) per sheet. */
+function monitoringSheet({ environment = 'DEV', data = {}, id = DEV_MONITOR_ID } = {}) {
+  const tables = app({ configure: false }).project.get('MONITOR_TABLES');
+  const spreadsheet = new FakeSpreadsheet(id, { sheets: Object.fromEntries(Object.keys(tables).map((name) => [name, [[...tables[name]], ...(data[name] || [])]])) });
+  spreadsheet.addDeveloperMetadata('chorenest_monitoring_environment', environment);
+  return spreadsheet;
+}
+const rowOf = (project, table, values) => project.get('MONITOR_TABLES')[table].map((column) => (column in values ? values[column] : ''));
+
+// ---------- EVENTS ----------
+
+test('successful reads and polling never open the monitoring spreadsheet', () => {
+  const { project, monitor } = app();
+  const request = asSam(project);
+  for (let i = 0; i < 5; i++) {
+    assert.equal(call(project, 'listMessages', request).ok, true);
+    assert.equal(call(project, 'getRotationSchedule', request).ok, true);
+  }
+  assert.ok(!project.opened.includes(DEV_MONITOR_ID));
+  assert.equal(monitor.sheets.size, 0);
+});
+
+test('a server fault is stored in EVENTS with the request ID of its log record, and an empty spreadsheet is claimed for this environment', () => {
+  const { project, monitor } = app({ db: database({ without: ['MESSAGES'] }) });
+  call(project, 'sendMessage', { ...asSam(project), text: SECRET_TEXT });
+  const [record] = project.events.filter((event) => event.event === 'api');
+  const [row, ...more] = rows(monitor, 'EVENTS');
+  assert.equal(more.length, 0);
+  assert.deepEqual([row.request_id, row.environment, row.severity, row.event, row.operation, row.outcome, row.error_code, row.service], [record.request_id, 'DEV', 'error', 'api', 'sendMessage', 'error', 'DATABASE_NOT_SET_UP', 'sheets']);
+  assert.ok(isDate(row.logged_at));
+  assert.deepEqual([...monitor.sheets.keys()].sort(), ['ACTIVITY', 'EVENTS', 'HOURLY']);
+  assert.deepEqual(monitor.getDeveloperMetadata().map((m) => [m.getKey(), m.getValue()]), [['chorenest_monitoring_environment', 'DEV']]);
+  assert.doesNotMatch(everything(project, monitor), new RegExp(SECRET_TEXT));
+});
+
+test('authentication events are stored: sign-in, failed sign-ins, the lock-out and sign-out, never the username or password', () => {
+  const hasher = loadProject({ properties: { ENVIRONMENT: 'DEV' }, maintenance: false });
+  hasher.get('AUTH_SETTINGS').iterations = 10000;
+  const { project, monitor } = app({ db: database({ password: hasher.get('hashPassword_')(PASSWORD) }) });
+  const signed = call(project, 'signIn', { username: 'alex', password: PASSWORD });
+  assert.equal(signed.ok, true);
+  assert.equal(call(project, 'signOut', { token: signed.session.token }).ok, true);
+  const attempts = project.get('AUTH_SETTINGS').lockAfterFailures;
+  for (let i = 0; i < attempts; i++) assert.equal(call(project, 'signIn', { username: 'alex', password: 'WrongPassword-' + i }).error.code, 'LOGIN_FAILED');
+  const events = rows(monitor, 'EVENTS');
+  assert.deepEqual(events.slice(0, 2).map((r) => [r.operation, r.outcome, r.member_id]), [['signIn', 'ok', ALEX], ['signOut', 'ok', ALEX]]);
+  assert.equal(events.filter((r) => r.error_code === 'LOGIN_FAILED').length, attempts);
+  const locked = events.filter((r) => r.event === 'sign_in_locked');
+  assert.deepEqual([locked.length, locked[0].member_id, locked[0].error_code], [1, ALEX, 'ACCOUNT_LOCKED']);
+  assert.doesNotMatch(everything(project, monitor), /WrongPassword|correct horse|"alex"|alex@example|v1\./);
+});
+
+test('admin actions are stored with who did them, a plain refusal is not', () => {
+  const { project, monitor } = app();
+  assert.equal(call(project, 'adminEndSessions', { token: sessionToken(project, ALEX), roommate_id: SAM }).ok, true);
+  assert.equal(call(project, 'adminListAccounts', { token: sessionToken(project, ALEX) }).ok, true, 'a read is not an action');
+  assert.equal(call(project, 'adminChangeRole', { token: sessionToken(project, SAM), roommate_id: SAM, role: 'ADMIN' }).error.code, 'FORBIDDEN');
+  assert.equal(call(project, 'adminEndSessions', { token: 'v1.forged.token', roommate_id: SAM }).error.code, 'UNAUTHENTICATED');
+  assert.deepEqual(rows(monitor, 'EVENTS').map((r) => [r.operation, r.outcome, r.error_code, r.member_id]), [['adminEndSessions', 'ok', '', ALEX], ['adminChangeRole', 'error', 'FORBIDDEN', SAM]]);
+});
+
+test('at most 120 EVENTS rows are written per hour, then one marker row, and writing resumes in the next hour', () => {
+  const cache = new Map();
+  const monitor = monitoringSheet();
+  const broken = () => app({ db: database({ without: ['MESSAGES'] }), monitor, cache });
+  const first = broken();
+  const token = sessionToken(first.project, SAM);
+  for (let i = 0; i < 135; i++) first.project.get('listMessages')({ token });
+  const events = rows(monitor, 'EVENTS');
+  assert.equal(events.length, 121);
+  assert.deepEqual([events[120].event, events[120].error_code], ['monitor_cap_reached', 'MONITOR_HOURLY_CAP']);
+  assert.equal(first.project.events.filter((e) => e.event === 'api').length, 135, 'every call is still in the native log');
+  const later = app({ db: database({ without: ['MESSAGES'] }), monitor, cache, now: new Date(NOW.getTime() + HOUR) });
+  later.project.get('listMessages')({ token: sessionToken(later.project, SAM) });
+  assert.equal(rows(monitor, 'EVENTS').length, 122);
+});
+
+// ---------- HOURLY and ACTIVITY ----------
+
+/** Calls in hour 12 by one execution, then returns the shared state for the executions that follow. */
+function busyHour() {
+  const cache = new Map();
+  const db = database();
+  const monitor = new FakeSpreadsheet(DEV_MONITOR_ID);
+  const first = app({ db, monitor, cache, now: at('12:10') });
+  const sam = asSam(first.project);
+  for (let i = 0; i < 3; i++) call(first.project, 'listMessages', sam);
+  call(first.project, 'getRotationSchedule', sam);
+  call(first.project, 'getRotationSchedule', { token: 'v1.forged.token' });
+  call(first.project, 'listMessages', { token: sessionToken(first.project, ALEX) });
+  return { cache, db, monitor, first };
+}
+
+test('counting writes nothing to any Sheet: the counts wait in the cache until the hour is over', () => {
+  const { cache, monitor, first } = busyHour();
+  assert.ok(!first.project.opened.includes(DEV_MONITOR_ID));
+  assert.equal(monitor.sheets.size, 0);
+  const bucket = JSON.parse(cache.get('monitor-bucket-2026011312'));
+  assert.deepEqual(bucket.ops.listMessages.slice(0, 3), [4, 0, 0]);
+  assert.deepEqual(bucket.ops.getRotationSchedule.slice(0, 3), [2, 1, 0], 'a refusal is an error but not a fault');
+  assert.equal(bucket.m[SAM][0], 4);
+  assert.equal(bucket.m[ALEX][0], 1);
+});
+
+test('the first call of the next hour writes the finished hour once: HOURLY per operation, ACTIVITY per member', () => {
+  const { cache, db, monitor } = busyHour();
+  const next = app({ db, monitor, cache, now: at('13:05') });
+  assert.equal(call(next.project, 'listMessages', asSam(next.project)).ok, true);
+  const hourly = rows(monitor, 'HOURLY');
+  assert.deepEqual(hourly.map((r) => [r.hour, r.environment, r.operation, r.calls, r.errors, r.faults, r.success_rate]), [
+    [2026011312, 'DEV', 'getRotationSchedule', 2, 1, 0, 0.5],
+    [2026011312, 'DEV', 'listMessages', 4, 0, 0, 1],
+  ]);
+  assert.ok(hourly.every((r) => r.hour_start.getTime() === at('12:00').getTime() && typeof r.avg_ms === 'number' && typeof r.max_ms === 'number' && r.max_ms >= 0));
+  const activity = rows(monitor, 'ACTIVITY');
+  assert.deepEqual(activity.map((r) => [r.hour, r.member_id, r.calls]).sort(), [[2026011312, ALEX, 1], [2026011312, SAM, 4]].sort());
+  assert.ok(activity.every((r) => isDate(r.last_seen) && r.last_seen.getTime() >= at('12:00').getTime() && r.last_seen.getTime() < at('13:00').getTime()));
+  assert.equal(cache.has('monitor-bucket-2026011312'), false, 'the finished hour is dropped from the cache');
+  assert.equal(JSON.parse(cache.get('monitor-bucket-2026011313')).f, 0, 'and this hour does not flush again');
+  assert.equal(rows(monitor, 'EVENTS').length, 0, 'polling and reads add no EVENTS rows');
+
+  const again = app({ db, monitor, cache, now: at('13:30') });
+  call(again.project, 'listMessages', asSam(again.project));
+  assert.equal(rows(monitor, 'HOURLY').length, 2);
+  assert.ok(!again.project.opened.includes(DEV_MONITOR_ID), 'the rest of the hour never opens the Sheet');
+});
+
+test('a finished hour is never written twice: another flush holds the lock, or the cache entry comes back', () => {
+  const { cache, db, monitor } = busyHour();
+  const saved = cache.get('monitor-bucket-2026011312');
+
+  const userLock = { held: true, deny: false, calls: 0 }; // another execution is flushing
+  const blocked = app({ db, monitor, cache, userLock, now: at('13:05') });
+  call(blocked.project, 'listMessages', asSam(blocked.project));
+  assert.equal(monitor.sheets.size, 0, 'nothing was written while the lock was held');
+  assert.equal(cache.has('monitor-bucket-2026011312'), true);
+  assert.equal(JSON.parse(cache.get('monitor-bucket-2026011313')).a, at('13:05').getTime() + 10 * 60 * 1000, 'the retry waits ten minutes');
+
+  const early = app({ db, monitor, cache, now: at('13:12') });
+  call(early.project, 'listMessages', asSam(early.project));
+  assert.equal(monitor.sheets.size, 0, 'too early to retry');
+
+  const retry = app({ db, monitor, cache, now: at('13:20') });
+  call(retry.project, 'listMessages', asSam(retry.project));
+  const before = [rows(monitor, 'HOURLY').length, rows(monitor, 'ACTIVITY').length];
+  assert.deepEqual(before, [2, 2]);
+
+  cache.set('monitor-bucket-2026011312', saved); // the entry reappears (a lost removal, a retry)
+  cache.set('monitor-bucket-2026011314', JSON.stringify({ ops: {}, m: {}, f: 1, a: 0 }));
+  const duplicate = app({ db, monitor, cache, now: at('14:05') });
+  call(duplicate.project, 'listMessages', asSam(duplicate.project));
+  const hour12 = (name) => rows(monitor, name).filter((r) => r.hour === 2026011312).length;
+  assert.deepEqual([hour12('HOURLY'), hour12('ACTIVITY')], before, 'the hour is already written, so it is skipped');
+  assert.equal(rows(monitor, 'HOURLY').filter((r) => r.hour === 2026011313).length, 1, 'while the following hour is written normally');
+  assert.equal(cache.has('monitor-bucket-2026011312'), false);
+});
+
+test('HOURLY and ACTIVITY rows older than 30 days are deleted when a flush writes, and the newest row is kept', () => {
+  const cache = new Map();
+  const { project } = app({ configure: false });
+  const old = (days, table, extra) => rowOf(project, table, { hour_start: new Date(at('12:00').getTime() - days * DAY), hour: 1, ...extra });
+  const monitor = monitoringSheet({ data: {
+    HOURLY: [old(45, 'HOURLY', { operation: 'OLD45' }), old(31, 'HOURLY', { operation: 'OLD31' }), old(29, 'HOURLY', { operation: 'OLD29' })],
+    ACTIVITY: [old(40, 'ACTIVITY', { member_id: 'old-40' }), old(2, 'ACTIVITY', { member_id: 'old-2' })],
+    EVENTS: [rowOf(project, 'EVENTS', { logged_at: new Date(at('12:00').getTime() - 50 * DAY), event: 'OLD50' })],
+  } });
+  const db = database();
+  const first = app({ db, monitor, cache, now: at('12:10') });
+  call(first.project, 'listMessages', asSam(first.project));
+  const next = app({ db, monitor, cache, now: at('13:05') });
+  call(next.project, 'listMessages', asSam(next.project));
+  assert.deepEqual(rows(monitor, 'HOURLY').map((r) => r.operation), ['OLD29', 'listMessages']);
+  assert.deepEqual(rows(monitor, 'ACTIVITY').map((r) => r.member_id), ['old-2', SAM]);
+  assert.equal(rows(monitor, 'EVENTS').length, 1, 'the newest row of a sheet is never deleted');
+  assert.ok(cache.has('monitor-trimmed'), 'the next trim waits');
+});
+
+test('without a usable cache nothing is counted, nothing breaks, and events are still stored', () => {
+  const { project, monitor } = app({ db: database({ without: ['MESSAGES'] }), cache: null });
+  const result = call(project, 'listMessages', asSam(project));
+  assert.equal(result.error.code, 'DATABASE_NOT_SET_UP');
+  assert.deepEqual(rows(monitor, 'HOURLY'), []);
+  assert.equal(rows(monitor, 'EVENTS').length, 1);
+});
+
+test('buckets hold no names, tokens or content: only operation names, member IDs and numbers', () => {
+  const { cache, first } = busyHour();
+  call(first.project, 'sendMessage', { ...asSam(first.project), text: SECRET_TEXT });
+  const text = cache.get('monitor-bucket-2026011312');
+  assert.doesNotMatch(text, new RegExp(SECRET_TEXT + '|v1\\.|Sam|Alex|@example'));
+  assert.ok(text.length < 2000);
+});
+
+// ---------- environment isolation ----------
+
+test('a monitoring spreadsheet that belongs to another environment is refused, and nothing is written to it', () => {
+  const foreign = monitoringSheet({ environment: 'PROD' });
+  const before = foreign.snapshot();
+  const { project } = app({ db: database({ without: ['MESSAGES'] }), monitor: foreign });
+  assert.equal(call(project, 'listMessages', asSam(project)).error.code, 'DATABASE_NOT_SET_UP', 'the API answer is unchanged');
+  assert.equal(foreign.snapshot(), before);
+  assert.equal(project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_ENVIRONMENT_MISMATCH');
+
+  const cache = new Map();
+  const quiet = app({ monitor: foreign, cache, now: at('12:10') });
+  call(quiet.project, 'listMessages', asSam(quiet.project));
+  const next = app({ monitor: foreign, cache, now: at('13:05') });
+  call(next.project, 'listMessages', asSam(next.project));
+  assert.equal(foreign.snapshot(), before, 'a flush is refused as well');
+  assert.equal(next.project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_ENVIRONMENT_MISMATCH');
+  assert.equal(cache.has('monitor-bucket-2026011312'), true, 'the counts are kept for a retry');
+});
+
+test('the household database is refused as a monitoring spreadsheet, by ID and by its environment marker', () => {
+  const sameId = app({ db: database({ without: ['MESSAGES'] }), extra: { MONITOR_SPREADSHEET_ID: DEV_SPREADSHEET_ID } });
+  const before = sameId.db.snapshot();
+  call(sameId.project, 'listMessages', asSam(sameId.project));
+  assert.equal(sameId.project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_SAME_AS_DATABASE');
+  assert.equal(sameId.db.snapshot(), before);
+
+  const otherDatabase = new FakeSpreadsheet(DEV_MONITOR_ID, { marker: 'DEV', sheets: { ROOMMATES: fixtureSheet('ROOMMATES') } });
+  const other = app({ db: database({ without: ['MESSAGES'] }), monitor: otherDatabase });
+  const snapshot = otherDatabase.snapshot();
+  call(other.project, 'listMessages', asSam(other.project));
+  assert.equal(other.project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_IS_DATABASE');
+  assert.equal(otherDatabase.snapshot(), snapshot);
+});
+
+test('a spreadsheet with foreign monitoring sheets or a changed header is never claimed or written to', () => {
+  const unmarked = new FakeSpreadsheet(DEV_MONITOR_ID, { sheets: { HOURLY: [['something', 'else'], ['a', 'b']] } });
+  const changed = monitoringSheet();
+  changed.getSheetByName('EVENTS').values[0][0] = 'renamed';
+  for (const [monitor, expected] of [[unmarked, 'MONITOR_NOT_EMPTY'], [changed, 'MONITOR_SCHEMA_INVALID']]) {
+    const before = monitor.snapshot();
+    const { project } = app({ db: database({ without: ['MESSAGES'] }), monitor });
+    call(project, 'listMessages', asSam(project));
+    assert.equal(project.events.find((e) => e.event === 'monitor_unavailable').error_code, expected);
+    assert.equal(monitor.snapshot(), before);
+  }
+});
+
+test('without MONITOR_SPREADSHEET_ID nothing is counted, nothing is opened and the log still has everything', () => {
+  const { project, monitor } = app({ db: database({ without: ['MESSAGES'] }), configure: false });
+  call(project, 'listMessages', asSam(project));
+  assert.equal(project.events.filter((e) => e.event === 'api')[0].error_code, 'DATABASE_NOT_SET_UP');
+  assert.ok(!project.opened.includes(DEV_MONITOR_ID));
+  assert.equal(monitor.sheets.size, 0);
+  assert.equal(project.cache.size, 0);
+  assert.equal(project.events.filter((e) => e.event === 'monitor_unavailable').length, 0);
+});
+
+// ---------- monitoring never interrupts the application ----------
+
+test('a broken monitoring setup never changes what an API returns', () => {
+  const failing = () => ({ db: database({ without: ['MESSAGES'] }) });
+  const request = (project) => call(project, 'sendMessage', { ...asSam(project), text: 'hi' });
+  const reference = request(app({ ...failing(), configure: false }).project);
+  assert.equal(reference.ok, false);
+
+  const full = monitoringSheet();
+  full.getSheetByName('EVENTS').appendRow = () => {
+    throw new Error('quota exceeded');
+  };
+  const cases = {
+    'the monitoring spreadsheet cannot be opened': () => app({ ...failing(), spreadsheets: [failing().db] }),
+    'appending a row fails': () => app({ ...failing(), monitor: full }),
+    'CacheService is unavailable': () => app({ ...failing(), cache: null }),
+    'the configured ID is malformed': () => app({ ...failing(), extra: { MONITOR_SPREADSHEET_ID: 'not an id' } }),
+  };
+  for (const [name, make] of Object.entries(cases)) assert.deepEqual(request(make().project), reference, name);
+
+  const { project } = app(failing());
+  const lock = project.get('LockService');
+  lock.getUserLock = () => {
+    throw new Error('no user lock');
+  };
+  assert.deepEqual(request(project), reference, 'a lock that cannot be taken');
+
+  const cache = new Map();
+  const quiet = app({ cache, now: at('12:10') });
+  call(quiet.project, 'listMessages', asSam(quiet.project));
+  const next = app({ cache, monitor: full, now: at('13:05') });
+  full.getSheetByName('HOURLY').appendRow = () => {
+    throw new Error('sheet is full');
+  };
+  assert.equal(call(next.project, 'listMessages', asSam(next.project)).ok, true, 'a failing flush leaves the poll alone');
+  assert.equal(cache.has('monitor-bucket-2026011312'), true);
+  assert.equal(next.project.events.filter((e) => e.event === 'monitor_unavailable').length, 1);
+});
+
+test('recording never records itself', () => {
+  const { project, monitor } = app({ monitor: monitoringSheet() });
+  const sheet = monitor.getSheetByName('EVENTS');
+  const original = sheet.appendRow.bind(sheet);
+  sheet.appendRow = (row) => {
+    project.get('monitorEvent_')('nested', { outcome: 'error', error_code: 'NESTED' }); // would loop forever without the guard
+    original(row);
+  };
+  project.get('monitorEvent_')('outer', { outcome: 'error', error_code: 'OUTER' });
+  assert.deepEqual(rows(monitor, 'EVENTS').map((r) => r.event), ['outer']);
+});

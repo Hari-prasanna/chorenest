@@ -8,6 +8,7 @@ npm-debug.log*
 .clasp.prod.json
 .clasprc.json
 .clasp-auth/
+.dev-maintenance.json
 *.clasprc.json
 
 .env*

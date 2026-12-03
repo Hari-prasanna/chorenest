@@ -15,7 +15,7 @@ const HISTORY_CSV_HEADER = ['Weekend start', 'Weekend end', 'Roommate', 'Status'
  * can_add_photo, can_delete_photo }. Notes,
  * emails and other columns are never sent. Rows that are not well-formed (see RowDiagnostics.js) are left out.
  */
-function listCleaningHistory(request) {
+function listCleaningHistory_(request) {
   try {
     const query = historyQuery_(request, true);
     const records = SheetDb.listMany(['ROOMMATES', 'CLEANING_LOGS']);
@@ -38,7 +38,7 @@ function listCleaningHistory(request) {
  * for that range, all pages, as CSV (UTF-8 with a byte order mark, so Excel reads names correctly). Same session rules.
  * Text that starts like a formula is prefixed with an apostrophe, so a spreadsheet never runs it.
  */
-function exportCleaningHistory(request) {
+function exportCleaningHistory_(request) {
   try {
     const query = historyQuery_(request, false);
     const records = SheetDb.listMany(['ROOMMATES', 'CLEANING_LOGS']);

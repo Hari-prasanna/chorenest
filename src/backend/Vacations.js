@@ -13,7 +13,7 @@ const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
  * Browser API: plans a vacation. Request: { token, start_date, return_date } with 'YYYY-MM-DD' Berlin dates,
  * where return_date is the first day back. Returns { ok: true, vacation_id } or { ok: false, error }.
  */
-function saveVacation(request) {
+function saveVacation_(request) {
   let locked = false;
   const lock = LockService.getScriptLock();
   try {
@@ -35,7 +35,7 @@ function saveVacation(request) {
  * for it, and the current turn stays exactly as it is. Nothing is erased: the row gets a cancelled_at time and the
  * rotation engine ignores it, so recorded skips and the cleaning history never change. Request: { token, vacation_id }.
  */
-function cancelVacation(request) {
+function cancelVacation_(request) {
   let locked = false;
   const lock = LockService.getScriptLock();
   try {
@@ -58,7 +58,7 @@ function cancelVacation(request) {
  * roommates, with the cleaning weekends each one affects and whether that weekend's turn is skipped. Names only, no
  * emails. `state` is 'upcoming', 'away' or 'returned'.
  */
-function listVacations(request) {
+function listVacations_(request) {
   try {
     authRequest_(request, ['token']);
     const records = SheetDb.listMany(ROTATION_SHEETS);
@@ -121,7 +121,7 @@ function listVacations(request) {
  * the ISO start_date and return_date the page showed (seen_*), so a change made meanwhile is never overwritten.
  * A vacation that has started keeps its first day away. Returns { ok: true, changed } or { ok: false, error }.
  */
-function updateVacation(request) {
+function updateVacation_(request) {
   return withVacationLock_(function () {
     vacationRequestShape_(request, ['token', 'vacation_id', 'start_date', 'return_date', 'seen_start', 'seen_return']);
     const claim = parseEditRequest_(request, null);
@@ -140,7 +140,7 @@ function updateVacation(request) {
  * Browser API, "I'm back": ends your own vacation that is under way by making today (Berlin) the first day back.
  * Request: { token, vacation_id, seen_start, seen_return }. Returns { ok: true, changed } or { ok: false, error }.
  */
-function endVacation(request) {
+function endVacation_(request) {
   return withVacationLock_(function () {
     vacationRequestShape_(request, ['token', 'vacation_id', 'seen_start', 'seen_return']);
     const claim = parseEndRequest_(request, null);
@@ -248,7 +248,7 @@ function changeVacationUnderLock_(claim, plan) {
   try {
     SheetDb.update('VACATIONS', claim.vacationId, { start_date: changed.start_date, return_date: changed.return_date });
   } catch (error) {
-    console.error(error);
+    logError_(error);
     throw appError_('WRITE_FAILED', 'Could not save.');
   }
   return true;
@@ -337,7 +337,7 @@ function addVacationUnderLock_(claim) {
   try {
     return SheetDb.insert('VACATIONS', { roommate_id: claim.roommateId, start_date: new Date(start), return_date: new Date(end) }).vacation_id;
   } catch (error) {
-    console.error(error);
+    logError_(error);
     throw appError_('WRITE_FAILED', 'Could not save.');
   }
 }
@@ -365,7 +365,7 @@ function cancelUnderLock_(claim) {
   try {
     SheetDb.update('VACATIONS', claim.vacationId, { cancelled_at: new Date() });
   } catch (error) {
-    console.error(error);
+    logError_(error);
     throw appError_('WRITE_FAILED', 'Could not save.');
   }
 }

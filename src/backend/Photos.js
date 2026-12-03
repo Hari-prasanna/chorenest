@@ -27,7 +27,7 @@ const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
  * swapped turn) can attach one, once. Returns { ok: true, log_id } or { ok: false, error }.
  * The script lock is held from the check to the write, so two uploads for one cleaning can never both be stored.
  */
-function attachCleaningPhoto(request) {
+function attachCleaningPhoto_(request) {
   return withPhotoLock_(function () {
     photoRequest_(request, ['token', 'log_id', 'photo']);
     const bytes = decodeJpeg_(request.photo);
@@ -45,14 +45,14 @@ function attachCleaningPhoto(request) {
           chorenest_env: getEnvironment_(), chorenest_log: String(log.log_id), chorenest_uploader: session.roommateId,
         });
       } catch (error) {
-        console.error(error);
+        logError_(error);
         throw appError_('PHOTO_UPLOAD_FAILED', 'Upload failed.');
       }
       try {
         if (!DRIVE_ID_PATTERN.test(String(file.id))) throw new Error('Drive returned an unexpected file ID.');
         SheetDb.update('CLEANING_LOGS', log.log_id, { photo_file_id: file.id });
       } catch (error) {
-        console.error(error);
+        logError_(error);
         removePhotoQuietly_(file.id); // never leave a file that no log points to
         throw appError_('PHOTO_UPLOAD_FAILED', 'Could not link the photo.');
       }
@@ -65,7 +65,7 @@ function attachCleaningPhoto(request) {
  * Browser API, read-only: { token, log_id } -> { ok, log_id, mime_type, data } with data as base64. Any signed-in
  * household member can see an attached photo. The file must still be this environment's photo for that log.
  */
-function getCleaningPhoto(request) {
+function getCleaningPhoto_(request) {
   try {
     photoRequest_(request, ['token', 'log_id']);
     const records = SheetDb.listMany(['ROOMMATES', 'CLEANING_LOGS']);
@@ -80,7 +80,7 @@ function getCleaningPhoto(request) {
       assertOwnPhoto_(PhotoDrive.meta(String(log.photo_file_id)), folderId, log.log_id);
       bytes = PhotoDrive.download(String(log.photo_file_id));
     } catch (error) {
-      console.error(error);
+      logError_(error);
       throw appError_(error.code === 'PHOTO_NOT_FOUND' ? 'PHOTO_NOT_FOUND' : 'PHOTO_STORAGE_FAILED', 'Photo unavailable.');
     }
     if (!isJpeg_(bytes)) {
@@ -98,7 +98,7 @@ function getCleaningPhoto(request) {
  * delete it. The link is removed first, then the Drive file; if Drive fails at that point, the file is unlinked and
  * setupPhotoFolder_ sweeps it up later, so no log ever points to a deleted or foreign file.
  */
-function deleteCleaningPhoto(request) {
+function deleteCleaningPhoto_(request) {
   return withPhotoLock_(function () {
     photoRequest_(request, ['token', 'log_id']);
     return function () {
@@ -110,7 +110,7 @@ function deleteCleaningPhoto(request) {
       try {
         SheetDb.update('CLEANING_LOGS', log.log_id, { photo_file_id: '' });
       } catch (error) {
-        console.error(error);
+        logError_(error);
         throw appError_('WRITE_FAILED', 'Could not unlink the photo.');
       }
       if (DRIVE_ID_PATTERN.test(fileId)) removePhotoQuietly_(fileId);
@@ -221,7 +221,7 @@ function photoFolder_() {
   try {
     folder = PhotoDrive.meta(folderId);
   } catch (error) {
-    console.error(error);
+    logError_(error);
     // Not there at all: a setup problem. Anything else (Drive down, quota): a passing storage problem.
     throw appError_(error.code === 'PHOTO_NOT_FOUND' ? 'PHOTO_NOT_CONFIGURED' : 'PHOTO_STORAGE_FAILED', 'The photo folder cannot be read.');
   }
@@ -245,7 +245,7 @@ function removePhotoQuietly_(fileId) {
   try {
     PhotoDrive.remove(fileId);
   } catch (error) {
-    console.error('Photo file left for setupPhotoFolder to remove: ' + error);
+    console.error('Photo file left for setupPhotoFolder to remove: ' + monitorText_(error && error.message !== undefined ? error.message : error, 200));
   }
 }
 
@@ -321,17 +321,43 @@ const PhotoDrive = {
 };
 
 function driveFetch_(method, url, payload, contentType, allowed) {
+  return monitorTimed_('drive', function () {
+    return driveRequest_(method, url, payload, contentType, allowed);
+  });
+}
+
+function driveRequest_(method, url, payload, contentType, allowed) {
   const options = { method: method, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true };
   if (payload !== null && payload !== undefined) options.payload = payload;
   if (contentType) options.contentType = contentType;
   const response = UrlFetchApp.fetch(url, options);
   const code = response.getResponseCode();
   if ((code < 200 || code > 299) && (allowed || []).indexOf(code) === -1) {
-    const error = new Error('Drive answered ' + code + ' for ' + method.toUpperCase() + ' ' + url.split('?')[0]);
+    const error = new Error('Drive answered ' + code + driveReason_(response) + ' for ' + method.toUpperCase() + ' ' + url.split('?')[0]);
     if (code === 404) error.code = 'PHOTO_NOT_FOUND';
     throw error;
   }
   return response;
+}
+
+/**
+ * " (accessNotConfigured, PERMISSION_DENIED)" from Drive's error answer, so the server log says whether the Drive API is
+ * switched off for the project, the scope is missing or the quota is full. Only short plain reason words are kept:
+ * never the message text, the body, a token or an ID.
+ */
+function driveReason_(response) {
+  try {
+    const failure = (JSON.parse(response.getContentText()) || {}).error || {};
+    const words = [];
+    ((failure.errors || [])[0] || {}).reason && words.push(failure.errors[0].reason);
+    failure.status && words.push(failure.status);
+    const kept = words.map(String).filter(function (word) {
+      return /^[A-Za-z_]{1,40}$/.test(word);
+    });
+    return kept.length ? ' (' + kept.join(', ') + ')' : '';
+  } catch (error) {
+    return '';
+  }
 }
 
 function driveJson_(method, url, payload, contentType) {

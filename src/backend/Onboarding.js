@@ -133,7 +133,7 @@ function onboardUnderLock_(request) {
   try {
     SheetDb.insert('ROTATION', { position: position, roommate_id: roommate.roommate_id });
   } catch (error) {
-    console.error(error);
+    logError_(error);
     throw appError_('ONBOARDING_INCOMPLETE', roommate.member_code + ' was added but has no rotation position yet. Run onboardRoommate again to finish.');
   }
 

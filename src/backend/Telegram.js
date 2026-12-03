@@ -132,6 +132,15 @@ function buildFridayReminder_(records, now, appUrl) {
  * The token only ever appears in the request URL; no message, log line or result contains it.
  */
 function sendTelegramMessage_(config, text) {
+  const started = Date.now();
+  const result = deliverTelegramMessage_(config, text);
+  // Fixed codes only, never the token, the chat or the text.
+  monitorService_('telegram', Date.now() - started, result.ok ? '' : result.error);
+  if (!result.ok) monitorEvent_('telegram_send_failed', { outcome: 'error', error_code: result.error, service: 'telegram', detail: 'delivered=' + result.delivered });
+  return result;
+}
+
+function deliverTelegramMessage_(config, text) {
   if (config.missing.length || !config.token || !config.chatId) return { ok: false, delivered: 'no', error: 'TELEGRAM_NOT_CONFIGURED' };
   let response;
   try {

@@ -295,14 +295,18 @@ function writeAuthChanges_(roommateId, changes) {
  */
 function signInWithPassword_(username, password) {
   const now = new Date();
+  let lockedRoommateId = null;
   const reservation = withAuthLock_(function () {
     const account = findAccount_(SheetDb.list('ROOMMATES'), username);
     if (!account || !canSignIn_(account) || !isPlausiblePassword_(password)) return null;
     const plan = reserveSignInAttempt_(account, now);
     if (plan.changes) writeAuthChanges_(account.roommate_id, plan.changes);
+    if (plan.changes && plan.changes.locked_until) lockedRoommateId = account.roommate_id;
     return plan.allowed ? { roommateId: account.roommate_id, passwordHash: account.password_hash } : null;
   });
 
+  // Outside the lock: recording writes to another spreadsheet.
+  if (lockedRoommateId) monitorEvent_('sign_in_locked', { outcome: 'error', error_code: 'ACCOUNT_LOCKED', member_id: lockedRoommateId });
   if (!reservation) {
     burnPasswordCheck_(password);
     throw signInFailed_();
@@ -417,6 +421,7 @@ function validateSession_(token, roommates, now) {
 function requireSession_(token, roommates, now, options) {
   const settings = options || {};
   const session = validateSession_(token, roommates, now);
+  monitorMember_(session.roommateId); // who is acting, for the request's log record (also when the call is then refused)
   if (session.temporaryExpired) throw appError_('TEMP_PASSWORD_EXPIRED', 'Temporary password expired.');
   if (session.mustChangePassword && !settings.allowPasswordChange) {
     throw appError_('PASSWORD_CHANGE_REQUIRED', 'A temporary password must be changed first.');
@@ -520,6 +525,7 @@ function signOut_(token) {
   withAuthLock_(function () {
     const roommates = SheetDb.list('ROOMMATES');
     const session = validateSession_(token, roommates, now);
+    monitorMember_(session.roommateId);
     const roommate = findById_(roommates, session.roommateId);
     writeAuthChanges_(roommate.roommate_id, logoutChanges_(roommate));
   });

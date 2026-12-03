@@ -450,6 +450,13 @@ function submitClean() {
 }
 
 // A tap can land on an icon inside a button, so the click is traced back to the element that carries the attribute.
+// What google.script.run reported when a call failed (for example "Authorization is required" or a script error), in the
+// browser console for DevTools. A short plain message only: never a token, a password or the request.
+function logClientFailure(action, error) {
+  if (typeof console === 'undefined' || !console.error) return;
+  console.error('ChoreNest: ' + action + ' failed: ' + String(error && error.message ? error.message : error).slice(0, 200));
+}
+
 function carrier(event, selector) {
   const target = event.target;
   if (!target) return null;
@@ -935,7 +942,8 @@ function uploadPhoto() {
       }
       fail(photoMessage(errorCodeOf(result)));
     })
-    .withFailureHandler(function () {
+    .withFailureHandler(function (error) {
+      logClientFailure('attachCleaningPhoto', error);
       if (epoch === sessionEpoch) fail('We couldn’t confirm that the photo arrived. Check your connection, then try again. Your cleaning is safe.');
     })
     .attachCleaningPhoto({ token: sessionToken(), log_id: current.logId, photo: current.base64 });
@@ -1171,7 +1179,8 @@ function chatList(request, onResult, onFailure) {
       if (handleSessionRefusal(result)) return;
       onResult(result);
     })
-    .withFailureHandler(function () {
+    .withFailureHandler(function (error) {
+      logClientFailure('listMessages', error);
       if (epoch !== sessionEpoch) return;
       chat.requesting = false;
       onFailure();
@@ -1305,7 +1314,8 @@ function sendChat() {
       }
       finish({ kind: 'error', text: chatMessage(errorCodeOf(result)) });
     })
-    .withFailureHandler(function () {
+    .withFailureHandler(function (error) {
+      logClientFailure('sendMessage', error);
       if (epoch === sessionEpoch) finish({ kind: 'info', text: CHAT_UNCONFIRMED });
     })
     .sendMessage({ token: sessionToken(), text: typed });
