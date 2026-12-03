@@ -15,7 +15,7 @@ const MEMBER_PREVIEW_TURNS = 20; // how far ahead "next assignment" looks, about
  *   next:   the first turn ahead (the current one included) that this roommate is due to clean, or null:
  *           { weekend_starts_at, due_at, current, covering } where `covering` is the owner whose turn it is by swap.
  */
-function getMemberProfile(request) {
+function getMemberProfile_(request) {
   try {
     memberRequest_(request, ['token', 'roommate_id']);
     if (!ID_PATTERN.test(asText_(request.roommate_id))) throw appError_('INVALID_REQUEST', 'That request wasn’t valid.');
@@ -55,7 +55,7 @@ function getMemberProfile(request) {
  * or null to go back to the initial. Whose avatar changes is the session's roommate, never a value from the page, so
  * nobody can change someone else's. Returns { ok: true, avatar } or { ok: false, error }.
  */
-function setMyAvatar(request) {
+function setMyAvatar_(request) {
   let locked = false;
   const lock = LockService.getScriptLock();
   try {
@@ -68,7 +68,7 @@ function setMyAvatar(request) {
     try {
       SheetDb.update('ROOMMATES', session.roommateId, { avatar: avatar });
     } catch (error) {
-      console.error(error);
+      logError_(error);
       throw appError_('WRITE_FAILED', 'Could not save.');
     }
     return { ok: true, avatar: avatar };
@@ -105,7 +105,7 @@ function nextAssignment_(records, roommateId, names) {
   try {
     turns = previewTurns_(toRotationData_(records), new Date(), MEMBER_PREVIEW_TURNS);
   } catch (error) {
-    console.error(error);
+    logError_(error);
     return null;
   }
   const index = turns.findIndex(function (turn) {

@@ -23,7 +23,7 @@ function applyVacationSkips_() {
       recorded++;
     }
   } catch (error) {
-    console.error(error);
+    logError_(error);
   } finally {
     lock.releaseLock();
   }

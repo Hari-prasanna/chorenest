@@ -33,7 +33,7 @@ const MESSAGE_CLEANER = /(\p{Extended_Pictographic}[\ufe0f\u{1f3fb}-\u{1f3ff}]*\
  * nothing. The limit is counted from the Sheet under the lock, so it holds across devices and simultaneous requests.
  * message: { message_id, text, created_at, author: { roommate_id, name, avatar, active }, is_yours, can_delete }.
  */
-function sendMessage(request) {
+function sendMessage_(request) {
   return withMessageLock_(function () {
     messageRequest_(request, ['token', 'text']);
     const text = normalizeMessage_(request.text);
@@ -57,7 +57,7 @@ function sendMessage(request) {
       try {
         row = SheetDb.insert('MESSAGES', { roommate_id: session.roommateId, message_text: stored });
       } catch (error) {
-        console.error(error);
+        logError_(error);
         throw appError_('WRITE_FAILED', 'Could not save the message.');
       }
       return { ok: true, duplicate: false, message: messageToJson_(row, records.ROOMMATES, session.roommateId) };
@@ -71,7 +71,7 @@ function sendMessage(request) {
  * older than that one. `messages` is oldest first, deleted messages are left out, and next_cursor is null when nothing
  * older remains. A cursor is a message_id, so new messages arriving meanwhile never shift a page.
  */
-function listMessages(request) {
+function listMessages_(request) {
   try {
     messageRequest_(request, ['token'], ['before']);
     if (request.before !== undefined && !ID_PATTERN.test(asText_(request.before))) throw appError_('INVALID_REQUEST', 'That request wasn’t valid.');
@@ -107,7 +107,7 @@ function listMessages(request) {
  * deleted_at time, and the message disappears from every list. Deleting one that is already deleted is fine (a double
  * tap). Nobody can delete someone else's message, admins included.
  */
-function deleteMessage(request) {
+function deleteMessage_(request) {
   return withMessageLock_(function () {
     messageRequest_(request, ['token', 'message_id']);
     if (!ID_PATTERN.test(asText_(request.message_id))) throw appError_('INVALID_REQUEST', 'That request wasn’t valid.');
@@ -123,7 +123,7 @@ function deleteMessage(request) {
       try {
         SheetDb.update('MESSAGES', row.message_id, { deleted_at: new Date() });
       } catch (error) {
-        console.error(error);
+        logError_(error);
         throw appError_('WRITE_FAILED', 'Could not delete the message.');
       }
       return { ok: true };

@@ -28,12 +28,14 @@ const REMINDER_WINDOW_START_MINUTE = 8 * 60 + 30;
 const REMINDER_WINDOW_END_MINUTE = 12 * 60;
 
 /** Trigger handler. `event` is the time-driven trigger's event object; anything else is refused. */
-function runFridayReminder(event) {
+function runFridayReminder_(event) {
   if (!isReminderTrigger_(event)) {
     console.log('Reminder refused: not started by the reminder trigger.');
     return { ok: false, error: 'NOT_A_TRIGGER' };
   }
-  return runScheduledReminder_(new Date());
+  const result = runScheduledReminder_(new Date());
+  monitorDetail_([result.skipped, result.status, result.dryRun ? 'dry_run' : ''].filter(Boolean).join(' '));
+  return result;
 }
 
 function isReminderTrigger_(event) {

@@ -1,10 +1,11 @@
-function doGet() {
+function doGet_() {
   let environment;
   try {
     environment = getEnvironment_();
   } catch (error) {
     // Fail closed: log the detail, show the visitor nothing about the configuration.
-    console.error(error);
+    logError_(error);
+    monitorFail_(error && error.code ? error.code : 'CONFIG_INVALID', error);
     return HtmlService.createHtmlOutput('<p>ChoreNest is not available.</p>').setTitle('ChoreNest');
   }
 

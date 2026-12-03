@@ -69,6 +69,10 @@ Set `MAINTENANCE_UNTIL` to an ISO timestamp within the next hour, then run the r
 
 Delete temporary properties after use. Return to the release branch and push its source again. Installed triggers run editor code (HEAD), so avoid maintenance during reminder execution.
 
+### Logs
+
+Every API call writes one structured record (request ID, operation, outcome, error code, duration, member ID, service timings) to the Apps Script log: **Executions**, or Cloud Logging for a standard Cloud project (30-day default retention). Failed requests also log `API error <code>: request <id>`; successful chat polling is not logged. Tokens, passwords, message text and request bodies are never logged, and error details are sanitized.
+
 ### Telegram
 
 Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `APP_URL` (the shared `/exec` URL) and `TELEGRAM_DRY_RUN`. DEV defaults to dry run; PROD defaults to sending. Set `true` explicitly in environments that must not send.

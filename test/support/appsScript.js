@@ -128,7 +128,13 @@ const listJs = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sor
 function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, now, maintenance = true, lock = { events: [], held: false, deny: false }, urlFetch } = {}) {
   const opened = [];
   const fetches = []; // every UrlFetchApp.fetch(url, options) the project makes
-  const logs = []; // everything the project writes to the execution log
+  const logs = []; // everything the project writes to the execution log as text
+  const events = []; // the structured records (one object argument), each with the console method as `level`
+  // A structured record is one plain object; anything else is joined into a text line, as the log viewer shows it.
+  const write = (level, args) => {
+    if (args.length === 1 && Object.prototype.toString.call(args[0]) === '[object Object]') events.push({ level, ...JSON.parse(JSON.stringify(args[0])) });
+    else logs.push(args.join(' '));
+  };
   // Installed triggers, as ScriptApp would hold them: { uid, handler, spec }.
   const triggers = [];
   const triggerObject = (trigger) => ({ getUniqueId: () => trigger.uid, getHandlerFunction: () => trigger.handler });
@@ -164,7 +170,7 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
     properties = { ...properties, MAINTENANCE_UNTIL: new Date((now ? now.getTime() : Date.now()) + 30 * 60 * 1000).toISOString() };
   }
   const context = vm.createContext({
-    console: { log: (...args) => logs.push(args.join(' ')), error: (...args) => logs.push(args.join(' ')) },
+    console: { log: (...args) => write('log', args), info: (...args) => write('info', args), warn: (...args) => write('warn', args), error: (...args) => write('error', args) },
     ScriptApp: scriptApp,
     UrlFetchApp: {
       fetch: (url, options) => {
@@ -238,6 +244,7 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
     opened,
     fetches,
     logs,
+    events,
     triggers,
     lock,
     utilities,

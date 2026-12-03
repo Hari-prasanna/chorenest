@@ -10,7 +10,7 @@ const ISO_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
  * Who cleaned is the signed-in roommate from the session token, never a value sent by the page. Only the current
  * assignee can complete the turn, which is re-derived from the Sheet under the script lock.
  */
-function markCleaned(request) {
+function markCleaned_(request) {
   let locked = false;
   const lock = LockService.getScriptLock();
   try {
@@ -84,7 +84,7 @@ function completeCurrentTurn_(claim) {
   try {
     stored = SheetDb.insert('CLEANING_LOGS', record);
   } catch (error) {
-    console.error(error);
+    logError_(error);
     throw appError_('WRITE_FAILED', 'We couldn’t save that. Nothing was recorded, so you can try again.');
   }
   return stored;

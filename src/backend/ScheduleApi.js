@@ -94,7 +94,7 @@ const PUBLIC_ERROR_MESSAGES = {
  * `viewer` is the signed-in roommate from the session; `roommates` lists active roommates' names and chosen avatars for display.
  * Dates are ISO strings because google.script.run cannot return Date objects.
  */
-function getRotationSchedule(request) {
+function getRotationSchedule_(request) {
   let records;
   let viewer;
   try {
@@ -184,8 +184,14 @@ function turnToJson_(turn, names) {
 
 /** An error response with a fixed public message. Unknown codes become the fallback code, so nothing leaks. */
 function apiError_(error, fallbackCode) {
-  console.error(error);
   const known = Boolean(error) && Object.prototype.hasOwnProperty.call(PUBLIC_ERROR_MESSAGES, error.code);
   const code = known ? error.code : fallbackCode;
+  monitorError_(error, code, known);
+  // The code first, so the log can be searched by it; the request ID ties this line to the API's structured record.
+  try {
+    console.error('API error ' + code + (known ? '' : ' (unexpected)') + ': request ' + monitorRequestId_() + ' ' + monitorText_(error && error.message, MONITOR_DETAIL_LIMIT));
+  } catch (loggingFailure) {
+    // a log that cannot be written must not change the answer
+  }
   return { ok: false, error: { code: code, message: PUBLIC_ERROR_MESSAGES[code] } };
 }

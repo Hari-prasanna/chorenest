@@ -139,7 +139,7 @@ function swapToJson_(swap, viewerId, names, notApplied) {
  * Request: { token, your_due_at, partner_id, their_due_at }: give your upcoming turn (due your_due_at) to partner_id
  * and take theirs (due their_due_at). Returns { ok, swap } with status pending.
  */
-function requestSwap(request) {
+function requestSwap_(request) {
   return swapCall_(request, { your_due_at: 'time', partner_id: 'id', their_due_at: 'time' }, function (session, records, now) {
     const plan = { fromId: session.roommateId, toId: request.partner_id, fromDue: Date.parse(request.your_due_at), toDue: Date.parse(request.their_due_at) };
     checkSwap_(records, now, plan, null);
@@ -151,7 +151,7 @@ function requestSwap(request) {
 }
 
 /** Request: { token, swap_id }. Only the receiving roommate; checked again, so a swap that no longer fits is refused. */
-function acceptSwap(request) {
+function acceptSwap_(request) {
   return swapCall_(request, { swap_id: 'id' }, function (session, records, now) {
     const swap = pendingSwapFor_(records, request.swap_id, session.roommateId, 'to');
     try {
@@ -166,7 +166,7 @@ function acceptSwap(request) {
 }
 
 /** Request: { token, swap_id }. Only the receiving roommate. */
-function declineSwap(request) {
+function declineSwap_(request) {
   return swapCall_(request, { swap_id: 'id' }, function (session, records) {
     const swap = pendingSwapFor_(records, request.swap_id, session.roommateId, 'to');
     SheetDb.update('SWAPS', swap.swap_id, { status: 'declined' });
@@ -175,7 +175,7 @@ function declineSwap(request) {
 }
 
 /** Request: { token, swap_id }. Only the requester, while still pending. */
-function cancelSwap(request) {
+function cancelSwap_(request) {
   return swapCall_(request, { swap_id: 'id' }, function (session, records) {
     const swap = pendingSwapFor_(records, request.swap_id, session.roommateId, 'from');
     SheetDb.update('SWAPS', swap.swap_id, { status: 'cancelled' });
@@ -188,7 +188,7 @@ function cancelSwap(request) {
  * both passed, newest first (an accepted one the engine cannot apply is flagged not_applied), and `turns`, the upcoming
  * turns anyone could still swap (weekend not started, still with their owner, in no pending or accepted swap).
  */
-function listSwaps(request) {
+function listSwaps_(request) {
   try {
     authRequest_(request, ['token']);
     const records = SheetDb.listMany(ROTATION_SHEETS);

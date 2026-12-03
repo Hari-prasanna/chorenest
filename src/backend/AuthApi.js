@@ -54,7 +54,7 @@ function sessionResponse_(result) {
  * Browser API: { username, password } -> { ok, session: { token, expires_at }, viewer }. Takes several seconds (the
  * password hash is deliberately slow). Unknown usernames, wrong passwords and locked accounts get the same answer.
  */
-function signIn(request) {
+function signIn_(request) {
   try {
     authRequest_(request, ['username', 'password']);
     return sessionResponse_(signInWithPassword_(request.username, request.password));
@@ -67,7 +67,7 @@ function signIn(request) {
  * Browser API: { token, current_password, new_password } -> { ok, session, viewer }. The returned token replaces the
  * old one on this device; every other session of this roommate ends. Required after a temporary password.
  */
-function changePassword(request) {
+function changePasswordApi_(request) {
   try {
     authRequest_(request, ['token', 'current_password', 'new_password']);
     return sessionResponse_(changePassword_(request.token, request.current_password, request.new_password));
@@ -77,7 +77,7 @@ function changePassword(request) {
 }
 
 /** Browser API: { token } -> { ok: true }. Ends every session of this roommate, on all devices. */
-function signOut(request) {
+function signOutApi_(request) {
   try {
     authRequest_(request, ['token']);
     signOut_(request.token);
