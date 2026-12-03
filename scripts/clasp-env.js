@@ -56,6 +56,11 @@ function readConfig(env) {
 // The temporary editor-only wrappers are browser-callable, so they may only ship while the web app is owner-only,
 // and a PROD deployment never contains them: PROD maintenance uses `push` (HEAD only) and no deployment.
 function assertWrappersAreSafe(env, action) {
+  // DEV maintenance mode (scripts/dev-maintenance.js): the temporary editor tools are on disk, so the only allowed
+  // operation is a DEV push. No PROD operation and no deployment, whatever the manifest says.
+  if (fs.existsSync(path.join(ROOT, '.dev-maintenance.json')) && (env !== 'dev' || action !== 'push')) {
+    fail('DEV maintenance mode is on: only "npm run push:dev" is allowed. Run "npm run maintenance:dev:end" first.');
+  }
   if (!fs.existsSync(path.join(ROOT, 'src', 'backend', 'EditorTools.js'))) return;
   if (env === 'prod' && action === 'deploy') {
     fail('src/backend/EditorTools.js must not be deployed to PROD. Delete it and commit before deploying; for maintenance use "npm run push:prod", which never deploys.');

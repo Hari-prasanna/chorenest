@@ -421,6 +421,7 @@ function validateSession_(token, roommates, now) {
 function requireSession_(token, roommates, now, options) {
   const settings = options || {};
   const session = validateSession_(token, roommates, now);
+  monitorMember_(session.roommateId); // who is acting, for the request's log record (also when the call is then refused)
   if (session.temporaryExpired) throw appError_('TEMP_PASSWORD_EXPIRED', 'Temporary password expired.');
   if (session.mustChangePassword && !settings.allowPasswordChange) {
     throw appError_('PASSWORD_CHANGE_REQUIRED', 'A temporary password must be changed first.');
@@ -428,7 +429,6 @@ function requireSession_(token, roommates, now, options) {
   if (settings.role && session.role !== settings.role) {
     throw appError_('FORBIDDEN', 'Role ' + session.role + ' cannot do this.');
   }
-  monitorMember_(session.roommateId); // who is acting, for the request's log record
   return session;
 }
 
@@ -525,6 +525,7 @@ function signOut_(token) {
   withAuthLock_(function () {
     const roommates = SheetDb.list('ROOMMATES');
     const session = validateSession_(token, roommates, now);
+    monitorMember_(session.roommateId);
     const roommate = findById_(roommates, session.roommateId);
     writeAuthChanges_(roommate.roommate_id, logoutChanges_(roommate));
   });

@@ -6,6 +6,9 @@
  *    native Apps Script log (console.info / warn / error with an object, so Cloud Logging stores it as a jsonPayload):
  *    request ID, operation, outcome, error code, duration, the signed-in member's ID and, per service, how many
  *    calls, how many failed and how long they took (sheets, drive, telegram).
+ *  - MonitorStore.js adds persistence in a separate monitoring spreadsheet (MONITOR_SPREADSHEET_ID): EVENTS (faults,
+ *    authentication events, admin actions), and HOURLY / ACTIVITY (approximate per-hour API and user statistics,
+ *    counted in CacheService and written once per hour). A successful poll writes nothing to a Sheet.
  *  - The request ID is also on the "API error" line, so a failure can be followed from the browser's report to the
  *    log. Successful polling (the chat refresh) is not logged, unless it was slow; a failed poll always is.
  *  - Never recorded: tokens, passwords, hashes, secrets, message or photo content, request bodies, e-mail addresses.
@@ -34,7 +37,15 @@ const MONITOR_CODE_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MONITOR_EVENT_FIELDS = { outcome: MONITOR_CODE_PATTERN, error_code: MONITOR_CODE_PATTERN, member_id: MONITOR_CODE_PATTERN, service: MONITOR_CODE_PATTERN };
 
 // One execution is one isolate, so this is per request. `current` is the API call in progress.
-const monitorState_ = { current: null };
+const monitorState_ = { current: null, writing: false, warned: false };
+
+// Faults are always stored. Refusals only when someone may be probing, and the important operations (sign-in and
+// sign-out, password changes, admin actions, the reminder) whatever their outcome, apart from a malformed request.
+const MONITOR_SECURITY_CODES = ['LOGIN_FAILED', 'PASSWORD_CHANGE_FAILED', 'FORBIDDEN'];
+const MONITOR_IMPORTANT_OPERATIONS = [
+  'signIn', 'signOut', 'changePassword', 'runFridayReminder', 'adminAddRoommate', 'adminProvisionAccount',
+  'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole',
+];
 
 // ---------- the request frame ----------
 
@@ -52,6 +63,7 @@ function monitorStart_(operation) {
       operation: operation,
       environment: environment,
       startedAt: Date.now(),
+      monitorId: monitorConfigured_(),
       memberId: null,
       services: {},
       errorCode: null,
@@ -174,6 +186,8 @@ function monitorFinish_(frame, result, thrown) {
     record.service = failedServices.join(',');
     const quietPoll = !code && MONITOR_POLLING_OPERATIONS.indexOf(frame.operation) !== -1 && record.duration_ms < MONITOR_SLOW_MS;
     if (!quietPoll) monitorLog_(record, frame.stack);
+    monitorAggregate_(frame, record, Date.now()); // counts every call, polls included, in the cache only
+    if (monitorShouldPersist_(record)) monitorPersist_(record, frame.monitorId);
   } catch (error) {
     monitorState_.current = frame ? frame.previous : null; // never leave a stale frame behind
   }
@@ -185,11 +199,18 @@ function monitorIsFault_(code) {
   return MONITOR_FAULT_CODES.indexOf(code) !== -1;
 }
 
+/** Faults, probing, and what the household may need to audit; never a plain success or a user's mistake. */
+function monitorShouldPersist_(record) {
+  if (record.outcome === 'ok') return MONITOR_IMPORTANT_OPERATIONS.indexOf(record.operation) !== -1;
+  if (record.severity === 'error' || MONITOR_SECURITY_CODES.indexOf(record.error_code) !== -1) return true;
+  return MONITOR_IMPORTANT_OPERATIONS.indexOf(record.operation) !== -1 && ['UNAUTHENTICATED', 'INVALID_REQUEST', 'NOT_A_TRIGGER'].indexOf(record.error_code) === -1;
+}
+
 // ---------- important events ----------
 
 /**
  * Records an operational event with fixed fields only (outcome, error_code, member_id, service, detail): written to the
- * log. Never throws.
+ * log and kept in the monitoring spreadsheet. Never throws.
  */
 function monitorEvent_(name, fields) {
   try {
@@ -214,6 +235,7 @@ function monitorEvent_(name, fields) {
     if (given.detail !== undefined && given.detail !== null) record.detail = monitorText_(given.detail, MONITOR_DETAIL_LIMIT);
     if (record.outcome === 'error') record.severity = given.severity === 'error' ? 'error' : 'warn';
     monitorLog_(record, '');
+    monitorPersist_(record, frame ? frame.monitorId : monitorConfigured_());
   } catch (error) {
     // monitoring must not interrupt the call
   }

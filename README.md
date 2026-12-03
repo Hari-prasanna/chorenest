@@ -17,6 +17,7 @@ Requires Node.js 22+ and the [Apps Script API](https://script.google.com/home/us
 | `SPREADSHEET_ID` | Corresponding Sheet ID |
 | `SESSION_SECRET`, `PASSWORD_PEPPER` | Generate separately for each environment with `npm run secrets` |
 | `PHOTO_FOLDER_ID` | ID returned by `setupPhotoFolder` |
+| `MONITOR_SPREADSHEET_ID` | Optional: separate empty Sheet for monitoring (see Logs) |
 
 5. Push owner-only maintenance source (see Operations), authorize the requested Google scopes, and run `setupDatabase` and `setupPhotoFolder`. Run `diagnoseDatabase` on DEV.
 6. Add the first roommate and create an ADMIN account using the maintenance tools.
@@ -72,6 +73,8 @@ Delete temporary properties after use. Return to the release branch and push its
 ### Logs
 
 Every API call writes one structured record (request ID, operation, outcome, error code, duration, member ID, service timings) to the Apps Script log: **Executions**, or Cloud Logging for a standard Cloud project (30-day default retention). Failed requests also log `API error <code>: request <id>`; successful chat polling is not logged. Tokens, passwords, message text and request bodies are never logged, and error details are sanitized.
+
+Optional monitoring Sheet: create one empty Sheet per environment, owned by the deploying account, and set `MONITOR_SPREADSHEET_ID`. The first write creates `EVENTS` (faults, sign-ins, lock-outs, password changes, admin actions, Telegram failures), `HOURLY` (calls, errors, success rate and latency per operation) and `ACTIVITY` (calls per member) and marks the Sheet for that environment; DEV refuses a PROD Sheet and the household Sheet. Rows older than 30 days are deleted. Hourly figures are approximate: they are counted in the script cache, which can lose a count under concurrent calls, is evicted after at most 6 hours, and is written only by the first call of a later hour, so the last hour before a quiet spell of about 6 hours or more can be lost. EVENTS is capped at 120 rows per hour. Monitoring failures never affect the app.
 
 ### Telegram
 

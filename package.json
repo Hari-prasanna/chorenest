@@ -10,6 +10,8 @@
     "temp-password": "node scripts/temp-password.js",
     "bundle:noble": "node scripts/bundle-noble.js",
     "test": "node --test \"test/**/*.test.js\"",
+    "maintenance:dev:start": "node scripts/dev-maintenance.js start",
+    "maintenance:dev:end": "node scripts/dev-maintenance.js end",
     "push:dev": "node scripts/clasp-env.js dev push",
     "deploy:dev": "node scripts/clasp-env.js dev deploy",
     "push:prod": "node scripts/clasp-env.js prod push",
