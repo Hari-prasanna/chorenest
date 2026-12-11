@@ -18,6 +18,10 @@ const PUBLIC_ERROR_MESSAGES = {
   PASSWORD_WEAK: 'Choose a password of at least 10 characters that isn’t easy to guess.',
   PASSWORD_REUSED: 'Choose a password different from the current one.',
   TEMP_PASSWORD_EXPIRED: 'This temporary password has expired. Ask the app owner for a new one.',
+  // Password recovery: one answer for a wrong, expired, used or unknown code, so none can be told apart.
+  RESET_CODE_INVALID: 'That code isn’t right or has expired. Check it, or ask for a new one.',
+  RESET_RATE_LIMITED: 'Too many reset requests. Try again in an hour.',
+  RESET_UNAVAILABLE: 'Password recovery isn’t available. Ask an admin for a temporary password.',
   SWAP_SELF: 'Pick another roommate’s turn to swap with.',
   SWAP_TURN_NOT_FOUND: 'One of those turns isn’t on the schedule any more.',
   SWAP_TURN_STARTED: 'That weekend has already started, so the turn can’t be swapped.',
@@ -193,5 +197,9 @@ function apiError_(error, fallbackCode) {
   } catch (loggingFailure) {
     // a log that cannot be written must not change the answer
   }
-  return { ok: false, error: { code: code, message: PUBLIC_ERROR_MESSAGES[code] } };
+  const failure = { ok: false, error: { code: code, message: PUBLIC_ERROR_MESSAGES[code] } };
+  // A server fault carries the request's reference, so a visitor can quote it and the log can be searched by it.
+  const reference = monitorFaultReference_(code);
+  if (reference) failure.error.request_id = reference;
+  return failure;
 }

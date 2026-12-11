@@ -1,0 +1,252 @@
+<script>
+// Monitoring, a section of Manage household (ADMIN only): how the app is doing over the last day, week or month, and
+// a manual health check. Data in, HTML strings out; no DOM access and no server calls. Nothing here is live: it shows
+// what was asked for when Refresh was pressed. The server checks the ADMIN role on every call and never sends tokens,
+// IDs of Sheets or folders, message text or secrets.
+const MONITOR_RANGES = [
+  { id: '24h', label: '24 hours' },
+  { id: '7d', label: '7 days' },
+  { id: '30d', label: '30 days' },
+];
+const MONITOR_DEFAULT_RANGE = '24h';
+const MONITOR_MESSAGES = {
+  FORBIDDEN: 'Only admins can see monitoring.',
+  INVALID_REQUEST: 'Check the dates: the start can’t be after the end, and the dates have to be real days.',
+  BUSY: 'The server is busy. Try again in a moment.',
+};
+const MONITOR_FALLBACK = 'Monitoring couldn’t be loaded. Try again in a moment.';
+const MONITOR_HEALTH_FALLBACK = 'The health checks couldn’t be completed. Try again in a moment.';
+
+// Which kind of check a health result is, in the order they are shown.
+const HEALTH_KINDS = [
+  { id: 'configuration', title: 'Configuration', note: 'Settings only: nothing outside the app is contacted.' },
+  { id: 'service', title: 'Live services', note: 'One small read-only call to each service. Nothing is sent or changed.' },
+  { id: 'monitoring', title: 'Monitoring pipeline', note: 'The monitoring Sheet and the hourly counters.' },
+];
+const HEALTH_STATUS = {
+  ok: { label: 'OK', tone: 'ok' },
+  warn: { label: 'Needs attention', tone: 'warn' },
+  fail: { label: 'Failing', tone: 'fail' },
+  skipped: { label: 'Skipped', tone: 'off' },
+};
+const EVENT_SEVERITY = {
+  error: { label: 'Error', tone: 'fail' },
+  warn: { label: 'Warning', tone: 'warn' },
+  info: { label: 'Info', tone: 'off' },
+};
+
+function monitorMessage(code) {
+  return Object.prototype.hasOwnProperty.call(MONITOR_MESSAGES, code) ? MONITOR_MESSAGES[code] : MONITOR_FALLBACK;
+}
+
+function formatPercent(rate) {
+  return typeof rate === 'number' ? (Math.round(rate * 1000) / 10) + '%' : '—';
+}
+
+function formatLatency(ms) {
+  if (typeof ms !== 'number') return '—';
+  return ms >= 1000 ? (Math.round(ms / 100) / 10) + ' s' : ms + ' ms';
+}
+
+function formatCount(value) {
+  return typeof value === 'number' ? String(value) : '—';
+}
+
+/** An ISO timestamp as "YYYY-MM-DD HH:MM UTC": the monitoring windows are whole UTC hours. */
+function formatUtc(iso) {
+  return typeof iso === 'string' ? iso.slice(0, 16).replace('T', ' ') + ' UTC' : '';
+}
+
+function monitorBadge(known, fallback) {
+  const entry = known || fallback;
+  return '<span class="badge badge-account tone-' + entry.tone + '">' + escapeHtml(entry.label) + '</span>';
+}
+
+function isValidMonitoringSummary(result) {
+  return Boolean(result) && result.ok === true && Boolean(result.monitoring) && typeof result.monitoring.state === 'string' &&
+    Boolean(result.totals) && typeof result.totals.calls === 'number' && Boolean(result.quality) && Boolean(result.window) &&
+    Array.isArray(result.operations) && Array.isArray(result.members) && Array.isArray(result.events) &&
+    Array.isArray(result.operations_available);
+}
+
+function isValidHealth(result) {
+  return Boolean(result) && result.ok === true && Array.isArray(result.checks) && typeof result.overall === 'string' && result.checks.every(function (check) {
+    return Boolean(check) && typeof check.id === 'string' && typeof check.kind === 'string' && typeof check.status === 'string';
+  });
+}
+
+// ---------- filters ----------
+
+function renderMonitoringFilters(view) {
+  const custom = Boolean(view.from || view.to);
+  const available = (view.data && view.data.operations_available) || [];
+  const operations = available.indexOf(view.operation) === -1 && view.operation ? available.concat([view.operation]) : available;
+  return '<div class="monitor-filters">' +
+    '<div class="filter-bar" role="group" aria-label="Time range">' + MONITOR_RANGES.map(function (range) {
+      return '<button class="chip" type="button" data-action="monitor-range" data-range="' + range.id + '" aria-pressed="' +
+        (!custom && range.id === view.range ? 'true' : 'false') + '">' + escapeHtml(range.label) + '</button>';
+    }).join('') + '</div>' +
+    '<div class="monitor-fields">' +
+    '<div class="field"><label for="monitor-from">From (UTC day)</label><input class="date-input" type="date" id="monitor-from" data-filter="from" value="' + escapeHtml(view.from) + '"></div>' +
+    '<div class="field"><label for="monitor-to">To (UTC day)</label><input class="date-input" type="date" id="monitor-to" data-filter="to" value="' + escapeHtml(view.to) + '"></div>' +
+    '<div class="field"><label for="monitor-operation">Operation</label><select class="text-input" id="monitor-operation" data-filter="operation">' +
+    '<option value=""' + (view.operation ? '' : ' selected') + '>All operations</option>' + operations.map(function (name) {
+      return '<option value="' + escapeHtml(name) + '"' + (name === view.operation ? ' selected' : '') + '>' + escapeHtml(name) + '</option>';
+    }).join('') + '</select></div></div>' +
+    '<div class="monitor-actions"><button class="button button-small" type="button" data-action="monitor-refresh">' + icon('refresh') + '<span>Refresh</span></button></div></div>';
+}
+
+// ---------- what the figures are worth ----------
+
+/** What is missing or only approximate, so a quiet chart is never mistaken for a healthy one. */
+function renderMonitoringQuality(data) {
+  const state = data.monitoring.state;
+  if (state === 'not_configured') {
+    return '<p class="notice notice-info" role="status">Monitoring isn’t set up yet, so there are no figures. Add a monitoring Sheet (MONITOR_SPREADSHEET_ID, see the README); until then only the log is kept.</p>';
+  }
+  if (state === 'unavailable') {
+    return '<p class="notice notice-warning" role="status">The monitoring Sheet couldn’t be used' + (data.monitoring.code ? ' (' + escapeHtml(data.monitoring.code) + ')' : '') +
+      ', so there are no figures. Run the health checks to see why.</p>';
+  }
+  const quality = data.quality;
+  const notes = ['Request figures are approximate: they come from hourly counters kept in the script cache.',
+    'Recent events are exact (errors, sign-ins, admin actions). Routine successful requests are counted, not listed.'];
+  if (quality.tracking_since && Date.parse(quality.tracking_since) > Date.parse(data.window.from)) {
+    notes.push('Counting began ' + formatUtc(quality.tracking_since) + '. Earlier hours were never measured.');
+  }
+  if (quality.hours_without_data > 0) {
+    notes.push(quality.hours_without_data + ' of ' + quality.hours_expected + ' hours since then have no data: no requests, or the counters were lost.');
+  }
+  if (quality.current_hour_partial) notes.push('The current hour is still being counted.');
+  if (quality.unwritten_hours > 0) notes.push(quality.unwritten_hours + ' finished hour(s) are not written to the Sheet yet. They are included here.');
+  if (quality.events_capped) notes.push('Some events were left out: the hourly limit on stored events was reached.');
+  if (quality.cache === 'unavailable') notes.push('The script cache is unavailable, so the latest hours may be missing.');
+  if (data.filter && data.filter.operation) notes.push('Member activity counts every operation, not only ' + data.filter.operation + '.');
+  return '<section class="card monitor-quality" aria-labelledby="monitor-quality-title"><h3 id="monitor-quality-title">About these figures</h3><ul class="monitor-notes">' +
+    notes.map(function (note) {
+      return '<li>' + escapeHtml(note) + '</li>';
+    }).join('') + '</ul></section>';
+}
+
+// ---------- figures ----------
+
+function renderStat(label, value, sub) {
+  return '<div class="card stat"><p class="stat-label">' + escapeHtml(label) + '</p><p class="stat-value">' + escapeHtml(value) + '</p>' +
+    (sub ? '<p class="stat-sub">' + escapeHtml(sub) + '</p>' : '') + '</div>';
+}
+
+function renderMonitoringStats(totals) {
+  return '<div class="stat-grid">' +
+    renderStat('API requests', formatCount(totals.calls)) +
+    renderStat('Success rate', formatPercent(totals.success_rate)) +
+    renderStat('Average latency', formatLatency(totals.avg_ms)) +
+    renderStat('Slowest request', formatLatency(totals.max_ms)) +
+    renderStat('Errors', formatCount(totals.errors), totals.faults + ' server fault' + (totals.faults === 1 ? '' : 's')) + '</div>';
+}
+
+function renderOperationsTable(operations) {
+  if (!operations.length) return '<p class="footnote">No requests were counted in this window.</p>';
+  return '<section class="card history-card monitor-section" aria-labelledby="monitor-operations-title"><h3 class="visually-hidden" id="monitor-operations-title">Operations</h3>' +
+    '<div class="table-wrap"><table class="monitor-table"><thead><tr><th scope="col">Operation</th><th scope="col">Requests</th><th scope="col">Success</th><th scope="col">Errors</th><th scope="col">Average</th><th scope="col">Slowest</th></tr></thead><tbody>' +
+    operations.map(function (row) {
+      return '<tr><th scope="row">' + escapeHtml(row.operation) + '</th><td>' + escapeHtml(formatCount(row.calls)) + '</td><td>' + escapeHtml(formatPercent(row.success_rate)) +
+        '</td><td>' + escapeHtml(formatCount(row.errors)) + (row.faults ? '<span class="history-sub">' + escapeHtml(row.faults + ' server') + '</span>' : '') +
+        '</td><td>' + escapeHtml(formatLatency(row.avg_ms)) + '</td><td>' + escapeHtml(formatLatency(row.max_ms)) + '</td></tr>';
+    }).join('') + '</tbody></table></div></section>';
+}
+
+function renderMemberActivity(members) {
+  if (!members.length) return '<p class="footnote">No member activity was counted in this window.</p>';
+  return '<section class="card history-card monitor-section" aria-labelledby="monitor-members-title"><h3 class="visually-hidden" id="monitor-members-title">Member activity</h3>' +
+    '<div class="table-wrap"><table class="monitor-table"><thead><tr><th scope="col">Member</th><th scope="col">Requests</th><th scope="col">Active hours</th><th scope="col">Last seen</th></tr></thead><tbody>' +
+    members.map(function (member) {
+      return '<tr><th scope="row">' + escapeHtml(member.name || 'Former member') + '</th><td>' + escapeHtml(formatCount(member.calls)) + '</td><td>' +
+        escapeHtml(formatCount(member.active_hours)) + '</td><td>' + escapeHtml(member.last_seen ? formatTimestamp(member.last_seen) : '—') + '</td></tr>';
+    }).join('') + '</tbody></table></div></section>';
+}
+
+function renderMonitoringEvent(event) {
+  const parts = [];
+  if (event.error_code) parts.push('Code ' + event.error_code);
+  if (event.member_name) parts.push(event.member_name);
+  if (event.service) parts.push('Service: ' + event.service);
+  if (event.request_id) parts.push('Reference ' + event.request_id);
+  return '<li class="card monitor-event"><p class="monitor-event-head">' + monitorBadge(EVENT_SEVERITY[event.severity], EVENT_SEVERITY.info) +
+    '<strong>' + escapeHtml(event.operation || event.event) + '</strong><span class="monitor-time">' + escapeHtml(formatTimestamp(event.logged_at)) + '</span></p>' +
+    (parts.length ? '<p class="monitor-event-meta">' + escapeHtml(parts.join(' · ')) + '</p>' : '') +
+    (event.detail ? '<p class="monitor-event-detail">' + escapeHtml(event.detail) + '</p>' : '') + '</li>';
+}
+
+function renderMonitoringEvents(events) {
+  if (!events.length) return '<p class="footnote">No errors, sign-in problems or admin actions were recorded in this window.</p>';
+  return '<ul class="monitor-events">' + events.map(renderMonitoringEvent).join('') + '</ul>';
+}
+
+function renderMonitoringData(view) {
+  const data = view.data;
+  const span = '<p class="footnote">' + escapeHtml(formatUtc(data.window.from) + ' to ' + formatUtc(data.window.to)) + (data.environment ? ' · ' + escapeHtml(data.environment) : '') + '</p>';
+  if (data.monitoring.state !== 'ready') return renderMonitoringQuality(data);
+  return span + renderMonitoringStats(data.totals) + renderMonitoringQuality(data) +
+    '<h3 class="section-title">Operations</h3>' + renderOperationsTable(data.operations) +
+    '<h3 class="section-title">Member activity</h3>' + renderMemberActivity(data.members) +
+    '<h3 class="section-title">Recent events</h3>' + renderMonitoringEvents(data.events) +
+    '<p class="footnote">Newest first · Times in Berlin · Up to 50 events</p>';
+}
+
+// ---------- health checks ----------
+
+function renderHealthCheck(check) {
+  return '<li class="health-check"><p class="health-head"><strong>' + escapeHtml(check.label || check.id) + '</strong>' +
+    monitorBadge(HEALTH_STATUS[check.status], HEALTH_STATUS.skipped) + '</p>' +
+    (check.detail ? '<p class="health-detail">' + escapeHtml(check.detail) + (check.code ? ' (' + escapeHtml(check.code) + ')' : '') + '</p>' : '') + '</li>';
+}
+
+function renderHealthGroup(kind, checks, summaries) {
+  const group = checks.filter(function (check) {
+    return check.kind === kind.id;
+  });
+  if (!group.length) return '';
+  const summary = HEALTH_STATUS[(summaries && summaries[kind.id]) || ''];
+  return '<section class="card health-group"><h4>' + escapeHtml(kind.title) + (summary ? ' ' + monitorBadge(summary, HEALTH_STATUS.skipped) : '') + '</h4>' +
+    '<p class="health-note">' + escapeHtml(kind.note) + '</p><ul class="health-list">' + group.map(renderHealthCheck).join('') + '</ul></section>';
+}
+
+/** health: { status: 'idle' | 'loading' | 'ready' | 'error' | 'network', data, reference } */
+function renderHealth(health) {
+  let body = '';
+  if (health.status === 'loading') {
+    body = '<div role="status"><p class="eyebrow">Running the checks…</p><div class="skeleton skeleton-row"></div></div>';
+  } else if (health.status === 'ready') {
+    const data = health.data;
+    body = '<p class="health-overall">Overall ' + monitorBadge(HEALTH_STATUS[data.overall], HEALTH_STATUS.skipped) + '<span class="monitor-time">' + escapeHtml(formatTimestamp(data.generated_at)) + '</span></p>' +
+      HEALTH_KINDS.map(function (kind) {
+        return renderHealthGroup(kind, data.checks, data.summary);
+      }).join('');
+  } else if (health.status === 'error' || health.status === 'network') {
+    body = '<p class="notice notice-error" role="alert">' + escapeHtml(health.status === 'network' ? 'Check your connection and try again.' : MONITOR_HEALTH_FALLBACK) +
+      (health.reference ? ' Reference: ' + escapeHtml(health.reference) + '.' : '') + '</p>';
+  }
+  return '<h3 class="section-title">Health checks</h3><p class="vacation-intro">Checks settings, then makes one small read-only call to each service. Nothing is sent or changed.</p>' +
+    '<div class="monitor-actions"><button class="button button-small"' + (health.status === 'loading' ? ' disabled' : '') + ' type="button" data-action="monitor-health">' + icon('refresh') + '<span>Run health checks</span></button></div>' + body;
+}
+
+// ---------- the section ----------
+
+/**
+ * view: { status: 'loading' | 'ready' | 'error' | 'network', data, range, from, to, operation, notice, reference,
+ *         health: { status, data, reference } }
+ */
+function renderMonitoringBody(view) {
+  let body;
+  if (view.status === 'ready' && view.data) {
+    body = renderMonitoringData(view);
+  } else if (view.status === 'error' || view.status === 'network') {
+    body = '<section class="card state state-compact"><h3>Couldn’t load monitoring</h3><p>' +
+      escapeHtml(view.status === 'network' ? 'Check your connection and try again.' : monitorMessage(view.code)) + (view.reference ? ' Reference: ' + escapeHtml(view.reference) + '.' : '') +
+      '</p><button class="button" type="button" data-action="monitor-refresh">Try again</button></section>';
+  } else {
+    body = '<div role="status"><p class="eyebrow">Loading monitoring…</p><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';
+  }
+  return renderMonitoringFilters(view) + (view.notice ? renderNotice(view.notice) : '') + body + renderHealth(view.health);
+}
+</script>

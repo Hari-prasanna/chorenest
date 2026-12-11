@@ -73,6 +73,48 @@ const accounts = () => ({
   ],
 });
 
+/** What Monitoring shows (Manage household): the summary of the last 24 hours and one health-check run. */
+const monitoringSummary = () => ({
+  ok: true,
+  generated_at: '2026-01-13T12:10:00.000Z',
+  environment: 'DEV',
+  window: { from: '2026-01-12T13:00:00.000Z', to: '2026-01-13T13:00:00.000Z' },
+  filter: { operation: '' },
+  operations_available: ['getRotationSchedule', 'listMessages', 'markCleaned'],
+  monitoring: { state: 'ready', code: '' },
+  quality: { metrics: 'approximate', events: 'exact', events_capped: false, retention_days: 30, tracking_since: '2026-01-12T20:00:00.000Z', hours_expected: 17, hours_with_data: 14, hours_without_data: 3, unwritten_hours: 1, current_hour_partial: true, cache: 'available' },
+  totals: { calls: 120, errors: 6, faults: 2, success_rate: 0.95, avg_ms: 180, max_ms: 2400 },
+  operations: [
+    { operation: 'getRotationSchedule', calls: 40, errors: 0, faults: 0, success_rate: 1, avg_ms: 210, max_ms: 900 },
+    { operation: 'listMessages', calls: 50, errors: 0, faults: 0, success_rate: 1, avg_ms: 90, max_ms: 400 },
+    { operation: 'markCleaned', calls: 30, errors: 6, faults: 2, success_rate: 0.8, avg_ms: 420, max_ms: 2400 },
+  ],
+  members: [
+    { roommate_id: 'id-Hari', name: 'Hari', calls: 80, active_hours: 5, last_seen: '2026-01-13T11:30:00.000Z' },
+    { roommate_id: 'id-Jijo', name: 'Jijo', calls: 40, active_hours: 4, last_seen: '2026-01-13T09:10:00.000Z' },
+  ],
+  events: [
+    { logged_at: '2026-01-13T11:00:00.000Z', request_id: 'abcdef012345', severity: 'error', event: 'api', operation: 'markCleaned', outcome: 'error', error_code: 'WRITE_FAILED', member_id: 'id-Hari', member_name: 'Hari', service: 'sheets', detail: 'The save failed.' },
+    { logged_at: '2026-01-13T10:00:00.000Z', request_id: '0123456789ab', severity: 'warn', event: 'api', operation: 'adminHealthCheck', outcome: 'error', error_code: 'FORBIDDEN', member_id: 'id-Jijo', member_name: 'Jijo', service: '', detail: 'Role ROOMMATE cannot do this.' },
+  ],
+});
+
+const monitoringHealth = () => ({
+  ok: true,
+  generated_at: '2026-01-13T12:10:00.000Z',
+  environment: 'DEV',
+  checks: [
+    { id: 'environment', label: 'Environment', kind: 'configuration', status: 'ok', detail: 'This is DEV.', code: '', ms: 0 },
+    { id: 'telegram_config', label: 'Telegram settings', kind: 'configuration', status: 'warn', detail: 'Missing or malformed: bot token.', code: '', ms: 0 },
+    { id: 'sheets', label: 'Household Sheet', kind: 'service', status: 'ok', detail: '7 sheets are readable and have the expected columns.', code: '', ms: 40 },
+    { id: 'drive', label: 'Photo folder in Drive', kind: 'service', status: 'fail', detail: 'The check could not be completed.', code: 'PHOTO_NOT_CONFIGURED', ms: 90 },
+    { id: 'telegram', label: 'Telegram bot', kind: 'service', status: 'skipped', detail: 'Telegram is not fully set up.', code: '', ms: 0 },
+    { id: 'monitor_flush', label: 'Hourly counters', kind: 'monitoring', status: 'ok', detail: 'Nothing is waiting to be written.', code: '', ms: 1 },
+  ],
+  summary: { configuration: 'warn', service: 'fail', monitoring: 'ok' },
+  overall: 'fail',
+});
+
 /** The signed-in roommate as the server reports it. Hari holds the ADMIN role in these tests. */
 const viewerOf = (name, extra = {}) => ({ roommate_id: `id-${name}`, name, role: name === 'Hari' ? 'ADMIN' : 'ROOMMATE', must_change_password: false, ...extra });
 const FAR_FUTURE = '2099-01-01T00:00:00.000Z';
@@ -89,7 +131,7 @@ const vacations = () => ({
 /** Installs the mock before the page's own scripts run. `config` is plain data, so it can cross into the browser. */
 async function installMock(page, config = {}) {
   await page.addInitScript((settings) => {
-    window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, chat: { messages: [] }, viewer: null, accounts: null, history: null, swaps: null }, settings);
+    window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, chat: { messages: [] }, viewer: null, accounts: null, history: null, swaps: null, monitoring: null, health: null }, settings);
     window.__calls = [];
     // `hold: true` parks every answer until the test calls window.__mock.release(), so loading states can be
     // asserted without racing a timer.
@@ -225,6 +267,10 @@ async function installMock(page, config = {}) {
             const account = known || { roommate_id: 'id-New', name: request.name, member_code: 'NEW-004', username: request.username, role: request.role, status: 'temporary', position: 4, is_you: false };
             return { ok: true, account: { ...account, status: 'temporary', username: account.username || request.username }, temporary_password: 'Xy7kP3qRt9mWb2Nc', expires_at: '2026-01-16T12:00:00.000Z' };
           }
+          if (name === 'adminMonitoringSummary' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            return { ...window.__mock.monitoring, filter: { operation: (args[0] && args[0].operation) || '' } };
+          }
+          if (name === 'adminHealthCheck' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) return window.__mock.health;
           if (name.startsWith('admin')) return { ok: true, account: (window.__mock.accounts.accounts || [])[1] };
           if (name === 'changePassword') {
             window.__mock.viewer = { ...window.__mock.viewer, must_change_password: false };
@@ -242,4 +288,4 @@ async function installMock(page, config = {}) {
   }, config);
 }
 
-module.exports = { installMock, schedule, vacations, accounts, cleaningHistory, swapsFor, person, viewerOf, FAR_FUTURE };
+module.exports = { installMock, schedule, vacations, accounts, monitoringSummary, monitoringHealth, cleaningHistory, swapsFor, person, viewerOf, FAR_FUTURE };

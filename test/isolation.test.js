@@ -51,9 +51,9 @@ test('the browser can call exactly the page and sign-in functions; maintenance l
   const files = backendFiles().filter((file) => file !== WRAPPERS);
   // Sign-in, password change and sign-out; then the schedule, cleaning and vacations, each behind a session.
   assert.deepEqual(browserCallable(files), [
-    'acceptSwap', 'adminAddRoommate', 'adminChangeRole', 'adminDisableSignIn', 'adminEndSessions', 'adminListAccounts', 'adminProvisionAccount', 'adminResetSignIn',
-    'attachCleaningPhoto', 'cancelSwap', 'cancelVacation', 'changePassword', 'declineSwap', 'deleteCleaningPhoto', 'deleteMessage', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRotationSchedule', 'listCleaningHistory', 'listMessages', 'listSwaps', 'listVacations',
-    'markCleaned', 'requestSwap', 'runFridayReminder', 'saveVacation', 'sendMessage', 'setMyAvatar', 'signIn', 'signOut', 'updateVacation',
+    'acceptSwap', 'adminAddRoommate', 'adminChangeRole', 'adminDisableSignIn', 'adminEndSessions', 'adminHealthCheck', 'adminListAccounts', 'adminMonitoringSummary', 'adminProvisionAccount', 'adminResetSignIn',
+    'attachCleaningPhoto', 'cancelSwap', 'cancelVacation', 'changePassword', 'completePasswordReset', 'declineSwap', 'deleteCleaningPhoto', 'deleteMessage', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRotationSchedule', 'listCleaningHistory', 'listMessages', 'listSwaps', 'listVacations',
+    'markCleaned', 'requestPasswordReset', 'requestSwap', 'runFridayReminder', 'saveVacation', 'sendMessage', 'setMyAvatar', 'signIn', 'signOut', 'updateVacation', 'verifyPasswordReset',
   ]);
   for (const file of backendFiles()) {
     assert.doesNotMatch(read(`src/backend/${file}`), /^(const|let|var) [A-Za-z0-9]+ = (async )?(function|\()/m, `${file}: functions must be declarations`);
@@ -177,7 +177,7 @@ test('PROD never deploys the wrappers, and push:prod is the maintenance path: HE
     // A PROD push passes the wrapper guard (it never deploys) and goes on to the personal-login check.
     const push = run('prod', 'push');
     assert.doesNotMatch(push.output, /EditorTools\.js/);
-    assert.match(push.output, /no personal clasp credentials/);
+    assert.match(push.output, /no PROD clasp credentials/);
     // DEV is unchanged: owner-only access may still deploy the wrappers.
     assert.doesNotMatch(run('dev', 'deploy').output, /must not be deployed to PROD/);
   } finally {
@@ -187,7 +187,7 @@ test('PROD never deploys the wrappers, and push:prod is the maintenance path: HE
   const script = read('scripts/clasp-env.js');
   assert.match(read('package.json'), /"push:prod": "node scripts\/clasp-env\.js prod push"/);
   assert.match(script, /if \(action === 'deploy' \|\| env === 'prod'\) \{[\s\S]*?requires a clean working tree/, 'PROD push needs a clean tree');
-  assert.match(script, /if \(env === 'prod'\) \{\s*if \(!\(await confirmProd\(config, action\)\)\)/, 'PROD push needs the typed confirmation');
+  assert.match(script, /if \(env === 'prod'\) \{\s*if \(!\(await confirmProd\(config, action, login\.email\)\)\)/, 'PROD push needs the typed confirmation');
   assert.match(script, /runClasp\(env, \['push', '--force'\]\);\s*if \(action === 'push'\) return;/, 'push returns before any deploy call');
   assert.doesNotMatch(script.split("if (action === 'push') return;")[0], /\['deploy'/, 'no deploy call before the push-only return');
 });
@@ -259,7 +259,9 @@ test('every failure shows a fixed message by code, and no internal detail ever r
     // Only a data problem after a valid sign-in also says who is signed in.
     assert.deepEqual(Object.keys(result).filter((key) => key !== 'viewer'), ['ok', 'error'], code);
     assert.equal('viewer' in result, code === 'ROTATION_DATA_INVALID' || code === 'ROTATION_EMPTY', code);
-    assert.deepEqual({ ok: result.ok, error: result.error }, { ok: false, error: { code, message: messages[code] } }, code);
+    const { request_id: reference, ...error } = result.error; // a server fault also carries its request reference
+    assert.ok(reference === undefined || /^[0-9a-f]{12}$/.test(reference), code);
+    assert.deepEqual({ ok: result.ok, error }, { ok: false, error: { code, message: messages[code] } }, code);
     assert.doesNotMatch(result.error.message, leak, code);
   }
 
@@ -278,7 +280,9 @@ test('every failure shows a fixed message by code, and no internal detail ever r
   ];
   for (const [code, project, request] of writes) {
     const result = mark(project, request);
-    assert.deepEqual(result, { ok: false, error: { code, message: messages[code] } }, code);
+    const { request_id: reference, ...error } = result.error;
+    assert.ok(reference === undefined || /^[0-9a-f]{12}$/.test(reference), code);
+    assert.deepEqual({ ok: result.ok, error }, { ok: false, error: { code, message: messages[code] } }, code);
     assert.doesNotMatch(result.error.message, leak, code);
   }
 });

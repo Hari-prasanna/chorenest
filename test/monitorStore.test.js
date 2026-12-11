@@ -45,6 +45,8 @@ const rows = (monitor, name) => {
 const everything = (project, monitor) => JSON.stringify(project.events) + project.logs.join('\n') + monitor.snapshot();
 const isDate = (value) => Object.prototype.toString.call(value) === '[object Date]'; // the project's Dates are from another realm
 const call = (project, name, request) => plain(project.get(name)(request));
+const noReference = (result) => (result && result.error ? { ...result, error: Object.fromEntries(Object.entries(result.error).filter(([key]) => key !== 'request_id')) } : result); // each request has its own reference
+
 const asSam = (project) => ({ token: sessionToken(project, SAM) });
 
 /** A monitoring spreadsheet already marked for `environment`, with these rows (arrays) per sheet. */
@@ -302,7 +304,7 @@ test('without MONITOR_SPREADSHEET_ID nothing is counted, nothing is opened and t
 
 test('a broken monitoring setup never changes what an API returns', () => {
   const failing = () => ({ db: database({ without: ['MESSAGES'] }) });
-  const request = (project) => call(project, 'sendMessage', { ...asSam(project), text: 'hi' });
+  const request = (project) => noReference(call(project, 'sendMessage', { ...asSam(project), text: 'hi' }));
   const reference = request(app({ ...failing(), configure: false }).project);
   assert.equal(reference.ok, false);
 

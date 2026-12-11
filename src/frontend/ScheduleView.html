@@ -88,6 +88,8 @@ const ICON_PATHS = {
   right: '<path d="m9.5 6 6 6-6 6"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5v1.5A3 3 0 0 0 8 10.5M16 6h3v1.5a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4"/>',
   streak: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6Z"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/>',
+  pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>',
@@ -319,10 +321,22 @@ function unknownCleanNotice() {
   return { kind: 'info', text: 'We couldn’t confirm that it saved. Check the schedule below before trying again.' };
 }
 
+/** The request reference a server fault carries (12 hex characters), or ''. Refusals and old answers have none. */
+function referenceOf(result) {
+  const error = result && result.ok === false && result.error;
+  return error && typeof error.request_id === 'string' && /^[0-9a-f]{12}$/.test(error.request_id) ? error.request_id : '';
+}
+
+/** The message, then the reference when there is one, so it can be quoted to the app owner. */
+function withReference(text, result) {
+  const reference = referenceOf(result);
+  return reference ? text + ' Reference: ' + reference + '.' : text;
+}
+
 function cleanNotice(result, name) {
   if (result && result.ok === true) return { kind: 'success', text: 'Nice work, ' + name + '! ' + TASK_NAME + ' is marked as cleaned.' };
   if (result && result.ok === false && result.error) {
-    return { kind: 'error', text: CLEAN_ERROR_MESSAGES[result.error.code] || 'Something went wrong, so nothing was saved. Try again.' };
+    return { kind: 'error', text: withReference(CLEAN_ERROR_MESSAGES[result.error.code] || 'Something went wrong, so nothing was saved. Try again.', result) };
   }
   return unknownCleanNotice();
 }
@@ -387,28 +401,29 @@ function renderLoading() {
     '<div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';
 }
 
-function renderState(title, message, code) {
+function renderState(title, message, code, reference) {
   return '<section class="card state">' +
     '<h2>' + escapeHtml(title) + '</h2><p>' + escapeHtml(message) + '</p>' +
     '<button class="button" type="button" data-action="retry">Try again</button>' +
-    (code ? '<p class="code">Error code: ' + escapeHtml(code) + '</p>' : '') + '</section>';
+    (code ? '<p class="code">Error code: ' + escapeHtml(code) + '</p>' : '') +
+    (reference ? '<p class="code">Reference: ' + escapeHtml(reference) + '</p>' : '') + '</section>';
 }
 
 // Server messages can name configuration details, so visitors only get a code and a plain explanation.
-function renderProblem(code) {
+function renderProblem(code, reference) {
   if (code === 'ROTATION_EMPTY') {
     return renderState('No rotation yet', 'Once roommates are added to the rotation, the cleaning schedule will appear here.');
   }
   if (CONFIG_CODES.indexOf(code) !== -1) {
-    return renderState('ChoreNest isn’t set up correctly', 'Ask the app owner to check the configuration, then try again.', code);
+    return renderState('ChoreNest isn’t set up correctly', 'Ask the app owner to check the configuration, then try again.', code, reference);
   }
   if (code === 'ROTATION_DATA_INVALID') {
-    return renderState('The rotation data needs attention', 'Something in the rotation records isn’t valid. Ask the app owner to check the Google Sheet.', code);
+    return renderState('The rotation data needs attention', 'Something in the rotation records isn’t valid. Ask the app owner to check the Google Sheet.', code, reference);
   }
   if (code === 'REQUEST_FAILED') {
     return renderState('Couldn’t reach the server', 'Check your connection and try again.', code);
   }
-  return renderState('Something went wrong', 'Try again in a moment.', code);
+  return renderState('Something went wrong', 'Try again in a moment.', code, reference);
 }
 
 function isValidPerson(person) {
@@ -427,7 +442,7 @@ function isValidSchedule(result) {
 }
 
 function renderResult(result, selectedId, notice, away, prompt) {
-  if (result && result.ok === false && result.error) return renderProblem(result.error.code);
+  if (result && result.ok === false && result.error) return renderProblem(result.error.code, referenceOf(result));
   return isValidSchedule(result) ? renderSchedule(result, selectedId, notice, away, prompt) : renderProblem('UNEXPECTED_RESPONSE');
 }
 </script>

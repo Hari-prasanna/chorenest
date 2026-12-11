@@ -278,6 +278,8 @@ test('unexpected failures are a generic error, and nothing is written when the d
     throw new Error('internal detail 1AbC-secret');
   };
   const result = failedWith(mark(project, claimFor(server(database()))), 'INTERNAL_ERROR');
+  assert.match(result.error.request_id, /^[0-9a-f]{12}$/, 'a fault carries its request reference');
+  delete result.error.request_id;
   assert.deepEqual(result, { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Try again later.' } });
   assert.equal(logRows(spreadsheet).length, 0);
   assert.equal(project.lock.held, false);

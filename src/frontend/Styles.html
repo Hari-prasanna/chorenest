@@ -2070,6 +2070,182 @@
     color: var(--warning-text);
   }
 
+  .badge-account.tone-fail {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+
+  /* Monitoring (Manage household): filters, figures, tables, events and health checks */
+  .monitor-filters {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .monitor-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-3);
+  }
+
+  .monitor-fields .field:last-child {
+    grid-column: 1 / -1; /* the operation list gets a full row on phones */
+  }
+
+  .monitor-fields .field {
+    margin-top: var(--space-2);
+  }
+
+  .monitor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-2) 0;
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .stat {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .stat-label,
+  .stat-value,
+  .stat-sub {
+    margin: 0;
+  }
+
+  .stat-label {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    font-weight: var(--weight-bold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .stat-value {
+    margin-top: var(--space-1);
+    font-size: var(--fs-xl);
+    font-weight: var(--weight-heavy);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat-sub {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+
+  .monitor-quality h3,
+  .health-group h4 {
+    margin: 0 0 var(--space-2);
+  }
+
+  .monitor-notes {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding-left: var(--space-5);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+
+  .monitor-section {
+    position: relative; /* keeps the visually hidden heading inside the card, so it cannot lengthen the page */
+  }
+
+  .monitor-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-md);
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .monitor-table th,
+  .monitor-table td {
+    padding: 10px;
+    vertical-align: top;
+  }
+
+  .monitor-table th:first-child,
+  .monitor-table td:first-child {
+    padding-left: var(--space-4);
+  }
+
+  .monitor-table th:last-child,
+  .monitor-table td:last-child {
+    padding-right: var(--space-4);
+  }
+
+  .monitor-table thead th {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    font-weight: var(--weight-bold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .monitor-table tbody th {
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+
+  .monitor-table tbody tr {
+    border-top: var(--border-width) solid var(--border);
+  }
+
+  .monitor-events,
+  .health-list {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .monitor-event-head,
+  .health-head,
+  .health-overall {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+  }
+
+  .monitor-time {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .monitor-event-meta,
+  .monitor-event-detail,
+  .health-detail,
+  .health-note {
+    margin: var(--space-1) 0 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
+  }
+
+  .health-group {
+    margin-top: var(--space-2);
+  }
+
+  .health-group .health-note {
+    margin: 0 0 var(--space-2);
+  }
+
+  .health-check + .health-check {
+    padding-top: var(--space-2);
+    border-top: var(--border-width) solid var(--border);
+  }
+
   .account-actions {
     display: flex;
     flex-wrap: wrap;
@@ -2719,6 +2895,18 @@
   }
 
   @media (min-width: 480px) {
+    .monitor-fields {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .monitor-fields .field:last-child {
+      grid-column: auto;
+    }
+
+    .stat-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
     .dialog-actions {
       grid-template-columns: 1fr 1fr;
     }

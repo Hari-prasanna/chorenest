@@ -27,6 +27,7 @@ function app({ db = database(), urlFetch, extra = {} } = {}) {
   return project;
 }
 
+const noReference = (result) => (result && result.error ? { ...result, error: Object.fromEntries(Object.entries(result.error).filter(([key]) => key !== 'request_id')) } : result); // each request has its own reference
 const broken = () => app({ db: database({ without: ['MESSAGES'] }) });
 const apiEvents = (project, operation) => project.events.filter((event) => event.event === 'api' && (!operation || event.operation === operation));
 const everything = (project) => JSON.stringify(project.events) + project.logs.join('\n');
@@ -212,7 +213,7 @@ test('monitorText_ removes e-mail addresses, tokens, IDs, query strings and secr
 });
 
 test('a failing log or monitor never changes what an API returns', () => {
-  const request = (project) => plain(project.get('sendMessage')({ token: sessionToken(project, SAM), text: 'hi' }));
+  const request = (project) => noReference(plain(project.get('sendMessage')({ token: sessionToken(project, SAM), text: 'hi' })));
   const reference = request(broken());
   assert.equal(reference.ok, false);
   const project = broken();

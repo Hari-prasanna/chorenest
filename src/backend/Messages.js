@@ -32,9 +32,10 @@ const MESSAGE_CLEANER = /(\p{Extended_Pictographic}[\ufe0f\u{1f3fb}-\u{1f3ff}]*\
  * MESSAGE_RATE_LIMIT new messages per MESSAGE_RATE_WINDOW_MS; the next is refused with MESSAGE_RATE_LIMITED and writes
  * nothing. The limit is counted from the Sheet under the lock, so it holds across devices and simultaneous requests.
  * message: { message_id, text, created_at, author: { roommate_id, name, avatar, active }, is_yours, can_delete }.
+ * A new message may be announced in Telegram (ChatNotify.js, opt-in); that never changes this answer.
  */
 function sendMessage_(request) {
-  return withMessageLock_(function () {
+  const result = withMessageLock_(function () {
     messageRequest_(request, ['token', 'text']);
     const text = normalizeMessage_(request.text);
     return function () {
@@ -63,6 +64,9 @@ function sendMessage_(request) {
       return { ok: true, duplicate: false, message: messageToJson_(row, records.ROOMMATES, session.roommateId) };
     };
   });
+  // Stored and the lock is released: only now may Telegram be told, and never for a duplicate or a refusal.
+  if (result && result.ok === true && result.duplicate === false) notifyChatMessage_(result.message);
+  return result;
 }
 
 /**

@@ -27,8 +27,16 @@ function adminEndSessions(request) {
   return observe_('adminEndSessions', adminEndSessions_, request);
 }
 
+function adminHealthCheck(request) {
+  return observe_('adminHealthCheck', adminHealthCheck_, request);
+}
+
 function adminListAccounts(request) {
   return observe_('adminListAccounts', adminListAccounts_, request);
+}
+
+function adminMonitoringSummary(request) {
+  return observe_('adminMonitoringSummary', adminMonitoringSummary_, request);
 }
 
 function adminProvisionAccount(request) {
@@ -137,6 +145,18 @@ function setMyAvatar(request) {
 
 function signIn(request) {
   return observe_('signIn', signIn_, request);
+}
+
+function requestPasswordReset(request) {
+  return observe_('requestPasswordReset', requestPasswordReset_, request);
+}
+
+function verifyPasswordReset(request) {
+  return observe_('verifyPasswordReset', verifyPasswordReset_, request);
+}
+
+function completePasswordReset(request) {
+  return observe_('completePasswordReset', completePasswordReset_, request);
 }
 
 function signOut(request) {

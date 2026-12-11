@@ -383,6 +383,7 @@ test('Drive is reached only through drive.file, never shared, and cleaning compl
     'https://www.googleapis.com/auth/script.scriptapp',
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/drive.file',
+    'https://www.googleapis.com/auth/script.send_mail', // password-recovery codes only (PasswordRecovery.js)
   ]);
   const backend = fs.readdirSync(path.join(ROOT, 'src', 'backend')).map((file) => [file, fs.readFileSync(path.join(ROOT, 'src', 'backend', file), 'utf8')]);
   for (const [file, source] of backend) {

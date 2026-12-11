@@ -13,7 +13,13 @@ const AUTH_MESSAGES = {
   UNAUTHENTICATED: 'Your session has ended. Please sign in again.',
   SIGNED_OUT: 'You’re signed out.',
   REQUEST_FAILED: 'Couldn’t reach ChoreNest. Check your connection and try again.',
+  RESET_CODE_INVALID: 'That code isn’t right, or it has expired or been used. Check it, or ask for a new one.',
+  RESET_RATE_LIMITED: 'Too many reset requests for this address. Try again in an hour.',
+  RESET_UNAVAILABLE: 'Password recovery isn’t available. Ask an admin for a temporary password.',
+  RESET_DONE: 'Your password was changed and you were signed out everywhere. Sign in with the new password.',
 };
+const RESET_CODE_MINUTES = 10;
+const RESET_COOLDOWN_SECONDS = 60;
 const AUTH_FALLBACK = 'Something went wrong. Try again in a moment.';
 
 function authMessage(code) {
@@ -52,8 +58,78 @@ function renderSignIn(state) {
     'spellcheck="false" maxlength="32" required value="' + escapeHtml(view.username || '') + '"' + disabledIf(view.busy) + '></div>' +
     renderPasswordInput('sign-in-password', 'Password', 'current-password', view.busy) +
     renderAuthStatus(view, 'Checking your password. This takes a few seconds…') +
+    (view.notice ? '<p class="notice notice-success" role="status">' + escapeHtml(view.notice) + '</p>' : '') +
     '<button class="button auth-submit" type="submit"' + disabledIf(view.busy) + '>' + (view.busy ? 'Signing in…' : 'Sign in') + '</button></form>' +
-    '<p class="auth-help">Forgot your password? Ask the app owner for a new temporary one.</p></section>';
+    '<p class="auth-help"><button class="link-button" type="button" data-action="forgot-password"' + disabledIf(view.busy) + '>Forgot password?</button></p></section>';
+}
+
+// ---------- password recovery: email, then the emailed code, then a new password ----------
+
+function renderResetBack(busy) {
+  return '<p class="auth-help"><button class="link-button" type="button" data-action="reset-back"' + disabledIf(busy) + '>Back to sign in</button></p>';
+}
+
+/** state: { email, message, busy } */
+function renderResetRequest(state) {
+  const view = state || {};
+  return '<section class="card auth-card" aria-labelledby="auth-title"' + (view.busy ? ' aria-busy="true"' : '') + '>' +
+    '<div class="auth-head"><h2 id="auth-title">Reset your password</h2>' +
+    '<p>Enter the email address your household registered for you. We’ll send a 6-digit code to it.</p></div>' +
+    '<form class="auth-form" data-form="reset-request" novalidate>' +
+    '<div class="field"><label for="reset-email">Email</label>' +
+    '<input class="text-input" id="reset-email" type="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" ' +
+    'maxlength="254" required value="' + escapeHtml(view.email || '') + '"' + disabledIf(view.busy) + '></div>' +
+    renderAuthStatus(view, 'Sending…') +
+    '<button class="button auth-submit" type="submit"' + disabledIf(view.busy) + '>' + (view.busy ? 'Sending…' : 'Send code') + '</button></form>' +
+    renderResetBack(view.busy) + '</section>';
+}
+
+/** state: { email, message, notice, busy }. The same words whether or not the address has an account. */
+function renderResetCode(state) {
+  const view = state || {};
+  return '<section class="card auth-card" aria-labelledby="auth-title"' + (view.busy ? ' aria-busy="true"' : '') + '>' +
+    '<div class="auth-head"><h2 id="auth-title">Enter the code</h2>' +
+    '<p>If <strong>' + escapeHtml(view.email || '') + '</strong> belongs to a ChoreNest account, a 6-digit code is on its way. ' +
+    'It works for ' + RESET_CODE_MINUTES + ' minutes. Check your spam folder too.</p></div>' +
+    '<form class="auth-form" data-form="reset-code" novalidate>' +
+    '<div class="field"><label for="reset-code">Code</label>' +
+    '<input class="text-input" id="reset-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required' + disabledIf(view.busy) + '></div>' +
+    (view.notice ? '<p class="notice notice-info" role="status">' + escapeHtml(view.notice) + '</p>' : '') +
+    renderAuthStatus(view, 'Checking the code…') +
+    '<button class="button auth-submit" type="submit"' + disabledIf(view.busy) + '>' + (view.busy ? 'Checking…' : 'Continue') + '</button></form>' +
+    '<p class="auth-help"><button class="link-button" type="button" data-action="reset-resend"' + disabledIf(view.busy) + '>Send a new code</button></p>' +
+    renderResetBack(view.busy) + '</section>';
+}
+
+/** state: { message, busy } */
+function renderResetPassword(state) {
+  const view = state || {};
+  return '<section class="card auth-card" aria-labelledby="auth-title"' + (view.busy ? ' aria-busy="true"' : '') + '>' +
+    '<div class="auth-head"><h2 id="auth-title">Choose a new password</h2>' +
+    '<p>You’ll be signed out on every device, then you can sign in with the new password.</p></div>' +
+    '<form class="auth-form" data-form="reset-password" novalidate>' +
+    renderPasswordInput('new-password', 'New password', 'new-password', view.busy, ' aria-describedby="password-hint"') +
+    '<p class="field-hint" id="password-hint">At least ' + PASSWORD_MIN_LENGTH + ' characters. A short sentence is easy to remember.</p>' +
+    renderPasswordInput('repeat-password', 'Repeat new password', 'new-password', view.busy) +
+    renderAuthStatus(view, 'Saving your new password. This takes about 10 seconds…') +
+    '<button class="button auth-submit" type="submit"' + disabledIf(view.busy) + '>' + (view.busy ? 'Saving…' : 'Save password') + '</button></form>' +
+    renderResetBack(view.busy) + '</section>';
+}
+
+/** The first problem the page can see before asking the server, or ''. */
+function resetEmailProblem(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? '' : 'Enter the email address registered for you in ChoreNest.';
+}
+
+function resetCodeProblem(code) {
+  return /^\d{6}$/.test(code) ? '' : 'Enter the 6-digit code from the email.';
+}
+
+function resetPasswordProblem(next, repeat) {
+  if (!next || !repeat) return 'Fill in both fields.';
+  if (Array.from(next).length < PASSWORD_MIN_LENGTH) return 'The new password needs at least ' + PASSWORD_MIN_LENGTH + ' characters.';
+  if (next !== repeat) return 'The two new passwords don’t match.';
+  return '';
 }
 
 /** state: { name, message, busy }. Shown after signing in with a temporary password, before anything else. */

@@ -190,6 +190,8 @@ test('an empty rotation is ROTATION_EMPTY; with nobody active, nobody can even s
   assert.equal(errorCode(devProject(fixtureSpreadsheet({ sheets: { ROOMMATES: inactive } }))), 'UNAUTHENTICATED');
 });
 
+const noReference = (result) => (result && result.error ? { ...result, error: Object.fromEntries(Object.entries(result.error).filter(([key]) => key !== 'request_id')) } : result); // a fault also carries its request reference
+
 test('invalid rotation data is ROTATION_DATA_INVALID, and the reason stays in the server log', () => {
   const cases = [
     [{ ROTATION: sheetWith('ROTATION', (s) => ({ ...s, position: 1 })) }, /Duplicate rotation position 1/],
@@ -198,7 +200,8 @@ test('invalid rotation data is ROTATION_DATA_INVALID, and the reason stays in th
   ];
   for (const [sheets, reason] of cases) {
     const result = schedule(devProject(fixtureSpreadsheet({ sheets })));
-    assert.deepEqual(result, {
+    assert.match(result.error.request_id, /^[0-9a-f]{12}$/, 'a fault carries its request reference');
+    assert.deepEqual(noReference(result), {
       ok: false,
       error: { code: 'ROTATION_DATA_INVALID', message: 'The rotation data needs attention.' },
       viewer: { roommate_id: FIXTURES.ROOMMATES[0].roommate_id, name: 'Alex Example', role: 'ADMIN', must_change_password: false },
@@ -213,7 +216,8 @@ test('unexpected failures are INTERNAL_ERROR without internal details', () => {
     throw new Error('Service Spreadsheets failed at row 42 of 1AbC-secret');
   };
   const result = schedule(devProject(spreadsheet));
-  assert.deepEqual(result, { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Try again later.' } });
+  assert.deepEqual(noReference(result), { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Try again later.' } });
+  assert.match(result.error.request_id, /^[0-9a-f]{12}$/);
 });
 
 test('error responses are browser-safe JSON', () => {

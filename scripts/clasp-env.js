@@ -5,8 +5,9 @@
 //           changes a deployment, so the version the roommates use stays as it is.
 //   deploy  pushes, then updates the deployment (the version the web app URL serves).
 //
-// Every run also passes ChoreNest's own personal credential file via --auth (see clasp-auth.js),
-// so a work login in ~/.clasprc.json is never used and a missing login fails instead of falling back.
+// Every run also passes the environment's own credential file via --auth (see clasp-auth.js): DEV uses the personal
+// account, PROD the dedicated PROD account, and they must differ. A work login in ~/.clasprc.json is never used and a
+// missing login fails instead of falling back.
 // Each run passes the environment's own config file to clasp via --project,
 // so there is no shared "active" .clasp.json that could point at the wrong project.
 'use strict';
@@ -15,7 +16,8 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
-const { AUTH_FILE, checkPersonalAuth } = require('./clasp-auth');
+const { authFor, checkPersonalAuth } = require('./clasp-auth');
+const { activeMaintenance, onlyMaintenanceChanges } = require('./maintenance');
 
 const ROOT = path.resolve(__dirname, '..');
 const ENVIRONMENTS = ['dev', 'prod'];
@@ -56,10 +58,12 @@ function readConfig(env) {
 // The temporary editor-only wrappers are browser-callable, so they may only ship while the web app is owner-only,
 // and a PROD deployment never contains them: PROD maintenance uses `push` (HEAD only) and no deployment.
 function assertWrappersAreSafe(env, action) {
-  // DEV maintenance mode (scripts/dev-maintenance.js): the temporary editor tools are on disk, so the only allowed
-  // operation is a DEV push. No PROD operation and no deployment, whatever the manifest says.
-  if (fs.existsSync(path.join(ROOT, '.dev-maintenance.json')) && (env !== 'dev' || action !== 'push')) {
-    fail('DEV maintenance mode is on: only "npm run push:dev" is allowed. Run "npm run maintenance:dev:end" first.');
+  // Maintenance mode (scripts/maintenance.js): the temporary editor tools are on disk, so the only allowed operation is a
+  // push to the environment being maintained. No push to the other environment and no deployment, whatever the manifest says.
+  const active = activeMaintenance(ROOT);
+  if (active === '?') fail('.maintenance.json is damaged. Restore the manifest access by hand and delete it before pushing or deploying.');
+  if (active && (env !== active || action !== 'push')) {
+    fail(`${active.toUpperCase()} maintenance mode is on: only "npm run push:${active}" is allowed. Run "npm run maintenance:${active}:end" first.`);
   }
   if (!fs.existsSync(path.join(ROOT, 'src', 'backend', 'EditorTools.js'))) return;
   if (env === 'prod' && action === 'deploy') {
@@ -82,20 +86,21 @@ function runClasp(env, args) {
   if (!fs.existsSync(pkgFile)) fail('clasp is not installed. Run "npm install".');
   const bin = path.join(pkgDir, JSON.parse(fs.readFileSync(pkgFile, 'utf8')).bin.clasp);
 
-  // --auth always names ChoreNest's own credential file, so clasp can never fall back to ~/.clasprc.json.
-  const result = spawnSync(process.execPath, [bin, '--auth', AUTH_FILE, '--project', configFile(env), ...args], {
+  // --auth always names the environment's own credential file, so clasp can never fall back to ~/.clasprc.json.
+  const result = spawnSync(process.execPath, [bin, '--auth', authFor(env).authFile, '--project', configFile(env), ...args], {
     cwd: ROOT,
     stdio: 'inherit',
   });
   if (result.status !== 0) fail(`clasp ${args[0]} failed for ${env.toUpperCase()}.`);
 }
 
-function confirmProd(config, action) {
+function confirmProd(config, action, account) {
   if (!process.stdin.isTTY) fail(`PROD ${action} requires an interactive terminal.`);
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
     console.log(action === 'push' ? '\n*** PRODUCTION PUSH (editor code only; the deployment is not changed) ***' : '\n*** PRODUCTION DEPLOYMENT ***');
+    console.log(`Google account: ${account}`);
     console.log(`Script ID:     ${config.scriptId}`);
     if (action === 'deploy') console.log(`Deployment ID: ${config.deploymentId || '(none: a new deployment will be created)'}`);
     if (fs.existsSync(path.join(ROOT, 'src', 'backend', 'EditorTools.js'))) {
@@ -132,12 +137,13 @@ async function main() {
   assertWrappersAreSafe(env, action);
 
   // Fail closed: without the personal login nothing is pushed or deployed, and no other account is tried.
-  const login = checkPersonalAuth();
+  const login = checkPersonalAuth({ environment: env });
   if (!login.ok) fail(login.reason);
-  console.log(`clasp account (personal): ${login.email}`);
+  console.log(`clasp account (${login.label}): ${login.email}`);
 
   const commit = git(['rev-parse', '--short', 'HEAD']);
-  const dirty = git(['status', '--porcelain']) !== '';
+  // During PROD maintenance the two files written by maintenance.js may differ, exactly as written, and nothing else.
+  const dirty = git(['status', '--porcelain']) !== '' && !(env === 'prod' && action === 'push' && activeMaintenance(ROOT) === 'prod' && onlyMaintenanceChanges(ROOT));
 
   // A versioned deployment must be reproducible from a commit, in every environment, and PROD never receives
   // uncommitted code at all. Pushing DEV HEAD from a dirty tree stays allowed.
@@ -146,7 +152,7 @@ async function main() {
     if (dirty) fail(`${env.toUpperCase()} ${action} requires a clean working tree. Commit or stash your changes.`);
   }
   if (env === 'prod') {
-    if (!(await confirmProd(config, action))) fail(`PROD ${action} cancelled.`);
+    if (!(await confirmProd(config, action, login.email))) fail(`PROD ${action} cancelled.`);
   }
 
   // --force overwrites the remote manifest without an interactive prompt;
