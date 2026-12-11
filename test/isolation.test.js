@@ -177,7 +177,7 @@ test('PROD never deploys the wrappers, and push:prod is the maintenance path: HE
     // A PROD push passes the wrapper guard (it never deploys) and goes on to the personal-login check.
     const push = run('prod', 'push');
     assert.doesNotMatch(push.output, /EditorTools\.js/);
-    assert.match(push.output, /no personal clasp credentials/);
+    assert.match(push.output, /no PROD clasp credentials/);
     // DEV is unchanged: owner-only access may still deploy the wrappers.
     assert.doesNotMatch(run('dev', 'deploy').output, /must not be deployed to PROD/);
   } finally {
@@ -187,7 +187,7 @@ test('PROD never deploys the wrappers, and push:prod is the maintenance path: HE
   const script = read('scripts/clasp-env.js');
   assert.match(read('package.json'), /"push:prod": "node scripts\/clasp-env\.js prod push"/);
   assert.match(script, /if \(action === 'deploy' \|\| env === 'prod'\) \{[\s\S]*?requires a clean working tree/, 'PROD push needs a clean tree');
-  assert.match(script, /if \(env === 'prod'\) \{\s*if \(!\(await confirmProd\(config, action\)\)\)/, 'PROD push needs the typed confirmation');
+  assert.match(script, /if \(env === 'prod'\) \{\s*if \(!\(await confirmProd\(config, action, login\.email\)\)\)/, 'PROD push needs the typed confirmation');
   assert.match(script, /runClasp\(env, \['push', '--force'\]\);\s*if \(action === 'push'\) return;/, 'push returns before any deploy call');
   assert.doesNotMatch(script.split("if (action === 'push') return;")[0], /\['deploy'/, 'no deploy call before the push-only return');
 });

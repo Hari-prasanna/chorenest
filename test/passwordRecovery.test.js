@@ -97,6 +97,8 @@ test('a code is emailed after the lock is released; only its keyed hash is store
   assert.equal(message.lockHeld, false, 'no Sheet lock is held while mailing');
   assert.match(message.body, /^Hi Sam Example,\n\nYour ChoreNest password reset code is: \d{6}\n\nIt works for 10 minutes, once\./);
   assert.ok(!('htmlBody' in message), 'plain text only');
+  assert.doesNotMatch(message.body, /do not reply|no-?reply/i, 'a Gmail sender can receive replies');
+  assert.equal(message.name, 'ChoreNest', 'the sender display name');
   const code = codeIn(message);
   const row = resetOf(d.db, SAM);
   assert.match(row.code_hash, /^r1\.[A-Za-z0-9_-]{43}$/);
