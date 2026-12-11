@@ -57,6 +57,13 @@ function formatUtc(iso) {
   return typeof iso === 'string' ? iso.slice(0, 16).replace('T', ' ') + ' UTC' : '';
 }
 
+/** A table timestamp as the day, with the time under it, so a cell never breaks at a random point. */
+function monitorWhen(iso) {
+  const text = formatTimestamp(iso);
+  const split = text.lastIndexOf(', ');
+  return split === -1 ? escapeHtml(text) : escapeHtml(text.slice(0, split)) + '<span class="monitor-clock">' + escapeHtml(text.slice(split + 2)) + '</span>';
+}
+
 function monitorBadge(known, fallback) {
   const entry = known || fallback;
   return '<span class="badge badge-account tone-' + entry.tone + '">' + escapeHtml(entry.label) + '</span>';
@@ -81,19 +88,23 @@ function renderMonitoringFilters(view) {
   const custom = Boolean(view.from || view.to);
   const available = (view.data && view.data.operations_available) || [];
   const operations = available.indexOf(view.operation) === -1 && view.operation ? available.concat([view.operation]) : available;
+  const active = (custom ? 1 : 0) + (view.operation ? 1 : 0);
+  const open = Boolean(view.filtersOpen);
   return '<div class="monitor-filters">' +
     '<div class="filter-bar" role="group" aria-label="Time range">' + MONITOR_RANGES.map(function (range) {
       return '<button class="chip" type="button" data-action="monitor-range" data-range="' + range.id + '" aria-pressed="' +
         (!custom && range.id === view.range ? 'true' : 'false') + '">' + escapeHtml(range.label) + '</button>';
     }).join('') + '</div>' +
-    '<div class="monitor-fields">' +
+    '<div class="monitor-actions"><button class="button button-small button-quiet" type="button" data-action="monitor-filters" id="monitor-filters-toggle" aria-expanded="' +
+    (open ? 'true' : 'false') + '" aria-controls="monitor-more"><span>' + (active ? 'Filters (' + active + ' on)' : 'Filters') + '</span></button>' +
+    '<button class="button button-small button-quiet" type="button" data-action="monitor-refresh">' + icon('refresh') + '<span>Refresh</span></button></div>' +
+    '<div class="monitor-fields" id="monitor-more"' + (open ? '' : ' hidden') + '>' +
     '<div class="field"><label for="monitor-from">From (UTC day)</label><input class="date-input" type="date" id="monitor-from" data-filter="from" value="' + escapeHtml(view.from) + '"></div>' +
     '<div class="field"><label for="monitor-to">To (UTC day)</label><input class="date-input" type="date" id="monitor-to" data-filter="to" value="' + escapeHtml(view.to) + '"></div>' +
     '<div class="field"><label for="monitor-operation">Operation</label><select class="text-input" id="monitor-operation" data-filter="operation">' +
     '<option value=""' + (view.operation ? '' : ' selected') + '>All operations</option>' + operations.map(function (name) {
       return '<option value="' + escapeHtml(name) + '"' + (name === view.operation ? ' selected' : '') + '>' + escapeHtml(name) + '</option>';
-    }).join('') + '</select></div></div>' +
-    '<div class="monitor-actions"><button class="button button-small" type="button" data-action="monitor-refresh">' + icon('refresh') + '<span>Refresh</span></button></div></div>';
+    }).join('') + '</select></div></div></div>';
 }
 
 // ---------- what the figures are worth ----------
@@ -122,26 +133,29 @@ function renderMonitoringQuality(data) {
   if (quality.events_capped) notes.push('Some events were left out: the hourly limit on stored events was reached.');
   if (quality.cache === 'unavailable') notes.push('The script cache is unavailable, so the latest hours may be missing.');
   if (data.filter && data.filter.operation) notes.push('Member activity counts every operation, not only ' + data.filter.operation + '.');
-  return '<section class="card monitor-quality" aria-labelledby="monitor-quality-title"><h3 id="monitor-quality-title">About these figures</h3><ul class="monitor-notes">' +
+  // Folded away until asked for; the count keeps a long list of caveats from going unnoticed.
+  return '<details class="card monitor-quality"><summary>About these figures<span class="monitor-count">' + notes.length + ' notes</span></summary><ul class="monitor-notes">' +
     notes.map(function (note) {
       return '<li>' + escapeHtml(note) + '</li>';
-    }).join('') + '</ul></section>';
+    }).join('') + '</ul></details>';
 }
 
 // ---------- figures ----------
 
-function renderStat(label, value, sub) {
-  return '<div class="card stat"><p class="stat-label">' + escapeHtml(label) + '</p><p class="stat-value">' + escapeHtml(value) + '</p>' +
+function renderStat(label, value, sub, quiet) {
+  return '<div class="' + (quiet ? 'stat stat-quiet' : 'card stat') + '"><p class="stat-label">' + escapeHtml(label) + '</p><p class="stat-value">' + escapeHtml(value) + '</p>' +
     (sub ? '<p class="stat-sub">' + escapeHtml(sub) + '</p>' : '') + '</div>';
 }
 
+// The two figures that say whether the app is healthy are large cards; the rest is a quiet row of plain figures.
 function renderMonitoringStats(totals) {
-  return '<div class="stat-grid">' +
-    renderStat('API requests', formatCount(totals.calls)) +
+  return '<div class="stat-grid"><div class="stat-primary">' +
     renderStat('Success rate', formatPercent(totals.success_rate)) +
-    renderStat('Average latency', formatLatency(totals.avg_ms)) +
-    renderStat('Slowest request', formatLatency(totals.max_ms)) +
-    renderStat('Errors', formatCount(totals.errors), totals.faults + ' server fault' + (totals.faults === 1 ? '' : 's')) + '</div>';
+    renderStat('Errors', formatCount(totals.errors), totals.faults + ' server fault' + (totals.faults === 1 ? '' : 's')) + '</div>' +
+    '<div class="stat-secondary">' +
+    renderStat('API requests', formatCount(totals.calls), '', true) +
+    renderStat('Average latency', formatLatency(totals.avg_ms), '', true) +
+    renderStat('Slowest request', formatLatency(totals.max_ms), '', true) + '</div></div>';
 }
 
 function renderOperationsTable(operations) {
@@ -161,7 +175,7 @@ function renderMemberActivity(members) {
     '<div class="table-wrap"><table class="monitor-table"><thead><tr><th scope="col">Member</th><th scope="col">Requests</th><th scope="col">Active hours</th><th scope="col">Last seen</th></tr></thead><tbody>' +
     members.map(function (member) {
       return '<tr><th scope="row">' + escapeHtml(member.name || 'Former member') + '</th><td>' + escapeHtml(formatCount(member.calls)) + '</td><td>' +
-        escapeHtml(formatCount(member.active_hours)) + '</td><td>' + escapeHtml(member.last_seen ? formatTimestamp(member.last_seen) : '—') + '</td></tr>';
+        escapeHtml(formatCount(member.active_hours)) + '</td><td>' + (member.last_seen ? monitorWhen(member.last_seen) : '—') + '</td></tr>';
     }).join('') + '</tbody></table></div></section>';
 }
 
@@ -172,7 +186,8 @@ function renderMonitoringEvent(event) {
   if (event.service) parts.push('Service: ' + event.service);
   if (event.request_id) parts.push('Reference ' + event.request_id);
   return '<li class="card monitor-event"><p class="monitor-event-head">' + monitorBadge(EVENT_SEVERITY[event.severity], EVENT_SEVERITY.info) +
-    '<strong>' + escapeHtml(event.operation || event.event) + '</strong><span class="monitor-time">' + escapeHtml(formatTimestamp(event.logged_at)) + '</span></p>' +
+    '<strong>' + escapeHtml(event.operation || event.event) + '</strong></p>' +
+    '<p class="monitor-time">' + escapeHtml(formatTimestamp(event.logged_at)) + '</p>' +
     (parts.length ? '<p class="monitor-event-meta">' + escapeHtml(parts.join(' · ')) + '</p>' : '') +
     (event.detail ? '<p class="monitor-event-detail">' + escapeHtml(event.detail) + '</p>' : '') + '</li>';
 }
@@ -184,13 +199,13 @@ function renderMonitoringEvents(events) {
 
 function renderMonitoringData(view) {
   const data = view.data;
-  const span = '<p class="footnote">' + escapeHtml(formatUtc(data.window.from) + ' to ' + formatUtc(data.window.to)) + (data.environment ? ' · ' + escapeHtml(data.environment) : '') + '</p>';
+  const span = '<p class="footnote monitor-note">' + escapeHtml(formatUtc(data.window.from) + ' to ' + formatUtc(data.window.to)) + (data.environment ? ' · ' + escapeHtml(data.environment) : '') + '</p>';
   if (data.monitoring.state !== 'ready') return renderMonitoringQuality(data);
   return span + renderMonitoringStats(data.totals) + renderMonitoringQuality(data) +
     '<h3 class="section-title">Operations</h3>' + renderOperationsTable(data.operations) +
     '<h3 class="section-title">Member activity</h3>' + renderMemberActivity(data.members) +
     '<h3 class="section-title">Recent events</h3>' + renderMonitoringEvents(data.events) +
-    '<p class="footnote">Newest first · Times in Berlin · Up to 50 events</p>';
+    '<p class="footnote monitor-note">Newest first · Times in Berlin · Up to 50 events</p>';
 }
 
 // ---------- health checks ----------

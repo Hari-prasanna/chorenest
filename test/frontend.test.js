@@ -493,8 +493,8 @@ test('shows the current cleaner, task, weekend, due date and status', () => {
   const text = textOf(html);
 
   assert.match(text, /Current turn Pending Hari Entire Home Time to give the nest some love\./);
-  assert.match(text, /Cleaning weekend Sat 17 – Sun 18 Jan/);
-  assert.match(text, /Due End of Sunday 18 Jan 2026/);
+  assert.match(text, /Cleaning weekend 17–18 Jan/);
+  assert.match(text, /Due End of Sun 18 Jan/);
   assert.match(html, /<section class="card hero"/);
   assert.match(html, /badge-pending/);
   assert.doesNotMatch(html, /is-overdue/);
@@ -509,12 +509,21 @@ test('Coming up shows the next three distinct turns; the same roommate may come 
   const items = page.app.innerHTML.match(/<li><button class="member-card"[\s\S]*?<\/li>/g).map(textOf);
   assert.deepEqual(items, ['Jijo Up next Sat 24 – Sun 25 Jan', 'Arun Then Sat 31 Jan – Sun 1 Feb', 'Hari After that Sat 7 – Sun 8 Feb'], 'Hari cleans now and again in three weeks');
   assert.deepEqual([...page.app.innerHTML.matchAll(/class="avatar avatar-\w+ tone-\d" aria-hidden="true">([^<]*)</g)].map((m) => m[1]), ['H', 'J', 'A', 'H']);
-  assert.equal((textOf(page.app.innerHTML).match(/Sat 17 – Sun 18 Jan/g) || []).length, 1, 'the current weekend appears once, in the card');
+  assert.equal((textOf(page.app.innerHTML).match(/17–18 Jan/g) || []).length, 1, 'the current weekend appears once, in the card');
   assert.doesNotMatch(textOf(page.app.innerHTML), /Your next turn|your turn at a glance/);
 
   const four = loadFrontend();
   four.succeed(schedule({ upcoming: [turn('Jijo', 1), turn('Arun', 2), turn('Kim', 3), turn('Hari', 4)], roommates: [person('Arun'), person('Hari'), person('Jijo'), person('Kim')] }));
   assert.deepEqual(comingUpNames(four.app.innerHTML), ['Jijo', 'Arun', 'Kim'], 'at most three');
+});
+
+test('Schedule starts with the same page heading as the other sections, before the current-turn card', () => {
+  const page = loadFrontend();
+  page.succeed(schedule());
+  const html = page.app.innerHTML;
+  assert.equal((html.match(/<h2 class="panel-title">Schedule<\/h2>/g) || []).length, 1);
+  assert.ok(html.indexOf('panel-title') < html.indexOf('class="card hero'));
+  assert.match(html, /<dl class="facts"><div><dt>Cleaning weekend<\/dt>/, 'weekend and due stay as label/value pairs');
 });
 
 test('only the exact current assignment is left out, and each weekend is listed once', () => {
@@ -523,7 +532,7 @@ test('only the exact current assignment is left out, and each weekend is listed 
   page.succeed(schedule({ current, upcoming: [turn('Hari', 0), turn('Arun', -1), turn('Jijo', 1), turn('Jijo', 1), turn('Hari', 2)] }));
   const html = page.app.innerHTML;
   assert.deepEqual(comingUpNames(html), ['Jijo', 'Hari']);
-  assert.equal((textOf(html).match(/Sat 17 – Sun 18 Jan/g) || []).length, 1, 'the current weekend appears once, in the card');
+  assert.equal((textOf(html).match(/17–18 Jan/g) || []).length, 1, 'the current weekend appears once, in the card');
 
   const alone = loadFrontend();
   alone.succeed(schedule({ upcoming: [turn('Hari', 1), turn('Hari', 2), turn('Hari', 3)], roommates: [person('Hari')] }));
@@ -536,7 +545,7 @@ test('marks an overdue turn, and labels one that has not opened yet', () => {
   assert.match(overdue.app.innerHTML, /is-overdue/);
   assert.match(overdue.app.innerHTML, /badge-overdue/);
   assert.match(textOf(overdue.app.innerHTML), /Overdue/);
-  assert.match(textOf(overdue.app.innerHTML), /Was due End of Sunday 18 Jan 2026/);
+  assert.match(textOf(overdue.app.innerHTML), /Was due End of Sun 18 Jan/);
   assert.match(textOf(overdue.app.innerHTML), /Overdue: the nest is waiting for this one\./);
 
   const waiting = loadFrontend();
@@ -573,8 +582,8 @@ test('formats dates in Berlin time, including across a month end and the clock c
     schedule({ current: { weekend_starts_at: '2026-03-27T23:00:00.000Z', due_at: '2026-03-29T22:00:00.000Z' } })
   );
   const text = textOf(spring.app.innerHTML);
-  assert.match(text, /Sat 28 – Sun 29 Mar/);
-  assert.match(text, /Due End of Sunday 29 Mar 2026/);
+  assert.match(text, /Cleaning weekend 28–29 Mar/);
+  assert.match(text, /Due End of Sun 29 Mar/);
 });
 
 test('shows the update time in Berlin time', () => {
@@ -708,7 +717,7 @@ test('renders the real getRotationSchedule() response built from the fixtures', 
   const text = textOf(page.app.innerHTML);
   assert.match(text, /Current turn Pending Alex Example Entire Home/);
   assert.match(text, /Covering for Sam Example \(swap\)\./);
-  assert.match(text, /Cleaning weekend Sat 17 – Sun 18 Jan/);
+  assert.match(text, /Cleaning weekend 17–18 Jan/);
   assert.match(text, /Updated Tue 13 Jan, 13:00 · Times in Berlin/);
   const upcoming = page.app.innerHTML.match(/<li><button class="member-card"[\s\S]*?<\/li>/g).map((item) => item.match(/class="name">([^<]*)</)[1]);
   assert.deepEqual(upcoming, ['Kim Example', 'Alex Example', 'Sam Example'], 'three later turns; Alex comes round again');
@@ -951,7 +960,7 @@ test('the hero never hides overdue or vacation information', () => {
   const text = textOf(hero);
   assert.match(hero, /is-overdue/);
   assert.match(text, /Overdue/);
-  assert.match(text, /Was due End of Sunday 18 Jan 2026/);
+  assert.match(text, /Was due End of Sun 18 Jan/);
   assert.match(text, /Hari is away, so this turn will be skipped\./);
   assert.match(textOf(page.app.innerHTML), /Kim is away\./);
 
@@ -982,7 +991,7 @@ test('the only buttons are the known ones, and the only navigation is the five-s
     for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
       assert.match(
         button,
-        /data-choice="|id="theme-toggle"|data-tab="(schedule|vacation|swaps|history|chat)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-health|forgot-password|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|chat-send|chat-emoji-toggle|chat-emoji|chat-older|chat-retry|chat-delete|chat-delete-confirm|chat-delete-cancel|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
+        /data-choice="|id="theme-toggle"|data-tab="(schedule|vacation|swaps|history|chat)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|chat-send|chat-emoji-toggle|chat-emoji|chat-older|chat-retry|chat-delete|chat-delete-confirm|chat-delete-cancel|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
         `${file}: ${button}`
       );
     }
@@ -2087,8 +2096,9 @@ test('Vacation is a real section on the tab, not behind a dialog', () => {
   assert.deepEqual(page.calls, LOADED);
 });
 
-test('a Beta badge sits next to the name, and the first visit gets a dismissible notice', () => {
-  assert.match(read('Index.html'), /<h1>ChoreNest<\/h1>\s*<span class="beta-badge">Beta<\/span>/);
+test('the first visit gets a dismissible beta notice, and no badge sits next to the name', () => {
+  assert.doesNotMatch(read('Index.html'), /beta-badge/);
+  assert.match(read('Index.html'), /environment === 'DEV'[\s\S]*?<span class="env-badge">DEV<\/span>/, 'the DEV indicator stays');
   const page = loadFrontend();
   assert.equal(page.betaNotice.hidden, false);
   assert.equal(textOf(page.betaNotice.innerHTML), 'ChoreNest is in beta. Some issues may take longer to fix while the admin is away. Thanks for your patience! Got it');
@@ -2282,7 +2292,7 @@ test('only an admin can open the household section; it lists everyone with what 
   const listCall = page.calls.indexOf('adminListAccounts');
   assert.deepEqual(page.callArguments[listCall], [{ token: 'token-Hari' }]);
   const text = adminText(page);
-  assert.match(text, /^Household Roommates and their sign-in\. Only admins see this page\. Add roommate/);
+  assert.match(text, /^Household Add roommate Household Monitoring/);
   assert.match(text, /Hari \(you\) HAR-001 · @hari Admin Active New temporary password/);
   assert.match(text, /Jijo JIJ-001 · @jijo Roommate Waiting for first sign-in New temporary password Sign out everywhere Disable sign-in Make admin/);
   assert.match(text, /Arun ARU-001 · no username No account yet Create account/);
@@ -2464,7 +2474,7 @@ test('History loads the last 14 days on its first visit and shows a read-only ta
   ]));
   const html = page.panels.history.innerHTML;
   const text = historyText(page);
-  assert.match(text, /^History The receipts: who cleaned, and which turns were skipped\. Download CSV History Leaderboard Last 14 days Last 30 days Last 90 days All time Last 14 days Cleaning weekend Roommate Status Resolved/);
+  assert.match(text, /^History Download CSV History Leaderboard Last 14 days Last 30 days Last 90 days All time Last 14 days Cleaning weekend Roommate Status Resolved/);
   assert.match(text, /Sat 10 – Sun 11 Jan Jijo Cleaned Sun 11 Jan, 18:30/);
   assert.match(text, /Sat 3 – Sun 4 Jan Arun Skipped: away Sat 3 Jan, 09:00/);
   assert.match(text, /Sat 27 – Sun 28 Dec Hari Closed by the app owner Swapped turn Mon 5 Jan, 10:00/);
@@ -3088,7 +3098,7 @@ test('the History tab has History and Leaderboard sections; the Leaderboard load
 
   page.historyClick('history-section', { 'data-section': 'league' });
   assert.deepEqual(plain(leagueArgs(page)), { token: 'token-Hari', period: 'month' });
-  assert.match(historyText(page), /^The Clean League Tidy weekends earn points\. Friendly rivalry, zero judgment\. History Leaderboard This month All time Counting the points…/);
+  assert.match(historyText(page), /^The Clean League History Leaderboard This month All time Counting the points…/);
   assert.match(page.panels.history.innerHTML, /data-period="month" aria-pressed="true">This month/);
   assert.doesNotMatch(page.panels.history.innerHTML, /download-history/, 'the CSV button belongs to the History section');
 
@@ -3096,7 +3106,7 @@ test('the History tab has History and Leaderboard sections; the Leaderboard load
   assert.match(historyText(page), /March 2026/);
   const calls = page.calls.length;
   page.historyClick('history-section', { 'data-section': 'log' });
-  assert.match(historyText(page), /^History The receipts/);
+  assert.match(historyText(page), /^History Download CSV/);
   page.historyClick('history-section', { 'data-section': 'league' });
   page.historyClick('history-section', { 'data-section': 'league' });
   assert.equal(page.calls.length, calls, 'switching back and forth asks the server nothing while the data is fresh');
@@ -3662,7 +3672,7 @@ test('the Chat tab loads the latest messages once, shows them oldest first, and 
   assert.equal(page.scrollEl.attributes['data-view'], 'chat', 'the region hands scrolling to the chat list');
   assert.deepEqual(plain(page.callArguments[chatCall(page)]), [{ token: 'token-Hari' }]);
   assert.match(page.chatList.innerHTML, /skeleton/);
-  assert.match(textOf(page.panels.chat.innerHTML), /^House Talk Everyone in the house can read this\. Keep it friendly\./);
+  assert.match(textOf(page.panels.chat.innerHTML), /^House Talk(?! Everyone)/);
 
   page.succeedCall(chatCall(page), chatPage([chatMsg(1), chatMsg(2, 'Hari'), chatMsg(3)]));
   assert.match(chatText(page), /^The start of the conversation Today Jijo text 1 \d\d:\d\d text 2 \d\d:\d\d Jijo text 3 \d\d:\d\d$/);
@@ -4119,8 +4129,8 @@ test('Monitoring is a section of Manage household: it asks for the last 24 hours
   assert.match(adminText(page), /Loading monitoring…/);
   page.succeed(monitoringSummary());
   const text = adminText(page);
-  assert.match(text, /^Monitoring How ChoreNest is doing/);
-  assert.match(text, /API requests 120 Success rate 95% Average latency 180 ms Slowest request 2\.4 s Errors 6 2 server faults/);
+  assert.match(text, /^Monitoring Household Monitoring 24 hours 7 days 30 days Filters Refresh/);
+  assert.match(text, /Success rate 95% Errors 6 2 server faults API requests 120 Average latency 180 ms Slowest request 2\.4 s/, 'health first, then the quieter figures');
   assert.match(text, /Operation Requests Success Errors Average Slowest listMessages 90 100% 0 90 ms 400 ms markCleaned 30 80% 6 2 server 420 ms 2\.4 s/);
   assert.match(text, /Member Requests Active hours Last seen Hari 80 5 .* Former member 4 1 —/);
   assert.match(text, /Error markCleaned .* Code WRITE_FAILED · Hari · Service: sheets · Reference abcdef012345 The save failed\./);
@@ -4130,7 +4140,7 @@ test('Monitoring is a section of Manage household: it asks for the last 24 hours
   assert.match(page.panels.admin.innerHTML, /data-action="monitor-health"/);
   // Back to the household list without asking again.
   page.adminPanelClick('admin-section', { 'data-section': 'household' });
-  assert.match(adminText(page), /Roommates and their sign-in/);
+  assert.match(adminText(page), /^Household Add roommate/);
   const asked = page.calls.length;
   page.adminPanelClick('admin-section', { 'data-section': 'monitoring' });
   assert.equal(page.calls.length, asked, 'the figures stay until Refresh is pressed');
@@ -4153,7 +4163,7 @@ test('Monitoring says what is approximate, partial or missing, and never shows a
   assert.match(filtered, /Member activity counts every operation, not only markCleaned\./);
 
   const empty = adminText(openMonitoring(monitoringSummary({ totals: { calls: 0, errors: 0, faults: 0, success_rate: null, avg_ms: null, max_ms: null }, operations: [], members: [], events: [] })));
-  assert.match(empty, /API requests 0 Success rate — Average latency — Slowest request — Errors 0/);
+  assert.match(empty, /Success rate — Errors 0 .*API requests 0 Average latency — Slowest request —/);
   assert.match(empty, /No requests were counted in this window\./);
   assert.match(empty, /No member activity was counted/);
   assert.match(empty, /No errors, sign-in problems or admin actions were recorded/);
@@ -4204,6 +4214,38 @@ test('the filters send exactly what was chosen: a range, or dates, and an operat
   assert.equal(page.calls.length, before + 1);
   assert.deepEqual(lastCall(page), ['adminMonitoringSummary', { token: 'token-Hari', range: '30d' }]);
   assert.equal(page.calls.includes('adminHealthCheck'), false, 'a refresh never runs the health checks');
+});
+
+test('the date and operation filters sit behind a Filters button, after the range and before the figures, and stay available', () => {
+  const page = openMonitoring();
+  const html = () => page.panels.admin.innerHTML;
+  assert.match(html(), /data-action="monitor-filters" id="monitor-filters-toggle" aria-expanded="false" aria-controls="monitor-more"><span>Filters<\/span>/);
+  assert.match(html(), /<div class="monitor-fields" id="monitor-more" hidden>/, 'closed at first');
+  assert.ok(html().indexOf('data-range="24h"') < html().indexOf('class="stat-grid"'), 'the range comes before the figures');
+  assert.equal((html().match(/class="card stat"/g) || []).length, 2, 'Success rate and Errors are cards');
+  assert.equal((html().match(/class="stat stat-quiet"/g) || []).length, 3, 'the other three figures are plain');
+  assert.ok(html().indexOf('Success rate') < html().indexOf('API requests'), 'Success rate comes first');
+  assert.match(html(), /<details class="card monitor-quality"><summary>About these figures<span class="monitor-count">\d+ notes<\/span><\/summary>/, 'the notes fold away, all of them still in the page');
+  assert.doesNotMatch(html(), /<details class="card monitor-quality" open/, 'closed at first');
+  assert.match(html(), /id="monitor-from"[\s\S]*id="monitor-to"[\s\S]*id="monitor-operation"/, 'the fields stay in the page');
+
+  const asked = page.calls.length;
+  page.adminPanelClick('monitor-filters');
+  assert.match(html(), /id="monitor-filters-toggle" aria-expanded="true"/);
+  assert.match(html(), /<div class="monitor-fields" id="monitor-more">/);
+  assert.equal(page.calls.length, asked, 'opening the filters asks nothing');
+
+  page.adminPanelChange('operation', 'markCleaned');
+  page.succeed(monitoringSummary({ filter: { operation: 'markCleaned' } }));
+  assert.match(html(), /aria-expanded="true"/, 'a new answer keeps the filters open');
+  assert.match(html(), /<span>Filters \(1 on\)<\/span>/, 'the button counts what is on');
+  page.adminPanelChange('from', '2026-01-10');
+  page.succeed(monitoringSummary());
+  assert.match(html(), /<span>Filters \(2 on\)<\/span>/);
+
+  page.adminPanelClick('monitor-filters');
+  assert.match(html(), /id="monitor-more" hidden>/);
+  assert.match(adminText(page), /About these figures/, 'the data-quality notes are unchanged');
 });
 
 test('an older answer never replaces a newer one, and a bad date range keeps the figures on screen', () => {

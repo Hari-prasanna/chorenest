@@ -87,7 +87,7 @@ function renderChatMessages(view) {
   const top = view.hasMore
     ? '<li class="chat-older"><button class="button button-quiet button-small" type="button" data-action="chat-older"' + (view.loadingOlder ? ' disabled' : '') + '>' +
       (view.loadingOlder ? 'Loading…' : 'Load older messages') + '</button></li>'
-    : '<li class="chat-older chat-start">' + (view.messages.length ? 'The start of the conversation' : 'No messages yet. Say hi to the house.') + '</li>';
+    : '<li class="chat-older chat-start' + (view.messages.length ? '' : ' chat-empty') + '">' + (view.messages.length ? 'The start of the conversation' : 'No messages yet. Say hi to the house.') + '</li>';
   let html = top;
   let previous = null;
   view.messages.forEach(function (message) {
@@ -125,7 +125,7 @@ function renderChatEmojiPanel() {
 /** The whole tab, built once: heading, the list, a notice line and the composer. `draft` is the unsent text. */
 function renderChatShell(view, draft) {
   return '<section class="chat" aria-label="House Talk">' +
-    '<div class="chat-head"><h2 class="panel-title">House Talk</h2><p class="vacation-intro">Everyone in the house can read this. Keep it friendly.</p></div>' +
+    '<div class="chat-head"><h2 class="panel-title">House Talk</h2></div>' +
     '<ul class="chat-list" id="chat-list" role="log" aria-live="polite" aria-label="Messages">' + renderChatMessages(view) + '</ul>' +
     '<div class="chat-status" id="chat-status">' + renderChatNotice(view.notice) + '</div>' +
     '<div class="emoji-panel" id="chat-emoji" role="group" aria-label="Emoji" hidden></div>' +

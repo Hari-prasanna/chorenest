@@ -313,17 +313,6 @@
     font-weight: var(--weight-bold);
   }
 
-  .beta-badge {
-    padding: 0 var(--space-2);
-    border: var(--border-width) solid var(--border);
-    border-radius: var(--radius-pill);
-    color: var(--muted);
-    font-size: 0.6875rem;
-    font-weight: var(--weight-bold);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
   .top-actions {
     display: flex;
     flex: none;
@@ -527,8 +516,6 @@
     color: var(--muted);
     font-size: var(--fs-xs);
     font-weight: var(--weight-bold);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
 
   .eyebrow .icon {
@@ -606,23 +593,20 @@
     text-wrap: balance;
   }
 
+  /* Weekend and deadline: plain label/value columns under a hairline, no boxes inside the card */
   .hero .facts {
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-2);
-  }
-
-  .hero .facts > div {
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
-    background: var(--tile);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    padding-top: var(--space-3);
+    border-top: var(--border-width) solid var(--hero-ring);
   }
 
   .hero .facts dt {
-    color: var(--tile-muted);
+    color: var(--on-hero-soft);
   }
 
   .hero .facts dd {
-    color: var(--tile-text);
+    color: var(--on-hero);
   }
 
   .hero .badge,
@@ -662,7 +646,7 @@
   .avatar-lg {
     width: 52px;
     height: 52px;
-    font-size: 1.375rem;
+    font-size: var(--fs-xl);
     box-shadow: 0 0 0 3px var(--hero-ring);
   }
 
@@ -752,8 +736,7 @@
   .tone-6 { background: var(--tone-6-bg); color: var(--tone-6-fg); }
 
   /* Status and step chips */
-  .badge,
-  .step {
+  .badge {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -764,13 +747,15 @@
     white-space: nowrap;
   }
 
+  /* The position in "Coming up" is quiet text, not a pill; only the next turn takes the accent. */
   .step {
-    background: var(--neutral-bg);
-    color: var(--neutral-text);
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
   }
 
   .step.is-next {
-    background: var(--accent-soft);
     color: var(--accent-text);
   }
 
@@ -818,40 +803,41 @@
     min-width: 0;
   }
 
-  /* On phones the cards scroll sideways inside the card, so the page itself never does. */
+  /* One compact row per turn: avatar, name with its position, then the weekend. Rows are separated by hairlines. */
   .member-grid {
-    display: flex;
-    gap: var(--space-2);
-    margin: 0 calc(var(--space-1) * -1);
-    padding: var(--space-1) var(--space-1) var(--space-2);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    scroll-padding: 0 var(--space-1);
+    display: grid;
+    margin: 0;
+    padding: 0;
     list-style: none;
   }
 
   .member-grid > li {
-    flex: 0 0 min(68%, 14.5rem);
     min-width: 0;
-    scroll-snap-align: start;
+  }
+
+  .member-grid > li + li {
+    border-top: var(--border-width) solid var(--border);
   }
 
   .member-card {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-2);
+    align-items: center;
+    gap: var(--space-3);
     width: 100%;
-    height: 100%;
     min-height: var(--tap);
-    padding: var(--space-3);
-    border: var(--border-width) solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface-soft);
+    padding: var(--space-2) 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
     color: var(--text);
     text-align: left;
     cursor: pointer;
+  }
+
+  .member-card .avatar-xl {
+    width: 36px;
+    height: 36px;
+    font-size: var(--fs-base);
   }
 
   .member-card-body {
@@ -864,8 +850,8 @@
   .member-card-top {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-2);
+    align-items: baseline;
+    gap: 0 var(--space-2);
   }
 
   .member-card .name {
@@ -875,7 +861,7 @@
   .member-card .note {
     margin-top: var(--space-1);
     padding: var(--space-1) var(--space-2);
-    background: var(--surface);
+    background: var(--note-bg);
     font-size: var(--fs-xs);
   }
 
@@ -921,13 +907,10 @@
     gap: 4px;
     min-height: 0;
     margin: 0;
-    padding: var(--space-3);
+    padding: var(--space-1) 0;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: var(--border-width) solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
     list-style: none;
   }
 
@@ -942,6 +925,15 @@
     color: var(--muted);
     font-size: var(--fs-xs);
     text-align: center;
+  }
+
+  /* A new conversation: the invitation sits in the middle of the empty space instead of the top edge */
+  .chat-empty {
+    align-self: center;
+    margin: auto;
+    max-width: 16rem;
+    font-size: var(--fs-base);
+    line-height: 1.4;
   }
 
   .chat-day {
@@ -979,15 +971,18 @@
     width: 28px;
   }
 
+  /* The list has no frame of its own, so a bubble from someone else is a surface with a hairline on the page */
   .chat-bubble {
     min-width: 0;
     padding: 6px var(--space-3);
+    border: var(--border-width) solid var(--border);
     border-radius: var(--radius-md);
-    background: var(--surface-soft);
+    background: var(--surface);
     color: var(--text);
   }
 
   .is-mine .chat-bubble {
+    border-color: transparent;
     background: var(--accent-soft);
   }
 
@@ -1011,16 +1006,16 @@
     justify-content: flex-end;
     gap: var(--space-1);
     color: var(--muted);
-    font-size: 0.6875rem;
+    font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
   }
 
   .chat-delete {
     display: inline-grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
-    margin: -4px -6px -4px 0;
+    width: var(--tap);
+    height: var(--tap);
+    margin: -13px -14px -13px 0;
     padding: 0;
     border: 0;
     border-radius: var(--radius-pill);
@@ -1098,7 +1093,7 @@
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
-    font-size: 1.375rem;
+    font-size: var(--fs-xl);
     line-height: 1;
     cursor: pointer;
   }
@@ -1244,7 +1239,7 @@
     padding: 2px var(--space-1);
     background: var(--surface);
     color: var(--text);
-    font-size: 0.6875rem;
+    font-size: var(--fs-xs);
     font-weight: var(--weight-medium);
     text-align: center;
   }
@@ -1786,7 +1781,7 @@
 
   .auth-head h2 {
     margin: 0 0 var(--space-1);
-    font-size: 1.625rem;
+    font-size: var(--fs-xl);
     font-weight: var(--weight-heavy);
     letter-spacing: -0.025em;
   }
@@ -1935,8 +1930,6 @@
     color: var(--muted);
     font-size: var(--fs-xs);
     font-weight: var(--weight-bold);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .menu-body .theme-toggle {
@@ -2102,14 +2095,46 @@
     margin: var(--space-2) 0;
   }
 
+  .monitor-fields {
+    margin-bottom: var(--space-2);
+  }
+
   .stat-grid {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  /* Success rate and Errors: two equal cards with large figures */
+  .stat-primary {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
   }
 
+  .stat-primary .stat-value {
+    font-size: var(--fs-hero);
+    line-height: 1.1;
+  }
+
+  /* The other figures: plain label and value, no cards */
+  .stat-secondary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+    padding: 0 var(--space-1);
+  }
+
+  .stat-quiet .stat-value {
+    font-size: var(--fs-lg);
+    font-weight: var(--weight-medium);
+  }
+
   .stat {
     padding: var(--space-3) var(--space-4);
+  }
+
+  .stat-quiet {
+    padding: 0;
   }
 
   .stat-label,
@@ -2122,8 +2147,6 @@
     color: var(--muted);
     font-size: var(--fs-xs);
     font-weight: var(--weight-bold);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .stat-value {
@@ -2138,9 +2161,37 @@
     font-size: var(--fs-sm);
   }
 
-  .monitor-quality h3,
   .health-group h4 {
     margin: 0 0 var(--space-2);
+  }
+
+  /* The data-quality notes fold into one row; every note is still in the page */
+  .card.monitor-quality {
+    padding: 0 var(--space-4);
+  }
+
+  .monitor-quality summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: var(--tap);
+    font-size: var(--fs-sm);
+    font-weight: var(--weight-bold);
+    cursor: pointer;
+  }
+
+  .monitor-count {
+    color: var(--muted);
+    font-weight: var(--weight-medium);
+  }
+
+  .monitor-quality .monitor-notes {
+    padding-bottom: var(--space-3);
+  }
+
+  .monitor-note {
+    text-align: left;
   }
 
   .monitor-notes {
@@ -2184,8 +2235,6 @@
     color: var(--muted);
     font-size: var(--fs-xs);
     font-weight: var(--weight-bold);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .monitor-table tbody th {
@@ -2221,6 +2270,40 @@
     color: var(--muted);
     font-size: var(--fs-sm);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* An event's time sits on its own line under the title, so it never wraps beside it */
+  .monitor-event .monitor-time {
+    margin: var(--space-1) 0 0;
+  }
+
+  .monitor-clock {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+
+  /* Monitoring controls are neutral and 44px tall: the one yellow action on the page is Run health checks */
+  .monitor-filters .filter-bar .chip,
+  .monitor-filters .button-small,
+  .monitor-actions .button-small,
+  .segmented-quiet .segment {
+    min-height: var(--tap);
+  }
+
+  .monitor-filters .filter-bar .chip[aria-pressed="true"],
+  .segmented-quiet .segment[aria-pressed="true"] {
+    border-color: var(--text);
+    background: var(--surface-soft);
+    color: var(--text);
+  }
+
+  .segmented.segmented-quiet {
+    padding: 2px;
+  }
+
+  .segmented-quiet .segment[aria-pressed="true"] {
+    box-shadow: inset 0 0 0 var(--border-width) var(--text);
   }
 
   .monitor-event-meta,
@@ -2315,7 +2398,7 @@
     background: var(--surface-soft);
     color: var(--text);
     font-family: var(--font-mono);
-    font-size: 1.5rem;
+    font-size: var(--fs-xl);
     font-weight: var(--weight-bold);
     letter-spacing: 0.08em;
     text-align: center;
@@ -2581,8 +2664,6 @@
     color: var(--muted);
     font-size: var(--fs-xs);
     font-weight: var(--weight-bold);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   .history-table tbody tr {
@@ -2821,6 +2902,10 @@
       background: var(--solid-hover);
     }
 
+    .monitor-filters .filter-bar .chip[aria-pressed="true"]:hover {
+      background: var(--surface-soft);
+    }
+
     .button-danger-solid:not([disabled]):hover {
       background: var(--danger-solid);
       opacity: 0.9;
@@ -2892,6 +2977,7 @@
     .vacation-top > .button {
       width: 100%;
     }
+
   }
 
   @media (min-width: 480px) {
@@ -2901,10 +2987,6 @@
 
     .monitor-fields .field:last-child {
       grid-column: auto;
-    }
-
-    .stat-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     .dialog-actions {
@@ -2922,8 +3004,7 @@
     }
 
     .top {
-      /* wider than the content column, so the profile sits at the far right of the window */
-      padding: calc(36px + env(safe-area-inset-top)) max(var(--space-6), calc((100% - 1120px) / 2)) var(--space-3);
+      padding: calc(36px + env(safe-area-inset-top)) var(--gutter) var(--space-3);
     }
 
     .scroll {
@@ -2992,7 +3073,7 @@
     .avatar-lg {
       width: 64px;
       height: 64px;
-      font-size: 1.75rem;
+      font-size: var(--fs-xl);
     }
 
     .hero .facts {
@@ -3002,18 +3083,6 @@
     .mark-button {
       width: auto;
       min-width: 15rem;
-    }
-
-    .member-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      margin: 0;
-      padding: 0;
-      overflow: visible;
-    }
-
-    .member-grid > li {
-      flex: none;
     }
 
     .vacation-grid {
