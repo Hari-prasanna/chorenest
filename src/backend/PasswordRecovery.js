@@ -183,8 +183,19 @@ function sendResetEmail_(account, email, code, environment) {
     monitorService_('mail', Date.now() - started, '');
     monitorEvent_('password_reset_sent', { member_id: account.roommate_id, service: 'mail' });
   } catch (error) {
-    failed('MAIL_SEND_FAILED'); // the error text can contain the address, so it is dropped
+    // The error text can contain the address, so only a fixed category is logged.
+    console.error('Reset email not sent: ' + mailFailureReason_(error));
+    failed('MAIL_SEND_FAILED');
   }
+}
+
+/** A fixed category for a MailApp failure, never its text. */
+function mailFailureReason_(error) {
+  const text = String(error && error.message !== undefined ? error.message : error).toLowerCase();
+  if (/permission|authori[sz]ation|scope/.test(text)) return 'permission (approve the Send email scope in the editor and redeploy)';
+  if (/too many times|quota|limit/.test(text)) return 'quota';
+  if (/invalid email|recipient/.test(text)) return 'invalid recipient';
+  return 'other';
 }
 
 /** Waits until the request has taken at least `minimum` ms, whatever happened. */

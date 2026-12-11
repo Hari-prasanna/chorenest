@@ -3,8 +3,8 @@
 // setupPhotoFolder_.
 // Usage: node scripts/dev-maintenance.js <start|end>      (npm run maintenance:dev:start / maintenance:dev:end)
 //
-//   start  writes src/backend/EditorTools.js (three functions: setupDatabaseLogged, diagnoseDatabaseLogged and
-//          setupPhotoFolderLogged, each running the guarded helper and logging its result) and sets the manifest's web app access to MYSELF, which push:dev
+//   start  writes src/backend/EditorTools.js (setupDatabaseLogged, diagnoseDatabaseLogged, setupPhotoFolderLogged,
+//          resetAccountPasswordLogged and mailCheckLogged, each running the guarded helper and logging its result) and sets the manifest's web app access to MYSELF, which push:dev
 //          requires while editor tools exist. The manifest's original access value is remembered in a marker file.
 //   end    deletes EditorTools.js (only if it is still exactly what start wrote) and puts the original access value
 //          back, changing nothing else in the manifest.
@@ -40,6 +40,19 @@ function diagnoseDatabaseLogged() {
 
 function setupPhotoFolderLogged() {
   const result = setupPhotoFolder_();
+  console.log(JSON.stringify(result));
+  return result;
+}
+
+// Needs ACCOUNT_MEMBER_CODE and ACCOUNT_TEMP_PASSWORD; both are deleted afterwards. The password is never logged.
+function resetAccountPasswordLogged() {
+  return resetAccountPassword_();
+}
+
+// Read-only: authorizes the mail scope and logs the remaining daily quota (a number, no address).
+function mailCheckLogged() {
+  assertMaintenanceAllowed_();
+  const result = { remainingDailyQuota: MailApp.getRemainingDailyQuota() };
   console.log(JSON.stringify(result));
   return result;
 }

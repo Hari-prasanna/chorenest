@@ -177,6 +177,7 @@ test('a mail failure or an empty quota is recorded, and the answer stays the sam
     const event = project.events.find((e) => e.event === 'password_reset_email_failed');
     assert.deepEqual([event.error_code, event.member_id, event.service, event.outcome, event.level], [code, SAM, 'mail', 'error', 'error']);
     assert.doesNotMatch(JSON.stringify([project.events, project.logs]), /sam@example\.com|too many times/);
+    if (code === 'MAIL_SEND_FAILED') assert.match(JSON.stringify(project.logs), /Reset email not sent: quota/, 'a fixed category is logged, not the error text');
   }
 });
 

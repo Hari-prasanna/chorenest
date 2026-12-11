@@ -43,8 +43,8 @@ test('start writes only the logging wrapper and changes only the manifest access
     assert.match(lines.join('\n'), /npm run push:dev/);
     assert.match(lines.join('\n'), /2026-01-13T12:30:00\.000Z/, 'the maintenance window timestamp is printed');
     assert.equal(read(dir, tools), TOOLS_SOURCE);
-    for (const helper of ['setupDatabase_', 'diagnoseDatabase_', 'setupPhotoFolder_']) assert.match(TOOLS_SOURCE, new RegExp(helper + '\\(\\)'));
-    assert.deepEqual(TOOLS_SOURCE.match(/^function \w+/gm), ['function setupDatabaseLogged', 'function diagnoseDatabaseLogged', 'function setupPhotoFolderLogged']);
+    for (const helper of ['setupDatabase_', 'diagnoseDatabase_', 'setupPhotoFolder_', 'resetAccountPassword_', 'assertMaintenanceAllowed_']) assert.match(TOOLS_SOURCE, new RegExp(helper + '\\(\\)'));
+    assert.deepEqual(TOOLS_SOURCE.match(/^function \w+/gm), ['function setupDatabaseLogged', 'function diagnoseDatabaseLogged', 'function setupPhotoFolderLogged', 'function resetAccountPasswordLogged', 'function mailCheckLogged']);
     assert.equal(read(dir, manifest), MANIFEST.replace('ANYONE_ANONYMOUS', 'MYSELF'), 'nothing else in the manifest changes');
     assert.ok(read(dir, manifest).includes('drive.file') && !/auth\/drive"/.test(read(dir, manifest)), 'scopes stay as they were');
     assert.ok(fs.existsSync(path.join(dir, MARKER)));
