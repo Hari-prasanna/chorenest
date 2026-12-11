@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// DEV-only maintenance mode for the photo folder: temporary editor tools that reuse setupPhotoFolder_.
+// DEV-only maintenance mode: temporary editor tools that reuse the guarded setupDatabase_, diagnoseDatabase_ and
+// setupPhotoFolder_.
 // Usage: node scripts/dev-maintenance.js <start|end>      (npm run maintenance:dev:start / maintenance:dev:end)
 //
-//   start  writes src/backend/EditorTools.js (one function: setupPhotoFolderLogged, which runs the guarded
-//          setupPhotoFolder_ and logs its result) and sets the manifest's web app access to MYSELF, which push:dev
+//   start  writes src/backend/EditorTools.js (three functions: setupDatabaseLogged, diagnoseDatabaseLogged and
+//          setupPhotoFolderLogged, each running the guarded helper and logging its result) and sets the manifest's web app access to MYSELF, which push:dev
 //          requires while editor tools exist. The manifest's original access value is remembered in a marker file.
 //   end    deletes EditorTools.js (only if it is still exactly what start wrote) and puts the original access value
 //          back, changing nothing else in the manifest.
@@ -23,8 +24,20 @@ const ACCESS = /("access"\s*:\s*")([A-Z_]+)(")/;
 const WINDOW_MINUTES = 30;
 
 const TOOLS_SOURCE = `// TEMPORARY: written by "npm run maintenance:dev:start" and removed by "npm run maintenance:dev:end".
-// Never commit or deploy this file. setupPhotoFolder_ only runs for the script owner in the editor, inside the
-// MAINTENANCE_UNTIL window.
+// Never commit or deploy this file. The helpers only run for the script owner in the editor, inside the
+// MAINTENANCE_UNTIL window. setupDatabase_ only appends missing sheets and columns; diagnoseDatabase_ is read-only.
+function setupDatabaseLogged() {
+  const result = setupDatabase_();
+  console.log(JSON.stringify(result));
+  return result;
+}
+
+function diagnoseDatabaseLogged() {
+  const result = diagnoseDatabase_();
+  console.log(JSON.stringify({ ok: result.ok }));
+  return { ok: result.ok };
+}
+
 function setupPhotoFolderLogged() {
   const result = setupPhotoFolder_();
   console.log(JSON.stringify(result));

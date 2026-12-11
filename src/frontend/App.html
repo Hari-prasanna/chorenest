@@ -25,6 +25,9 @@ const scrollElement = document.getElementById('scroll'); // the one region that 
 let currentSchedule = null;
 let viewer = null; // { roommate_id, name, role, must_change_password } as reported by the server
 let authBusy = false;
+// Password recovery while signed out: { step: 'email' | 'code' | 'password', email, code, sentAt }. Memory only: the
+// code is never stored in the browser, and the flow is forgotten when it ends.
+let resetFlow = null;
 // Bumped whenever the session starts or ends, so answers that arrive for an earlier session are ignored.
 let sessionEpoch = 0;
 let pendingClean = null;
@@ -75,6 +78,11 @@ let adminStatus = 'idle'; // idle | loading | ready | error | network
 let adminNotice = null;
 let adminBusy = false;
 let pendingAdmin = null; // { kind, account, draft }
+// Monitoring, the second section of Manage household: the last summary asked for, its filters and the health checks.
+let adminSection = 'household'; // household | monitoring
+let monitor = newMonitor();
+let monitorRequestId = 0; // an older answer never replaces a newer one
+let healthRequestId = 0;
 // Refusals that mean the page's copy is out of date: the form closes and the list is reloaded.
 const STALE_VACATION_CODES = ['VACATION_CHANGED', 'VACATION_NOT_FOUND', 'RECORD_NOT_FOUND', 'VACATION_ENDED', 'NOT_YOUR_VACATION'];
 
@@ -118,11 +126,115 @@ function focusById(id) {
   if (element && element.focus) element.focus();
 }
 
-function showSignIn(message, username) {
+function showSignIn(message, username, notice) {
+  authBusy = false;
+  resetFlow = null;
+  setSignedIn(false);
+  authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '', notice: notice || '' });
+  focusById(username ? 'sign-in-password' : 'sign-in-username');
+}
+
+// ---------- password recovery (signed out; the server answers the same whether or not the address is known) ----------
+
+function showResetStep(message, notice) {
   authBusy = false;
   setSignedIn(false);
-  authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '' });
-  focusById(username ? 'sign-in-password' : 'sign-in-username');
+  const step = resetFlow.step;
+  if (step === 'email') authScreen.innerHTML = renderResetRequest({ email: resetFlow.email, message: message || '' });
+  if (step === 'code') authScreen.innerHTML = renderResetCode({ email: resetFlow.email, message: message || '', notice: notice || '' });
+  if (step === 'password') authScreen.innerHTML = renderResetPassword({ message: message || '' });
+  focusById(step === 'email' ? 'reset-email' : step === 'code' ? 'reset-code' : 'new-password');
+}
+
+function startReset() {
+  if (authBusy) return;
+  resetFlow = { step: 'email', email: '', code: '', sentAt: 0 };
+  showResetStep('');
+}
+
+function resetMessage(result) {
+  return withReference(authMessage(errorCodeOf(result)), result);
+}
+
+/** Runs one recovery call with the form locked; `done(result)` handles a server answer. */
+function runResetCall(name, request, busyView, done) {
+  authBusy = true;
+  authScreen.innerHTML = busyView;
+  const flow = resetFlow;
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (resetFlow !== flow) return;
+      done(result);
+    })
+    .withFailureHandler(function () {
+      if (resetFlow === flow) showResetStep(authMessage('REQUEST_FAILED'));
+    })[name](request);
+}
+
+function requestReset(resend) {
+  if (authBusy || !resetFlow) return;
+  if (!resend) {
+    resetFlow.email = document.getElementById('reset-email').value.trim().toLowerCase();
+    const problem = resetEmailProblem(resetFlow.email);
+    if (problem) {
+      showResetStep(problem);
+      return;
+    }
+  } else if (Date.now() - resetFlow.sentAt < RESET_COOLDOWN_SECONDS * 1000) {
+    showResetStep('', 'Wait a minute before asking for a new code. The last one still works.');
+    return;
+  }
+  const busy = resend ? renderResetCode({ email: resetFlow.email, busy: true }) : renderResetRequest({ email: resetFlow.email, busy: true });
+  runResetCall('requestPasswordReset', { email: resetFlow.email }, busy, function (result) {
+    if (!result || result.ok !== true) {
+      showResetStep(resetMessage(result));
+      return;
+    }
+    resetFlow.step = 'code';
+    resetFlow.sentAt = Date.now();
+    showResetStep('', resend ? 'If the address has an account, a new code is on its way. Only the newest code works.' : '');
+  });
+}
+
+function verifyResetCode() {
+  if (authBusy || !resetFlow) return;
+  const code = document.getElementById('reset-code').value.replace(/\s+/g, '');
+  const problem = resetCodeProblem(code);
+  if (problem) {
+    showResetStep(problem);
+    return;
+  }
+  runResetCall('verifyPasswordReset', { email: resetFlow.email, code: code }, renderResetCode({ email: resetFlow.email, busy: true }), function (result) {
+    if (!result || result.ok !== true) {
+      showResetStep(resetMessage(result));
+      return;
+    }
+    resetFlow.code = code;
+    resetFlow.step = 'password';
+    showResetStep('');
+  });
+}
+
+function completeReset() {
+  if (authBusy || !resetFlow) return;
+  const next = document.getElementById('new-password').value;
+  const repeat = document.getElementById('repeat-password').value;
+  const problem = resetPasswordProblem(next, repeat);
+  if (problem) {
+    showResetStep(problem);
+    return;
+  }
+  runResetCall('completePasswordReset', { email: resetFlow.email, code: resetFlow.code, new_password: next }, renderResetPassword({ busy: true }), function (result) {
+    if (result && result.ok === true) {
+      showSignIn('', '', authMessage('RESET_DONE'));
+      return;
+    }
+    if (errorCodeOf(result) === 'RESET_CODE_INVALID') {
+      resetFlow.code = '';
+      resetFlow.step = 'code';
+    }
+    showResetStep(resetMessage(result));
+  });
 }
 
 function showPasswordChange(message) {
@@ -167,6 +279,7 @@ function resetSignedInState() {
   adminAccounts = null;
   adminStatus = 'idle';
   adminNotice = null;
+  resetMonitoring();
   historyData = null;
   historyStatus = 'idle';
   historyRange = HISTORY_DEFAULT_RANGE;
@@ -240,7 +353,7 @@ function signIn() {
         else enterApp();
         return;
       }
-      showSignIn(authMessage(errorCodeOf(result)), username);
+      showSignIn(withReference(authMessage(errorCodeOf(result)), result), username);
     })
     .withFailureHandler(function () {
       if (epoch === sessionEpoch) showSignIn(authMessage('REQUEST_FAILED'), username);
@@ -274,7 +387,7 @@ function changePassword() {
         endSession(errorCodeOf(result));
         return;
       }
-      showPasswordChange(authMessage(errorCodeOf(result)));
+      showPasswordChange(withReference(authMessage(errorCodeOf(result)), result));
     })
     .withFailureHandler(function () {
       if (epoch === sessionEpoch) showPasswordChange(authMessage('REQUEST_FAILED'));
@@ -580,7 +693,7 @@ function runSwapCall(name, request, successText, refreshSchedule) {
       if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
       const code = errorCodeOf(result);
       if (code) {
-        finish({ kind: 'error', text: swapMessage(code) });
+        finish({ kind: 'error', text: withReference(swapMessage(code), result) });
         return;
       }
       finish({ kind: 'success', text: successText });
@@ -709,7 +822,7 @@ function pickAvatar(avatarId) {
     .withSuccessHandler(function (result) {
       if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
       if (result && result.ok === true) finish({ kind: 'success', text: 'Avatar updated.' }, avatarId === '' ? null : avatarId);
-      else finish({ kind: 'error', text: memberErrorMessage(errorCodeOf(result)) });
+      else finish({ kind: 'error', text: withReference(memberErrorMessage(errorCodeOf(result)), result) });
     })
     .withFailureHandler(function () {
       if (epoch === sessionEpoch) finish({ kind: 'error', text: MEMBER_SAVE_FALLBACK });
@@ -940,7 +1053,7 @@ function uploadPhoto() {
         photoChanged(current.logId, 'Photo added. Nicely done.');
         return;
       }
-      fail(photoMessage(errorCodeOf(result)));
+      fail(withReference(photoMessage(errorCodeOf(result)), result));
     })
     .withFailureHandler(function (error) {
       logClientFailure('attachCleaningPhoto', error);
@@ -977,7 +1090,7 @@ function deletePhoto() {
       }
       const code = errorCodeOf(result);
       if (code === 'PHOTO_NOT_FOUND') photoChanged(current.logId, 'That photo was already gone.');
-      else fail(photoMessage(code));
+      else fail(withReference(photoMessage(code), result));
     })
     .withFailureHandler(function () {
       if (epoch === sessionEpoch) fail('We couldn’t confirm that the photo was deleted. Try again.');
@@ -1312,7 +1425,7 @@ function sendChat() {
         paintChatList('bottom');
         return;
       }
-      finish({ kind: 'error', text: chatMessage(errorCodeOf(result)) });
+      finish({ kind: 'error', text: withReference(chatMessage(errorCodeOf(result)), result) });
     })
     .withFailureHandler(function (error) {
       logClientFailure('sendMessage', error);
@@ -1357,7 +1470,7 @@ function confirmDeleteChat() {
       if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
       const code = errorCodeOf(result);
       if (!code) finish(null, true);
-      else finish({ kind: 'error', text: chatMessage(code) }, code === 'MESSAGE_NOT_FOUND');
+      else finish({ kind: 'error', text: withReference(chatMessage(code), result) }, code === 'MESSAGE_NOT_FOUND');
     })
     .withFailureHandler(function () {
       if (epoch === sessionEpoch) finish({ kind: 'info', text: 'We couldn’t confirm that it was deleted. Check the chat before trying again.' }, false);
@@ -1623,7 +1736,7 @@ function afterVacationChange(result, successText) {
     vacationNotice = { kind: 'success', text: successText };
     loadSchedule(true);
   } else if (result && result.ok === false && result.error) {
-    vacationNotice = { kind: 'error', text: vacationErrorMessage(result.error.code) };
+    vacationNotice = { kind: 'error', text: withReference(vacationErrorMessage(result.error.code), result) };
   } else {
     vacationNotice = { kind: 'info', text: 'We couldn’t confirm that it saved. Check the list before trying again.' };
   }
@@ -1656,7 +1769,7 @@ function submitVacation() {
   runVacationCall('saveVacation', { start_date: vacationDraft.start, return_date: vacationDraft.back }, function (result) {
     if (errorCodeOf(result) && SESSION_END_CODES.concat(['PASSWORD_CHANGE_REQUIRED']).indexOf(errorCodeOf(result)) === -1) {
       vacationBusy = false;
-      showVacationDialog(renderVacationForm(name, todayInBerlin(), vacationDraft, vacationErrorMessage(result.error.code)));
+      showVacationDialog(renderVacationForm(name, todayInBerlin(), vacationDraft, withReference(vacationErrorMessage(result.error.code), result)));
       return;
     }
     afterVacationChange(result, 'Vacation saved. Your turns while you are away are skipped.');
@@ -1703,7 +1816,7 @@ function submitEdit() {
   }, function (result) {
     if (explainInDialog(result)) {
       vacationBusy = false;
-      showVacationDialog(renderVacationEditForm(edit.vacation, todayInBerlin(), edit.draft, vacationErrorMessage(result.error.code)));
+      showVacationDialog(renderVacationEditForm(edit.vacation, todayInBerlin(), edit.draft, withReference(vacationErrorMessage(result.error.code), result)));
       return;
     }
     afterVacationChange(result, result && result.changed === false ? 'Nothing changed: those are already the dates.' : 'Vacation dates updated.');
@@ -1761,7 +1874,7 @@ function confirmCancelVacation() {
 // ---------- admin section (the server checks the ADMIN role on every call) ----------
 
 function adminView() {
-  return { status: adminStatus === 'idle' ? 'loading' : adminStatus, accounts: adminAccounts || [], notice: adminNotice };
+  return { section: adminSection, status: adminStatus === 'idle' ? 'loading' : adminStatus, accounts: adminAccounts || [], notice: adminNotice, monitoring: monitoringView() };
 }
 
 function renderAdminView() {
@@ -1783,6 +1896,7 @@ function openAdmin() {
   scrollElement.setAttribute('data-view', 'admin');
   document.documentElement.setAttribute('data-view', 'admin');
   adminNotice = null;
+  resetMonitoring();
   loadAccounts();
 }
 
@@ -1791,6 +1905,7 @@ function leaveAdminForbidden() {
   closeAdminDialog();
   adminAccounts = null;
   adminStatus = 'idle';
+  resetMonitoring();
   panels.admin.innerHTML = '';
   if (viewer) viewer = Object.assign({}, viewer, { role: 'ROOMMATE' });
   refreshProfile();
@@ -1820,6 +1935,121 @@ function loadAccounts() {
       renderAdminView();
     })
     .adminListAccounts({ token: sessionToken() });
+}
+
+// ---------- monitoring (a section of the admin panel; the server checks the ADMIN role on every call) ----------
+
+function newMonitor() {
+  return { status: 'idle', data: null, code: '', reference: '', notice: null, range: MONITOR_DEFAULT_RANGE, from: '', to: '', operation: '', health: { status: 'idle', data: null, reference: '' } };
+}
+
+function resetMonitoring() {
+  adminSection = 'household';
+  monitor = newMonitor();
+  monitorRequestId++;
+  healthRequestId++;
+}
+
+function monitoringView() {
+  return Object.assign({}, monitor, { status: monitor.status === 'idle' ? 'loading' : monitor.status });
+}
+
+function showAdminSection(section) {
+  if (section !== 'household' && section !== 'monitoring') return;
+  adminSection = section;
+  renderAdminView();
+  if (section === 'monitoring' && monitor.status === 'idle') loadMonitoring();
+}
+
+/** A filter was chosen: dates replace the preset range, a preset range clears the dates. */
+function setMonitoringFilter(filter, value) {
+  const text = typeof value === 'string' ? value : '';
+  if (filter === 'range') {
+    if (!MONITOR_RANGES.some(function (range) { return range.id === text; })) return;
+    monitor.range = text;
+    monitor.from = '';
+    monitor.to = '';
+  } else if (filter === 'from' || filter === 'to') {
+    monitor[filter] = text;
+  } else if (filter === 'operation') {
+    monitor.operation = text;
+  } else {
+    return;
+  }
+  loadMonitoring();
+}
+
+function monitoringRequest() {
+  const request = { token: sessionToken() };
+  if (monitor.from || monitor.to) {
+    if (monitor.from) request.from = monitor.from;
+    if (monitor.to) request.to = monitor.to;
+  } else {
+    request.range = monitor.range;
+  }
+  if (monitor.operation) request.operation = monitor.operation;
+  return request;
+}
+
+function loadMonitoring() {
+  const requestId = ++monitorRequestId;
+  const epoch = sessionEpoch;
+  monitor.notice = null;
+  if (!monitor.data) monitor.status = 'loading';
+  renderAdminView();
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || requestId !== monitorRequestId || handleSessionRefusal(result)) return;
+      const code = errorCodeOf(result);
+      if (code === 'FORBIDDEN') {
+        leaveAdminForbidden();
+        return;
+      }
+      if (isValidMonitoringSummary(result)) {
+        monitor.data = result;
+        monitor.status = 'ready';
+      } else if (code === 'INVALID_REQUEST' && monitor.data) {
+        monitor.notice = { kind: 'error', text: monitorMessage(code) }; // keep what was on screen
+        monitor.status = 'ready';
+      } else {
+        monitor.data = null;
+        monitor.status = 'error';
+        monitor.code = code || '';
+        monitor.reference = referenceOf(result);
+      }
+      renderAdminView();
+    })
+    .withFailureHandler(function () {
+      if (epoch !== sessionEpoch || requestId !== monitorRequestId) return;
+      monitor.data = null;
+      monitor.status = 'network';
+      renderAdminView();
+    })
+    .adminMonitoringSummary(monitoringRequest());
+}
+
+function runHealthChecks() {
+  if (monitor.health.status === 'loading') return;
+  const requestId = ++healthRequestId;
+  const epoch = sessionEpoch;
+  monitor.health = { status: 'loading', data: null, reference: '' };
+  renderAdminView();
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || requestId !== healthRequestId || handleSessionRefusal(result)) return;
+      if (errorCodeOf(result) === 'FORBIDDEN') {
+        leaveAdminForbidden();
+        return;
+      }
+      monitor.health = isValidHealth(result) ? { status: 'ready', data: result, reference: '' } : { status: 'error', data: null, reference: referenceOf(result) };
+      renderAdminView();
+    })
+    .withFailureHandler(function () {
+      if (epoch !== sessionEpoch || requestId !== healthRequestId) return;
+      monitor.health = { status: 'network', data: null, reference: '' };
+      renderAdminView();
+    })
+    .adminHealthCheck({ token: sessionToken() });
 }
 
 function findAccount(roommateId) {
@@ -1904,7 +2134,7 @@ function runAdminCall(name, request, action, successText, busyText) {
         return;
       }
       if (code) {
-        showAdminProblem(action, adminMessage(code));
+        showAdminProblem(action, withReference(adminMessage(code), result));
         return;
       }
       adminBusy = false;
@@ -2000,12 +2230,18 @@ authScreen.addEventListener('submit', function (event) {
   const form = event.target && event.target.getAttribute ? event.target.getAttribute('data-form') : null;
   if (form === 'sign-in') signIn();
   if (form === 'change-password') changePassword();
+  if (form === 'reset-request') requestReset(false);
+  if (form === 'reset-code') verifyResetCode();
+  if (form === 'reset-password') completeReset();
 });
 
 authScreen.addEventListener('click', function (event) {
   const action = actionOf(event);
   if (action === 'toggle-password') togglePassword(carrier(event, '[data-action]'));
   if (action === 'sign-out' && !authBusy) signOut();
+  if (action === 'forgot-password') startReset();
+  if (action === 'reset-resend') requestReset(true);
+  if (action === 'reset-back' && !authBusy) showSignIn('');
 });
 
 appElement.addEventListener('click', function (event) {
@@ -2153,6 +2389,10 @@ panels.admin.addEventListener('click', function (event) {
   const action = actionOf(event);
   const source = carrier(event, '[data-action]');
   const roommateId = source ? source.getAttribute('data-roommate-id') : null;
+  if (action === 'admin-section') showAdminSection(source.getAttribute('data-section'));
+  if (action === 'monitor-range') setMonitoringFilter('range', source.getAttribute('data-range'));
+  if (action === 'monitor-refresh') loadMonitoring();
+  if (action === 'monitor-health') runHealthChecks();
   if (action === 'admin-add') startAddRoommate();
   if (action === 'admin-retry') loadAccounts();
   if (action === 'admin-back') selectTab('schedule');
@@ -2161,6 +2401,13 @@ panels.admin.addEventListener('click', function (event) {
   if (action === 'admin-disable') askAdmin('disable', roommateId);
   if (action === 'admin-end-sessions') askAdmin('end', roommateId);
   if (action === 'admin-role') askAdmin('role', roommateId, source.getAttribute('data-role'));
+});
+
+// The date and operation filters: a change asks the server again (there is no automatic refresh).
+panels.admin.addEventListener('change', function (event) {
+  const source = carrier(event, '[data-filter]');
+  const filter = source ? source.getAttribute('data-filter') : null;
+  if (filter) setMonitoringFilter(filter, source.value);
 });
 
 adminDialog.addEventListener('click', function (event) {

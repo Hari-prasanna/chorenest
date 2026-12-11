@@ -36,6 +36,13 @@ const SCHEMAS = {
     columns: ['message_id', 'roommate_id', 'message_text', 'created_at', 'deleted_at'],
     required: ['roommate_id', 'message_text'],
   },
+  // Password recovery (see PasswordRecovery.js): at most one row per roommate, rewritten for each new code. code_hash is
+  // a keyed hash (never the code), blank once the code is used, replaced or exhausted; sent_at drives the resend cooldown.
+  PASSWORD_RESETS: {
+    idColumn: 'reset_id',
+    columns: ['reset_id', 'roommate_id', 'code_hash', 'expires_at', 'attempts', 'sent_at', 'created_at'],
+    required: ['roommate_id', 'sent_at'],
+  },
 };
 
 const CREATED_AT_COLUMN = 'created_at';
@@ -108,6 +115,21 @@ function validateRecord_(sheetName, record) {
   if (sheetName === 'CLEANING_LOGS') assertLogOutcome_(record);
   if (sheetName === 'ROOMMATES') assertRoommate_(record);
   if (sheetName === 'MESSAGES') assertMessage_(record);
+  if (sheetName === 'PASSWORD_RESETS') assertPasswordReset_(record);
+}
+
+/** A reset row holds a roommate ID, a keyed hash (or blank), an attempt count and dates; never a code or an email. */
+function assertPasswordReset_(reset) {
+  const isDate = function (value) {
+    return Object.prototype.toString.call(value) === '[object Date]' && !isNaN(value.getTime());
+  };
+  if (typeof reset.roommate_id !== 'string' || reset.roommate_id === '') throw new Error('PASSWORD_RESETS: roommate_id must be a roommate ID.');
+  if (!isBlank_(reset.code_hash) && !/^r1\.[A-Za-z0-9_-]{43}$/.test(String(reset.code_hash))) throw new Error('PASSWORD_RESETS: code_hash must be a keyed hash.');
+  if (!isBlank_(reset.attempts) && !(typeof reset.attempts === 'number' && reset.attempts >= 0 && reset.attempts === Math.floor(reset.attempts))) {
+    throw new Error('PASSWORD_RESETS: attempts must be a whole number.');
+  }
+  if (!isBlank_(reset.expires_at) && !isDate(reset.expires_at)) throw new Error('PASSWORD_RESETS: expires_at must be a date.');
+  if (!isDate(reset.sent_at)) throw new Error('PASSWORD_RESETS: sent_at must be a date.');
 }
 
 /** A chat message is stored as MESSAGE_PREFIX + 1-1000 characters of text, and a deletion time is a date. */

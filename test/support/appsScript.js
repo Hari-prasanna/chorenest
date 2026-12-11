@@ -130,8 +130,9 @@ const listJs = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sor
  * ('' when Google hides the visitor's email). `now` fixes the project's clock.
  * The maintenance window is open unless `maintenance: false` or the properties set MAINTENANCE_UNTIL themselves.
  * `lock` records and controls LockService: { events, held, deny }.
+ * `mail` records and controls MailApp: { sent: [{ to, subject, body, ... }], fail, quota }.
  */
-function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, now, maintenance = true, lock = { events: [], held: false, deny: false }, userLock = { held: false, deny: false, calls: 0 }, urlFetch, cache = new Map() } = {}) {
+function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, now, maintenance = true, lock = { events: [], held: false, deny: false }, userLock = { held: false, deny: false, calls: 0 }, urlFetch, cache = new Map(), mail = { sent: [], fail: false, quota: 100 } } = {}) {
   const opened = [];
   const fetches = []; // every UrlFetchApp.fetch(url, options) the project makes
   const logs = []; // everything the project writes to the execution log as text
@@ -246,6 +247,14 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
       }),
     },
     Utilities: utilities,
+    MailApp: {
+      getRemainingDailyQuota: () => mail.quota,
+      sendEmail: (message) => {
+        if (mail.fail) throw new Error('Service invoked too many times for one day: email.');
+        mail.quota -= 1;
+        mail.sent.push({ ...message, lockHeld: lock.held });
+      },
+    },
   });
 
   if (now) {
@@ -274,6 +283,7 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
     triggers,
     lock,
     userLock,
+    mail,
     utilities,
     get properties() {
       return properties;
@@ -311,6 +321,8 @@ class FakeBlob {
 function fakeUtilities() {
   const utilities = {
     hmacCalls: 0,
+    sleeps: [], // Utilities.sleep(ms) records the wait and returns at once
+    sleep: (ms) => void utilities.sleeps.push(ms),
     getUuid: () => crypto.randomUUID(),
     newBlob: (data) => new FakeBlob(data === undefined || data === '' ? Buffer.alloc(0) : toBuffer(data)),
     computeHmacSha256Signature: (value, key) => {

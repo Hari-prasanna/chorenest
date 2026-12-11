@@ -1682,3 +1682,148 @@ test.describe('chat emoji', () => {
     expect(problems).toEqual([]);
   });
 });
+
+// Monitoring: a section of Manage household, ADMIN only
+
+test.describe('monitoring', () => {
+  const openMonitoring = async (page, mock = {}) => {
+    const { problems } = await openApp(page, { as: HARI, ...mock });
+    await openHousehold(page);
+    await page.getByRole('button', { name: 'Monitoring', exact: true }).click();
+    return problems;
+  };
+
+  test('shows requests, success rate, latency, errors, member activity and recent events, in both themes', async ({ page }, testInfo) => {
+    const problems = await openMonitoring(page);
+    const admin = panel(page, 'admin');
+    await expect(admin.getByRole('heading', { name: 'Monitoring', exact: true })).toBeVisible();
+    expect((await calls(page, 'adminMonitoringSummary'))[0].args[0]).toEqual({ token: 'token-Hari', range: '24h' });
+    const stats = admin.locator('.stat');
+    await expect(stats).toHaveCount(5);
+    await expect(stats.nth(0)).toContainText('120');
+    await expect(stats.nth(1)).toContainText('95%');
+    await expect(stats.nth(2)).toContainText('180 ms');
+    await expect(stats.nth(3)).toContainText('2.4 s');
+    await expect(stats.nth(4)).toContainText('2 server faults');
+    await expect(admin.locator('.monitor-quality')).toContainText('Request figures are approximate');
+    await expect(admin.getByRole('row', { name: /markCleaned 30 80% 6/ })).toBeVisible();
+    await expect(admin.getByRole('row', { name: /Hari 80 5/ })).toBeVisible();
+    await expect(admin.locator('.monitor-event').first()).toContainText('markCleaned');
+    await expect(admin.locator('.monitor-event').first()).toContainText('Reference abcdef012345');
+    await expectHealthyLayout(page, 'monitoring dark');
+    await shot(page, testInfo, 'monitoring-dark');
+
+    await page.locator('#theme-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expectHealthyLayout(page, 'monitoring light');
+    await shot(page, testInfo, 'monitoring-light');
+    expect(problems).toEqual([]);
+  });
+
+  test('the filters and Refresh ask the server again; nothing refreshes by itself', async ({ page }) => {
+    const problems = await openMonitoring(page);
+    const admin = panel(page, 'admin');
+    await admin.getByRole('button', { name: '7 days' }).click();
+    await expect(admin.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+    await admin.getByLabel('Operation', { exact: true }).selectOption('markCleaned');
+    await expect(admin.getByLabel('Operation', { exact: true })).toHaveValue('markCleaned');
+    await admin.getByLabel('From (UTC day)').fill('2026-01-10');
+    await admin.getByLabel('To (UTC day)').fill('2026-01-12');
+    await admin.getByRole('button', { name: 'Refresh' }).click();
+    const sent = (await calls(page, 'adminMonitoringSummary')).map((call) => call.args[0]);
+    expect(sent).toEqual([
+      { token: 'token-Hari', range: '24h' },
+      { token: 'token-Hari', range: '7d' },
+      { token: 'token-Hari', range: '7d', operation: 'markCleaned' },
+      { token: 'token-Hari', from: '2026-01-10', operation: 'markCleaned' },
+      { token: 'token-Hari', from: '2026-01-10', to: '2026-01-12', operation: 'markCleaned' },
+      { token: 'token-Hari', from: '2026-01-10', to: '2026-01-12', operation: 'markCleaned' },
+    ]);
+    await page.waitForTimeout(500);
+    expect((await calls(page, 'adminMonitoringSummary')).length, 'no polling').toBe(6);
+    expect(await calls(page, 'adminHealthCheck')).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  test('Run health checks groups configuration, live services and the monitoring pipeline', async ({ page }, testInfo) => {
+    const problems = await openMonitoring(page);
+    const admin = panel(page, 'admin');
+    await admin.getByRole('button', { name: 'Run health checks' }).click();
+    const groups = admin.locator('.health-group');
+    await expect(groups).toHaveCount(3);
+    await expect(groups.nth(0)).toContainText('Configuration');
+    await expect(groups.nth(0)).toContainText('Telegram settings');
+    await expect(groups.nth(1)).toContainText('Live services');
+    await expect(groups.nth(1)).toContainText('PHOTO_NOT_CONFIGURED');
+    await expect(groups.nth(1)).toContainText('Skipped');
+    await expect(groups.nth(2)).toContainText('Monitoring pipeline');
+    await expect(admin.locator('.health-overall')).toContainText('Failing');
+    expect((await calls(page, 'adminHealthCheck'))[0].args[0]).toEqual({ token: 'token-Hari' });
+    await expectHealthyLayout(page, 'health checks');
+    await shot(page, testInfo, 'monitoring-health');
+    expect(problems).toEqual([]);
+  });
+
+  test('a server fault shows its request reference; a missing monitoring Sheet shows no figures', async ({ page }) => {
+    await openMonitoring(page, { responses: { adminMonitoringSummary: { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Server detail', request_id: 'abcdef012345' } } } });
+    const admin = panel(page, 'admin');
+    await expect(admin).toContainText('Couldn’t load monitoring');
+    await expect(admin).toContainText('Reference: abcdef012345.');
+    await expect(admin).not.toContainText('Server detail');
+
+    const unset = await page.context().browser().newPage({ baseURL: page.url(), viewport: page.viewportSize() });
+    await openApp(unset, { as: HARI, monitoring: { ok: true, generated_at: '2026-01-13T12:10:00.000Z', environment: 'DEV', window: { from: '2026-01-12T13:00:00.000Z', to: '2026-01-13T13:00:00.000Z' }, filter: { operation: '' }, operations_available: [], monitoring: { state: 'not_configured', code: '' }, quality: {}, totals: { calls: 0, errors: 0, faults: 0, success_rate: null, avg_ms: null, max_ms: null }, operations: [], members: [], events: [] } });
+    await openHousehold(unset);
+    await unset.getByRole('button', { name: 'Monitoring', exact: true }).click();
+    await expect(panel(unset, 'admin')).toContainText('Monitoring isn’t set up yet');
+    await expect(panel(unset, 'admin').locator('.stat')).toHaveCount(0);
+    await unset.close();
+  });
+});
+
+// Password recovery: signed out, three steps, then back to sign-in
+
+test.describe('password recovery', () => {
+  test('email, code and new password, then sign-in with a confirmation, in both themes', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: null });
+    await page.getByRole('button', { name: 'Forgot password?' }).click();
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+    await expect(page.getByLabel('Email', { exact: true })).toBeFocused();
+    await shot(page, testInfo, 'reset-email-dark');
+    await page.getByLabel('Email', { exact: true }).fill('Sam@Example.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await expect(page.getByRole('heading', { name: 'Enter the code' })).toBeVisible();
+    await expect(page.locator('#auth-screen')).toContainText('If sam@example.com belongs to a ChoreNest account');
+    await page.locator('#theme-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await shot(page, testInfo, 'reset-code-light');
+    await page.getByLabel('Code', { exact: true }).fill('123456');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();
+    await page.getByLabel('New password', { exact: true }).fill('a long new sentence 42');
+    await page.getByLabel('Repeat new password').fill('a long new sentence 42');
+    await page.getByRole('button', { name: 'Save password' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome home' })).toBeVisible();
+    await expect(page.locator('#auth-screen .notice-success')).toContainText('Your password was changed');
+    expect((await calls(page)).map((c) => [c.name, c.args[0]])).toEqual([
+      ['requestPasswordReset', { email: 'sam@example.com' }],
+      ['verifyPasswordReset', { email: 'sam@example.com', code: '123456' }],
+      ['completePasswordReset', { email: 'sam@example.com', code: '123456', new_password: 'a long new sentence 42' }],
+    ]);
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/123456|sentence|sam@example/);
+    expect(problems).toEqual([]);
+  });
+
+  test('a rejected code is explained and the code can be entered again', async ({ page }) => {
+    await openApp(page, { as: null, responses: { verifyPasswordReset: { ok: false, error: { code: 'RESET_CODE_INVALID', message: 'x' } } } });
+    await page.getByRole('button', { name: 'Forgot password?' }).click();
+    await page.getByLabel('Email', { exact: true }).fill('sam@example.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await page.getByLabel('Code', { exact: true }).fill('000000');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.locator('#auth-screen .form-error')).toContainText('That code isn’t right');
+    await expect(page.getByLabel('Code', { exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Back to sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome home' })).toBeVisible();
+  });
+});

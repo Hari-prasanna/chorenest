@@ -13,8 +13,8 @@
  *   - CacheService keeps a value for at most six hours and may evict it earlier. A finished hour is only written by a
  *     later call, so the counts of the last hour before a quiet spell longer than about six hours are lost.
  *   - A flush runs in the request that triggers it (a few hundred milliseconds, once an hour). It takes the user lock,
- *     so two flushes never run at once, and it skips an hour that HOURLY / ACTIVITY already contain, so a lost cache
- *     entry or a retry never writes an hour twice.
+ *     so two flushes never run at once, and it writes only the rows HOURLY / ACTIVITY do not yet contain, so a lost
+ *     cache entry, a retry or a flush that failed half way never duplicates or drops a row.
  *
  * A spreadsheet belongs to one environment: an empty one is claimed on first use (a marker is stored in it), and a
  * different environment's, the household database, or one with foreign sheets or changed headers is refused. Rows
@@ -35,7 +35,7 @@ const MONITOR_LOOKBACK_HOURS = 6; // finished hours a flush looks for: as long a
 const MONITOR_FLUSH_RETRY_MS = 10 * 60 * 1000;
 const MONITOR_MAX_OPERATIONS = 60;
 const MONITOR_MAX_MEMBERS = 100;
-const MONITOR_DUPLICATE_WINDOW = 400; // rows at the end of a sheet that are checked for an hour already written
+const MONITOR_DUPLICATE_WINDOW = 1200; // rows at the end of a sheet that are checked for rows of an hour already written
 const MONITOR_HOUR_MS = 60 * 60 * 1000;
 
 function monitorConfigured_() {
@@ -263,14 +263,20 @@ function monitorAggregate_(frame, record, now) {
   }
 }
 
-/** True if a finished hour is already in this sheet (column B holds the hour as a number). */
-function monitorHourWritten_(sheet, hour) {
+/**
+ * The rows of a finished hour that are already in this sheet, as { key: true } (columns B to D: the hour as a number,
+ * the environment, and the operation or member). A flush that failed half way is finished later with only the rows
+ * that are missing, so no row is ever written twice and none is skipped.
+ */
+function monitorWrittenKeys_(sheet, hour) {
+  const written = {};
   const last = sheet.getLastRow();
-  if (last < 2) return false;
+  if (last < 2) return written;
   const from = Math.max(2, last - MONITOR_DUPLICATE_WINDOW + 1);
-  return sheet.getRange(from, 2, last - from + 1, 1).getValues().some(function (row) {
-    return Number(row[0]) === hour;
+  sheet.getRange(from, 2, last - from + 1, 3).getValues().forEach(function (row) {
+    if (Number(row[0]) === hour) written[String(row[2])] = true;
   });
+  return written;
 }
 
 /**
@@ -301,20 +307,20 @@ function monitorFlush_(spreadsheetId, now) {
     finished.forEach(function (item) {
       const bucket = monitorParse_(cache.get(item.key)); // read again: another execution may have flushed it meanwhile
       if (!bucket) return;
-      if (!monitorHourWritten_(hourly, item.hour)) {
-        Object.keys(bucket.ops).sort().forEach(function (operation) {
-          const op = bucket.ops[operation];
-          hourly.appendRow(monitorRow_('HOURLY', {
-            hour_start: item.start, hour: item.hour, environment: environment, operation: operation, calls: op[0], errors: op[1], faults: op[2],
-            success_rate: op[0] ? Math.round(((op[0] - op[1]) / op[0]) * 1000) / 1000 : '', avg_ms: op[0] ? Math.round(op[3] / op[0]) : '', max_ms: op[4],
-          }));
-        });
-      }
-      if (!monitorHourWritten_(activity, item.hour)) {
-        Object.keys(bucket.m).sort().forEach(function (memberId) {
-          activity.appendRow(monitorRow_('ACTIVITY', { hour_start: item.start, hour: item.hour, environment: environment, member_id: memberId, calls: bucket.m[memberId][0], last_seen: new Date(bucket.m[memberId][1]) }));
-        });
-      }
+      const hourlyDone = monitorWrittenKeys_(hourly, item.hour);
+      const activityDone = monitorWrittenKeys_(activity, item.hour);
+      Object.keys(bucket.ops).sort().forEach(function (operation) {
+        if (hourlyDone[operation]) return;
+        const op = bucket.ops[operation];
+        hourly.appendRow(monitorRow_('HOURLY', {
+          hour_start: item.start, hour: item.hour, environment: environment, operation: operation, calls: op[0], errors: op[1], faults: op[2],
+          success_rate: op[0] ? Math.round(((op[0] - op[1]) / op[0]) * 1000) / 1000 : '', avg_ms: op[0] ? Math.round(op[3] / op[0]) : '', max_ms: op[4],
+        }));
+      });
+      Object.keys(bucket.m).sort().forEach(function (memberId) {
+        if (activityDone[memberId]) return;
+        activity.appendRow(monitorRow_('ACTIVITY', { hour_start: item.start, hour: item.hour, environment: environment, member_id: memberId, calls: bucket.m[memberId][0], last_seen: new Date(bucket.m[memberId][1]) }));
+      });
       cache.remove(item.key);
     });
     monitorTrim_(spreadsheet, now);

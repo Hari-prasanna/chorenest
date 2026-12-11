@@ -24,6 +24,7 @@ const MONITOR_STACK_LIMIT = 600;
 const MONITOR_CLIENT_CODES = [
   'UNAUTHENTICATED', 'PASSWORD_CHANGE_REQUIRED', 'FORBIDDEN', 'LOGIN_FAILED', 'PASSWORD_WEAK', 'PASSWORD_REUSED',
   'TEMP_PASSWORD_EXPIRED', 'PASSWORD_CHANGE_FAILED', 'INVALID_REQUEST', 'BUSY', 'NOT_A_TRIGGER',
+  'RESET_CODE_INVALID', 'RESET_RATE_LIMITED', 'RESET_UNAVAILABLE',
 ];
 // Public codes that mean the server, its configuration or a Google service failed. Unknown codes (an unexpected
 // exception, TELEGRAM_*, REMINDER_*) count as faults too; the other public codes are refusals of a request.
@@ -41,7 +42,7 @@ const monitorState_ = { current: null, writing: false, warned: false };
 
 // Faults are always stored. Refusals only when someone may be probing, and the important operations (sign-in and
 // sign-out, password changes, admin actions, the reminder) whatever their outcome, apart from a malformed request.
-const MONITOR_SECURITY_CODES = ['LOGIN_FAILED', 'PASSWORD_CHANGE_FAILED', 'FORBIDDEN'];
+const MONITOR_SECURITY_CODES = ['LOGIN_FAILED', 'PASSWORD_CHANGE_FAILED', 'FORBIDDEN', 'RESET_CODE_INVALID', 'RESET_RATE_LIMITED'];
 const MONITOR_IMPORTANT_OPERATIONS = [
   'signIn', 'signOut', 'changePassword', 'runFridayReminder', 'adminAddRoommate', 'adminProvisionAccount',
   'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole',
@@ -82,6 +83,15 @@ function monitorStart_(operation) {
 function monitorRequestId_() {
   try {
     return monitorState_.current ? monitorState_.current.requestId : '';
+  } catch (error) {
+    return '';
+  }
+}
+
+/** The current request's ID when `code` is a server fault (not a refusal), else ''. Never throws. */
+function monitorFaultReference_(code) {
+  try {
+    return monitorIsFault_(code) ? monitorRequestId_() : '';
   } catch (error) {
     return '';
   }

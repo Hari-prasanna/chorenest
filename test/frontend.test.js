@@ -99,6 +99,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'current-password': input('password'),
     'new-password': input('password'),
     'repeat-password': input('password'),
+    'reset-email': input(),
+    'reset-code': input(),
   };
   const swapDialog = element();
   swapDialog.open = false;
@@ -218,8 +220,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
       return this;
     },
   };
-  for (const name of ['getRotationSchedule', 'sendMessage', 'listMessages', 'deleteMessage', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
-    'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole']) {
+  for (const name of ['getRotationSchedule', 'sendMessage', 'listMessages', 'deleteMessage', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
+    'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminMonitoringSummary', 'adminHealthCheck']) {
     run[name] = function (...args) {
       calls.push(name);
       callArguments.push(JSON.parse(JSON.stringify(args))); // plain data, as google.script.run would send it
@@ -305,6 +307,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
       revokeObjectURL() {},
     },
   });
+  // The page's clock is the real one, moved forward by page.advance(ms).
+  vm.runInContext('(() => { const Real = Date; let offset = 0; globalThis.__advance = (ms) => { offset += ms; }; globalThis.Date = class extends Real { constructor(...args) { super(...(args.length ? args : [Real.now() + offset])); } static now() { return Real.now() + offset; } }; })();', context);
   vm.runInContext(scriptOf('Storage.html'), context);
   vm.runInContext(scriptOf('Theme.html'), context);
   const themeAtLoad = root.attributes['data-theme'];
@@ -319,6 +323,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   vm.runInContext(scriptOf('Session.html'), context);
   vm.runInContext(scriptOf('LoginView.html'), context);
   vm.runInContext(scriptOf('AdminView.html'), context);
+  vm.runInContext(scriptOf('MonitoringView.html'), context);
   vm.runInContext(scriptOf('Shell.html'), context);
   vm.runInContext(scriptOf('App.html'), context);
 
@@ -374,8 +379,10 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     swapChange: () => swapDialog.listeners.change({ target: {} }),
     swapEscape: () => swapDialog.listeners.cancel({ preventDefault() {} }),
     adminPanelClick: (action, attributes = {}) => panels.admin.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
+    adminPanelChange: (filter, value) => panels.admin.listeners.change({ target: { getAttribute: (name) => (name === 'data-filter' ? filter : null), value } }),
     adminDialogClick: (action) => adminDialog.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) } }),
     adminEscape: () => adminDialog.listeners.cancel({ preventDefault() {} }),
+    advance: (ms) => context.__advance(ms),
     authSubmit: (form) => authScreen.listeners.submit({ target: { getAttribute: (name) => (name === 'data-form' ? form : null) }, preventDefault() {} }),
     authClick: (action, attributes = {}) => authScreen.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
     signedIn: () => !mainContent.hidden && !tabs.hidden && authScreen.hidden,
@@ -771,6 +778,7 @@ test('the page includes only frontend files that exist', () => {
     'frontend/Session',
     'frontend/LoginView',
     'frontend/AdminView',
+    'frontend/MonitoringView',
     'frontend/Shell',
     'frontend/App',
   ]);
@@ -974,7 +982,7 @@ test('the only buttons are the known ones, and the only navigation is the five-s
     for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
       assert.match(
         button,
-        /data-choice="|id="theme-toggle"|data-tab="(schedule|vacation|swaps|history|chat)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|chat-send|chat-emoji-toggle|chat-emoji|chat-older|chat-retry|chat-delete|chat-delete-confirm|chat-delete-cancel|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
+        /data-choice="|id="theme-toggle"|data-tab="(schedule|vacation|swaps|history|chat)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-health|forgot-password|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|chat-send|chat-emoji-toggle|chat-emoji|chat-older|chat-retry|chat-delete|chat-delete-confirm|chat-delete-cancel|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
         `${file}: ${button}`
       );
     }
@@ -984,11 +992,11 @@ test('the only buttons are the known ones, and the only navigation is the five-s
     // The only text controls are the vacation dates and the sign-in fields.
     for (const [input] of source.matchAll(/<input\b[^>]*>/g)) {
       const allowed = (file === 'VacationView.html' && /type="date"/.test(input)) || (file === 'LoginView.html' && /class="text-input"/.test(input)) || (file === 'Index.html' && /type="file"/.test(input)) ||
-        (file === 'AdminView.html' && (/class="text-input"/.test(input) || /type="radio" name="admin-role"/.test(input)));
+        (file === 'AdminView.html' && (/class="text-input"/.test(input) || /type="radio" name="admin-role"/.test(input))) || (file === 'MonitoringView.html' && /class="date-input" type="date"/.test(input));
       assert.ok(allowed, `${file}: ${input}`);
     }
-    // The only dropdowns are the two turn pickers of the swap form; there is no name picker any more.
-    if (file !== 'SwapView.html') assert.doesNotMatch(source, /<select\b/, file);
+    // The only dropdowns are the two turn pickers of the swap form and the operation filter of Monitoring.
+    if (file !== 'SwapView.html' && file !== 'MonitoringView.html') assert.doesNotMatch(source, /<select\b/, file);
   }
 });
 
@@ -1104,7 +1112,7 @@ test('signed out, the page shows only the sign-in card and asks the server for n
   assert.equal(page.authScreen.hidden, false);
   assert.equal(page.mainContent.hidden, true);
   assert.equal(page.profileButton.hidden, true);
-  assert.match(textOf(page.authScreen.innerHTML), /^Welcome home Sign in to see whose turn it is\. Username Password Show Sign in Forgot your password\?/);
+  assert.match(textOf(page.authScreen.innerHTML), /^Welcome home Sign in to see whose turn it is\. Username Password Show Sign in Forgot password\?$/);
   assert.match(page.authScreen.innerHTML, /autocomplete="username"/);
   assert.match(page.authScreen.innerHTML, /type="password" autocomplete="current-password"/);
   assert.equal(page.authInputs['sign-in-username'].focused, 1);
@@ -4048,4 +4056,381 @@ test('when a phone keyboard opens, the shell follows the visible area and the co
   assert.match(css, /html\[data-keyboard="open"\]\[data-view="chat"\] \.top,[\s\S]*?display: none;/, 'so do the header and heading, on Chat only');
   assert.match(blockAt(css, css.indexOf('  .scroll[data-view="chat"] {')), /overflow: hidden;/, 'only the list scrolls on Chat');
   assert.match(blockAt(css, css.indexOf('  .chat-list {')), /overflow-y: auto;/);
+});
+
+// ---------- Monitoring (a section of Manage household) ----------
+
+const monitoringSummary = (over = {}) => ({
+  ok: true,
+  generated_at: '2026-01-13T12:10:00.000Z',
+  environment: 'DEV',
+  window: { from: '2026-01-12T13:00:00.000Z', to: '2026-01-13T13:00:00.000Z' },
+  filter: { operation: '' },
+  operations_available: ['getRotationSchedule', 'listMessages', 'markCleaned'],
+  monitoring: { state: 'ready', code: '' },
+  quality: { metrics: 'approximate', events: 'exact', events_capped: false, retention_days: 30, tracking_since: '2026-01-12T20:00:00.000Z', hours_expected: 17, hours_with_data: 14, hours_without_data: 3, unwritten_hours: 1, current_hour_partial: true, cache: 'available' },
+  totals: { calls: 120, errors: 6, faults: 2, success_rate: 0.95, avg_ms: 180, max_ms: 2400 },
+  operations: [
+    { operation: 'listMessages', calls: 90, errors: 0, faults: 0, success_rate: 1, avg_ms: 90, max_ms: 400 },
+    { operation: 'markCleaned', calls: 30, errors: 6, faults: 2, success_rate: 0.8, avg_ms: 420, max_ms: 2400 },
+  ],
+  members: [
+    { roommate_id: 'id-Hari', name: 'Hari', calls: 80, active_hours: 5, last_seen: '2026-01-13T11:30:00.000Z' },
+    { roommate_id: 'id-Gone', name: '', calls: 4, active_hours: 1, last_seen: null },
+  ],
+  events: [
+    { logged_at: '2026-01-13T11:00:00.000Z', request_id: 'abcdef012345', severity: 'error', event: 'api', operation: 'markCleaned', outcome: 'error', error_code: 'WRITE_FAILED', member_id: 'id-Hari', member_name: 'Hari', service: 'sheets', detail: 'The save failed.' },
+    { logged_at: '2026-01-13T10:00:00.000Z', request_id: '0123456789ab', severity: 'warn', event: 'api', operation: 'adminHealthCheck', outcome: 'error', error_code: 'FORBIDDEN', member_id: 'id-Jijo', member_name: 'Jijo', service: '', detail: '' },
+  ],
+  ...over,
+});
+const monitoringHealth = (over = {}) => ({
+  ok: true,
+  generated_at: '2026-01-13T12:10:00.000Z',
+  environment: 'DEV',
+  checks: [
+    { id: 'environment', label: 'Environment', kind: 'configuration', status: 'ok', detail: 'This is DEV.', code: '', ms: 0 },
+    { id: 'telegram_config', label: 'Telegram settings', kind: 'configuration', status: 'warn', detail: 'Missing or malformed: bot token.', code: '', ms: 0 },
+    { id: 'sheets', label: 'Household Sheet', kind: 'service', status: 'ok', detail: '7 sheets are readable.', code: '', ms: 40 },
+    { id: 'drive', label: 'Photo folder in Drive', kind: 'service', status: 'fail', detail: 'The check could not be completed.', code: 'PHOTO_NOT_CONFIGURED', ms: 90 },
+    { id: 'telegram', label: 'Telegram bot', kind: 'service', status: 'skipped', detail: 'Telegram is not fully set up.', code: '', ms: 0 },
+    { id: 'monitor_flush', label: 'Hourly counters', kind: 'monitoring', status: 'ok', detail: 'Nothing is waiting to be written.', code: '', ms: 1 },
+  ],
+  summary: { configuration: 'warn', service: 'fail', monitoring: 'ok' },
+  overall: 'fail',
+  ...over,
+});
+
+/** The admin section with Monitoring open and its first summary shown. */
+function openMonitoring(summary = monitoringSummary()) {
+  const page = openAdminPage();
+  page.adminPanelClick('admin-section', { 'data-section': 'monitoring' });
+  page.succeed(summary);
+  return page;
+}
+const lastCall = (page) => [page.calls[page.calls.length - 1], page.callArguments[page.callArguments.length - 1][0]];
+
+test('Monitoring is a section of Manage household: it asks for the last 24 hours and shows the figures, members and events', () => {
+  const page = openAdminPage();
+  assert.match(adminText(page), /Household Monitoring/, 'the switch is part of the household page');
+  assert.equal(page.calls.includes('adminMonitoringSummary'), false, 'nothing is asked until it is opened');
+  page.adminPanelClick('admin-section', { 'data-section': 'monitoring' });
+  assert.deepEqual(lastCall(page), ['adminMonitoringSummary', { token: 'token-Hari', range: '24h' }]);
+  assert.match(adminText(page), /Loading monitoring…/);
+  page.succeed(monitoringSummary());
+  const text = adminText(page);
+  assert.match(text, /^Monitoring How ChoreNest is doing/);
+  assert.match(text, /API requests 120 Success rate 95% Average latency 180 ms Slowest request 2\.4 s Errors 6 2 server faults/);
+  assert.match(text, /Operation Requests Success Errors Average Slowest listMessages 90 100% 0 90 ms 400 ms markCleaned 30 80% 6 2 server 420 ms 2\.4 s/);
+  assert.match(text, /Member Requests Active hours Last seen Hari 80 5 .* Former member 4 1 —/);
+  assert.match(text, /Error markCleaned .* Code WRITE_FAILED · Hari · Service: sheets · Reference abcdef012345 The save failed\./);
+  assert.match(text, /Warning adminHealthCheck .* Code FORBIDDEN · Jijo/);
+  assert.match(page.panels.admin.innerHTML, /data-action="monitor-range" data-range="24h" aria-pressed="true"/);
+  assert.match(page.panels.admin.innerHTML, /data-action="monitor-refresh"/);
+  assert.match(page.panels.admin.innerHTML, /data-action="monitor-health"/);
+  // Back to the household list without asking again.
+  page.adminPanelClick('admin-section', { 'data-section': 'household' });
+  assert.match(adminText(page), /Roommates and their sign-in/);
+  const asked = page.calls.length;
+  page.adminPanelClick('admin-section', { 'data-section': 'monitoring' });
+  assert.equal(page.calls.length, asked, 'the figures stay until Refresh is pressed');
+  assert.match(adminText(page), /API requests 120/);
+});
+
+test('Monitoring says what is approximate, partial or missing, and never shows an empty window as healthy', () => {
+  const text = adminText(openMonitoring());
+  assert.match(text, /About these figures/);
+  assert.match(text, /Request figures are approximate: they come from hourly counters kept in the script cache\./);
+  assert.match(text, /Recent events are exact/);
+  assert.match(text, /Counting began 2026-01-12 20:00 UTC\. Earlier hours were never measured\./);
+  assert.match(text, /3 of 17 hours since then have no data/);
+  assert.match(text, /The current hour is still being counted\./);
+  assert.match(text, /1 finished hour\(s\) are not written to the Sheet yet\. They are included here\./);
+
+  const filtered = adminText(openMonitoring(monitoringSummary({ filter: { operation: 'markCleaned' }, quality: { ...monitoringSummary().quality, events_capped: true, cache: 'unavailable' } })));
+  assert.match(filtered, /Some events were left out/);
+  assert.match(filtered, /The script cache is unavailable/);
+  assert.match(filtered, /Member activity counts every operation, not only markCleaned\./);
+
+  const empty = adminText(openMonitoring(monitoringSummary({ totals: { calls: 0, errors: 0, faults: 0, success_rate: null, avg_ms: null, max_ms: null }, operations: [], members: [], events: [] })));
+  assert.match(empty, /API requests 0 Success rate — Average latency — Slowest request — Errors 0/);
+  assert.match(empty, /No requests were counted in this window\./);
+  assert.match(empty, /No member activity was counted/);
+  assert.match(empty, /No errors, sign-in problems or admin actions were recorded/);
+
+  const notSetUp = adminText(openMonitoring(monitoringSummary({ monitoring: { state: 'not_configured', code: '' }, operations: [], members: [], events: [], totals: { calls: 0, errors: 0, faults: 0, success_rate: null, avg_ms: null, max_ms: null } })));
+  assert.match(notSetUp, /Monitoring isn’t set up yet, so there are no figures\. Add a monitoring Sheet \(MONITOR_SPREADSHEET_ID/);
+  assert.doesNotMatch(notSetUp, /API requests/, 'no figures are drawn');
+  const unavailable = adminText(openMonitoring(monitoringSummary({ monitoring: { state: 'unavailable', code: 'MONITOR_ENVIRONMENT_MISMATCH' } })));
+  assert.match(unavailable, /The monitoring Sheet couldn’t be used \(MONITOR_ENVIRONMENT_MISMATCH\), so there are no figures\. Run the health checks/);
+  assert.doesNotMatch(unavailable, /API requests/);
+});
+
+test('the filters send exactly what was chosen: a range, or dates, and an operation; Refresh asks again', () => {
+  const page = openMonitoring();
+  page.adminPanelClick('monitor-range', { 'data-range': '7d' });
+  assert.deepEqual(lastCall(page), ['adminMonitoringSummary', { token: 'token-Hari', range: '7d' }]);
+  page.succeed(monitoringSummary());
+  assert.match(page.panels.admin.innerHTML, /data-range="7d" aria-pressed="true"/);
+  assert.match(page.panels.admin.innerHTML, /data-range="24h" aria-pressed="false"/);
+
+  page.adminPanelClick('monitor-range', { 'data-range': 'forever' });
+  assert.deepEqual(lastCall(page)[1], { token: 'token-Hari', range: '7d' }, 'an unknown range asks nothing');
+
+  page.adminPanelChange('operation', 'markCleaned');
+  assert.deepEqual(lastCall(page)[1], { token: 'token-Hari', range: '7d', operation: 'markCleaned' });
+  page.succeed(monitoringSummary({ filter: { operation: 'markCleaned' }, operations: [monitoringSummary().operations[1]] }));
+  assert.match(page.panels.admin.innerHTML, /<option value="markCleaned" selected>markCleaned<\/option>/);
+  assert.match(page.panels.admin.innerHTML, /<option value="listMessages">listMessages<\/option>/, 'the other operations are still offered');
+
+  page.adminPanelChange('from', '2026-01-10');
+  assert.deepEqual(lastCall(page)[1], { token: 'token-Hari', from: '2026-01-10', operation: 'markCleaned' }, 'dates replace the preset range');
+  page.succeed(monitoringSummary());
+  assert.match(page.panels.admin.innerHTML, /id="monitor-from" data-filter="from" value="2026-01-10"/);
+  assert.doesNotMatch(page.panels.admin.innerHTML, /aria-pressed="true"[^>]*>(24 hours|7 days|30 days)/, 'no preset is marked while dates are used');
+  page.adminPanelChange('to', '2026-01-12');
+  assert.deepEqual(lastCall(page)[1], { token: 'token-Hari', from: '2026-01-10', to: '2026-01-12', operation: 'markCleaned' });
+  page.succeed(monitoringSummary());
+
+  page.adminPanelClick('monitor-range', { 'data-range': '30d' });
+  assert.deepEqual(lastCall(page)[1], { token: 'token-Hari', range: '30d', operation: 'markCleaned' }, 'choosing a range clears the dates');
+  page.succeed(monitoringSummary());
+  page.adminPanelChange('operation', '');
+  assert.deepEqual(lastCall(page)[1], { token: 'token-Hari', range: '30d' });
+  page.succeed(monitoringSummary());
+
+  const before = page.calls.length;
+  page.adminPanelClick('monitor-refresh');
+  assert.equal(page.calls.length, before + 1);
+  assert.deepEqual(lastCall(page), ['adminMonitoringSummary', { token: 'token-Hari', range: '30d' }]);
+  assert.equal(page.calls.includes('adminHealthCheck'), false, 'a refresh never runs the health checks');
+});
+
+test('an older answer never replaces a newer one, and a bad date range keeps the figures on screen', () => {
+  const page = openMonitoring();
+  page.adminPanelClick('monitor-range', { 'data-range': '7d' });
+  page.adminPanelClick('monitor-range', { 'data-range': '30d' });
+  const calls = page.calls.length;
+  page.succeedCall(calls - 2, monitoringSummary({ totals: { calls: 1, errors: 0, faults: 0, success_rate: 1, avg_ms: 1, max_ms: 1 } })); // the 7d answer arrives late
+  assert.doesNotMatch(adminText(page), /API requests 1 /, 'the late answer is ignored');
+  page.succeedCall(calls - 1, monitoringSummary({ totals: { calls: 7, errors: 0, faults: 0, success_rate: 1, avg_ms: 1, max_ms: 1 } }));
+  assert.match(adminText(page), /API requests 7 /);
+
+  page.adminPanelChange('from', '2026-01-12');
+  page.adminPanelChange('to', '2026-01-01');
+  page.succeed(failure('INVALID_REQUEST'));
+  const text = adminText(page);
+  assert.match(text, /Check the dates: the start can’t be after the end/);
+  assert.match(text, /API requests 7 /, 'the last figures stay');
+  assert.doesNotMatch(text, /Server detail/);
+});
+
+test('a failed load says so, shows the request reference of a server fault, and Try again asks again', () => {
+  const page = openAdminPage();
+  page.adminPanelClick('admin-section', { 'data-section': 'monitoring' });
+  page.succeed({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'Server detail that visitors must not see', request_id: 'abcdef012345' } });
+  const text = adminText(page);
+  assert.match(text, /Couldn’t load monitoring Monitoring couldn’t be loaded\. Try again in a moment\. Reference: abcdef012345\./);
+  assert.doesNotMatch(text, /Server detail|INTERNAL_ERROR/);
+  const before = page.calls.length;
+  page.adminPanelClick('monitor-refresh');
+  assert.equal(page.calls.length, before + 1);
+  page.fail();
+  assert.match(adminText(page), /Couldn’t load monitoring Check your connection and try again\./);
+  page.adminPanelClick('monitor-refresh');
+  page.succeed({ ok: true, monitoring: 'nonsense' });
+  assert.match(adminText(page), /Couldn’t load monitoring Monitoring couldn’t be loaded/, 'an unexpected answer is an error, not figures');
+});
+
+test('Run health checks shows configuration, live services and the monitoring pipeline separately', () => {
+  const page = openMonitoring();
+  assert.match(adminText(page), /Health checks Checks settings, then makes one small read-only call to each service\. Nothing is sent or changed\. Run health checks/);
+  page.adminPanelClick('monitor-health');
+  assert.deepEqual(lastCall(page), ['adminHealthCheck', { token: 'token-Hari' }]);
+  assert.match(adminText(page), /Running the checks…/);
+  assert.match(page.panels.admin.innerHTML, /data-action="monitor-health"/);
+  const before = page.calls.length;
+  page.adminPanelClick('monitor-health');
+  assert.equal(page.calls.length, before, 'a second press while running asks nothing');
+  page.succeed(monitoringHealth());
+  const text = adminText(page);
+  assert.match(text, /Overall Failing/);
+  assert.match(text, /Configuration Needs attention Settings only: nothing outside the app is contacted\. Environment OK This is DEV\. Telegram settings Needs attention Missing or malformed: bot token\./);
+  assert.match(text, /Live services Failing One small read-only call to each service\. .* Household Sheet OK 7 sheets are readable\. Photo folder in Drive Failing The check could not be completed\. \(PHOTO_NOT_CONFIGURED\) Telegram bot Skipped/);
+  assert.match(text, /Monitoring pipeline OK .* Hourly counters OK Nothing is waiting to be written\./);
+  assert.match(adminText(page), /API requests 120/, 'the figures stay beside the checks');
+
+  page.adminPanelClick('monitor-health');
+  page.fail();
+  assert.match(adminText(page), /Check your connection and try again\./);
+  page.adminPanelClick('monitor-health');
+  page.succeed({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'x', request_id: '0123456789ab' } });
+  assert.match(adminText(page), /The health checks couldn’t be completed\. Try again in a moment\. Reference: 0123456789ab\./);
+});
+
+test('server text in Monitoring is escaped, and an admin who lost the role is sent back to the schedule', () => {
+  const hostile = '<img src=x onerror=alert(1)>';
+  const page = openMonitoring(monitoringSummary({
+    operations_available: [hostile],
+    operations: [{ operation: hostile, calls: 1, errors: 0, faults: 0, success_rate: 1, avg_ms: 1, max_ms: 1 }],
+    members: [{ roommate_id: 'x', name: hostile, calls: 1, active_hours: 1, last_seen: null }],
+    events: [{ logged_at: '2026-01-13T11:00:00.000Z', request_id: 'abcdef012345', severity: 'error', event: 'api', operation: hostile, outcome: 'error', error_code: hostile, member_id: '', member_name: hostile, service: hostile, detail: hostile }],
+  }));
+  assert.doesNotMatch(page.panels.admin.innerHTML, /<img/);
+  assert.match(page.panels.admin.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
+
+  page.adminPanelClick('monitor-refresh');
+  page.succeed(failure('FORBIDDEN'));
+  assert.equal(page.panels.admin.hidden, true);
+  assert.deepEqual(page.shown(), ['schedule']);
+  const again = openMonitoring();
+  again.adminPanelClick('monitor-health');
+  again.succeed(failure('FORBIDDEN'));
+  assert.equal(again.panels.admin.hidden, true);
+});
+
+test('server faults show their request reference where a person sees the error; refusals do not', () => {
+  const fault = { ok: false, error: { code: 'INTERNAL_ERROR', message: 'Server detail that visitors must not see', request_id: 'abcdef012345' } };
+  const page = loadFrontend();
+  page.succeed(fault);
+  const text = textOf(page.app.innerHTML);
+  assert.match(text, /Error code: INTERNAL_ERROR Reference: abcdef012345/);
+  assert.doesNotMatch(text, /Server detail/);
+
+  const refused = loadFrontend();
+  refused.succeed(failure('INTERNAL_ERROR'));
+  assert.doesNotMatch(textOf(refused.app.innerHTML), /Reference/, 'no reference, no line');
+  const malformed = loadFrontend();
+  malformed.succeed({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'x', request_id: '<b>not an id</b>' } });
+  assert.doesNotMatch(malformed.app.innerHTML, /Reference|<b>/, 'only a 12-character hexadecimal reference is shown');
+
+  for (const [answer, expected] of [[fault, /Something went wrong, so nothing was saved\. Try again\. Reference: abcdef012345\./], [failure('INTERNAL_ERROR'), /Try again\.$/]]) {
+    const cleaning = withHari();
+    cleaning.clickMark();
+    cleaning.dialogClick('confirm-clean');
+    cleaning.succeed(answer);
+    cleaning.succeed(schedule());
+    const notice = textOf(cleaning.app.innerHTML).match(/Something went wrong, so nothing was saved\. Try again\.( Reference: [0-9a-f]{12}\.)?/)[0];
+    assert.match(notice, expected);
+  }
+
+  const admin = openAdminPage();
+  admin.adminPanelClick('admin-provision', { 'data-roommate-id': 'id-Arun' });
+  admin.adminInputs['admin-username'].value = 'arun';
+  admin.adminDialogClick('admin-save-provision');
+  admin.succeed(fault);
+  assert.match(adminDialogText(admin), /Something went wrong, so nothing was changed\. Try again in a moment\. Reference: abcdef012345\./);
+});
+
+// ---------- password recovery (signed out) ----------
+
+const authText = (page) => textOf(page.authScreen.innerHTML);
+
+/** Signed out, on the recovery email screen. */
+function openReset() {
+  const page = loadFrontend({ as: null });
+  page.authClick('forgot-password');
+  return page;
+}
+
+test('Forgot password leads to the email screen; Back returns to sign-in; nothing is asked until an address is given', () => {
+  const page = openReset();
+  assert.match(authText(page), /^Reset your password Enter the email address your household registered for you\. We’ll send a 6-digit code to it\. Email Send code Back to sign in$/);
+  assert.match(page.authScreen.innerHTML, /id="reset-email" type="email" autocomplete="email"/);
+  assert.equal(page.authInputs['reset-email'].focused, 1);
+  page.authInputs['reset-email'].value = 'not an address';
+  page.authSubmit('reset-request');
+  assert.match(authText(page), /Enter the email address registered for you in ChoreNest\./);
+  assert.deepEqual(page.calls, []);
+  page.authClick('reset-back');
+  assert.match(authText(page), /^Welcome home/);
+});
+
+test('the full recovery: email, code, new password, then sign-in with a confirmation; only the needed fields are sent', () => {
+  const page = openReset();
+  page.authInputs['reset-email'].value = '  Sam@Example.com ';
+  page.authSubmit('reset-request');
+  assert.deepEqual(page.callArguments[0], [{ email: 'sam@example.com' }]);
+  assert.match(authText(page), /Sending…/);
+  page.authSubmit('reset-request');
+  assert.equal(page.calls.length, 1, 'a second Enter while busy sends nothing');
+  page.succeed({ ok: true, cooldown_seconds: 60, expires_minutes: 10 });
+  assert.match(authText(page), /^Enter the code If sam@example\.com belongs to a ChoreNest account, a 6-digit code is on its way\. It works for 10 minutes\./);
+  assert.match(page.authScreen.innerHTML, /id="reset-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"/);
+
+  page.authInputs['reset-code'].value = '12a';
+  page.authSubmit('reset-code');
+  assert.match(authText(page), /Enter the 6-digit code from the email\./);
+  page.authInputs['reset-code'].value = '123 456';
+  page.authSubmit('reset-code');
+  assert.deepEqual(page.callArguments[1], [{ email: 'sam@example.com', code: '123456' }]);
+  page.succeed({ ok: true });
+  assert.match(authText(page), /^Choose a new password You’ll be signed out on every device/);
+
+  page.authInputs['new-password'].value = 'short';
+  page.authInputs['repeat-password'].value = 'short';
+  page.authSubmit('reset-password');
+  assert.match(authText(page), /needs at least 10 characters/);
+  page.authInputs['new-password'].value = 'a long new sentence 42';
+  page.authInputs['repeat-password'].value = 'a long new sentence 43';
+  page.authSubmit('reset-password');
+  assert.match(authText(page), /The two new passwords don’t match\./);
+  page.authInputs['repeat-password'].value = 'a long new sentence 42';
+  page.authSubmit('reset-password');
+  assert.deepEqual(page.calls, ['requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset']);
+  assert.deepEqual(page.callArguments[2], [{ email: 'sam@example.com', code: '123456', new_password: 'a long new sentence 42' }]);
+  page.succeed({ ok: true });
+  assert.match(authText(page), /^Welcome home .*Your password was changed and you were signed out everywhere\. Sign in with the new password\./);
+  assert.match(page.authScreen.innerHTML, /notice notice-success/);
+  assert.equal(page.signedIn(), false);
+  assert.doesNotMatch(JSON.stringify(page.storage || {}), /123456|sentence/, 'nothing of the flow is kept in the browser');
+});
+
+test('recovery errors are plain and fixed; a rejected code at the last step returns to the code screen', () => {
+  const page = openReset();
+  page.authInputs['reset-email'].value = 'sam@example.com';
+  page.authSubmit('reset-request');
+  page.succeed({ ok: false, error: { code: 'RESET_UNAVAILABLE', message: 'Server detail' } });
+  assert.match(authText(page), /Password recovery isn’t available\. Ask an admin for a temporary password\./);
+  page.authSubmit('reset-request');
+  page.succeed({ ok: false, error: { code: 'RESET_RATE_LIMITED', message: 'Server detail' } });
+  assert.match(authText(page), /Too many reset requests for this address\. Try again in an hour\./);
+  page.authSubmit('reset-request');
+  page.fail();
+  assert.match(authText(page), /Couldn’t reach ChoreNest/);
+  page.authSubmit('reset-request');
+  page.succeed({ ok: true });
+  page.authInputs['reset-code'].value = '654321';
+  page.authSubmit('reset-code');
+  page.succeed({ ok: false, error: { code: 'RESET_CODE_INVALID', message: 'Server detail' } });
+  assert.match(authText(page), /That code isn’t right, or it has expired or been used\./);
+  page.authSubmit('reset-code');
+  page.succeed({ ok: true });
+  page.authInputs['new-password'].value = 'a long new sentence 42';
+  page.authInputs['repeat-password'].value = 'a long new sentence 42';
+  page.authSubmit('reset-password');
+  page.succeed({ ok: false, error: { code: 'RESET_CODE_INVALID', message: 'Server detail' } });
+  assert.match(authText(page), /^Enter the code .*That code isn’t right/);
+  page.authInputs['reset-code'].value = '111111';
+  page.authSubmit('reset-code');
+  page.succeed({ ok: true });
+  page.authSubmit('reset-password');
+  page.succeed({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'Server detail', request_id: 'abcdef012345' } });
+  assert.match(authText(page), /^Choose a new password .*Something went wrong\. Try again in a moment\. Reference: abcdef012345\./);
+  assert.doesNotMatch(authText(page), /Server detail/);
+});
+
+test('Send a new code waits a minute between requests, then asks again for the same address', () => {
+  const page = openReset();
+  page.authInputs['reset-email'].value = 'sam@example.com';
+  page.authSubmit('reset-request');
+  page.succeed({ ok: true });
+  page.authClick('reset-resend');
+  assert.equal(page.calls.length, 1);
+  assert.match(authText(page), /Wait a minute before asking for a new code\. The last one still works\./);
+  page.advance(61 * 1000);
+  page.authClick('reset-resend');
+  assert.deepEqual(page.callArguments[1], [{ email: 'sam@example.com' }]);
+  page.succeed({ ok: true });
+  assert.match(authText(page), /a new code is on its way\. Only the newest code works\./);
 });

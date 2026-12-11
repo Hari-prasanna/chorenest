@@ -20,8 +20,9 @@ const backendFiles = () => fs.readdirSync(path.join(ROOT, 'src', 'backend')).fil
 const declared = (source) => [...source.matchAll(/^function ([A-Za-z0-9_]+)\(/gm)].map((match) => match[1]);
 const browserCallable = () => backendFiles().flatMap((file) => declared(fs.readFileSync(path.join(ROOT, 'src', 'backend', file), 'utf8'))).filter((name) => !name.endsWith('_')).sort();
 
-// Public on purpose: the page itself, sign-in (its own checks are in authApi.test.js) and the trigger entry point.
-const PUBLIC = ['doGet', 'signIn', 'runFridayReminder'];
+// Public on purpose: the page itself, sign-in (its own checks are in authApi.test.js), password recovery (its own checks
+// are in passwordRecovery.test.js) and the trigger entry point.
+const PUBLIC = ['doGet', 'signIn', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'runFridayReminder'];
 
 const HOUSEHOLD = {
   getRotationSchedule: () => ({}),
@@ -53,6 +54,8 @@ const HOUSEHOLD = {
 
 const ADMIN = {
   adminListAccounts: () => ({}),
+  adminMonitoringSummary: () => ({ range: '7d' }),
+  adminHealthCheck: () => ({}),
   adminAddRoommate: () => ({ name: 'New Person', email: 'new@example.com', username: 'newbie', role: 'ROOMMATE' }),
   adminProvisionAccount: () => ({ roommate_id: SAM, username: 'sammy', role: 'ROOMMATE' }),
   adminResetSignIn: () => ({ roommate_id: SAM }),

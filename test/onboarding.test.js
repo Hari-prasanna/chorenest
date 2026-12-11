@@ -305,9 +305,13 @@ test('it is owner-only and needs the open maintenance window', () => {
   }
 });
 
-test('no email is ever sent, and welcome_sent_at stays empty', () => {
+test('onboarding sends no email (only password recovery may), and welcome_sent_at stays empty', () => {
   const dir = path.join(__dirname, '..', 'src', 'backend');
-  for (const file of fs.readdirSync(dir)) assert.doesNotMatch(fs.readFileSync(path.join(dir, file), 'utf8'), /MailApp|GmailApp/, file);
+  for (const file of fs.readdirSync(dir)) {
+    const source = fs.readFileSync(path.join(dir, file), 'utf8');
+    assert.doesNotMatch(source, /GmailApp/, file);
+    if (file !== 'PasswordRecovery.js') assert.doesNotMatch(source, /MailApp/, file);
+  }
   const spreadsheet = database();
   onboard(server(spreadsheet));
   assert.equal(table(spreadsheet, 'ROOMMATES')[4].welcome_sent_at, '');

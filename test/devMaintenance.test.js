@@ -1,6 +1,6 @@
 'use strict';
 
-// DEV maintenance mode for the photo folder (scripts/dev-maintenance.js, guarded by scripts/clasp-env.js).
+// DEV maintenance mode (database setup and diagnosis, photo folder) (scripts/dev-maintenance.js, guarded by scripts/clasp-env.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -43,8 +43,8 @@ test('start writes only the logging wrapper and changes only the manifest access
     assert.match(lines.join('\n'), /npm run push:dev/);
     assert.match(lines.join('\n'), /2026-01-13T12:30:00\.000Z/, 'the maintenance window timestamp is printed');
     assert.equal(read(dir, tools), TOOLS_SOURCE);
-    assert.match(TOOLS_SOURCE, /setupPhotoFolder_\(\)/);
-    assert.equal((TOOLS_SOURCE.match(/^function /gm) || []).length, 1, 'one function only');
+    for (const helper of ['setupDatabase_', 'diagnoseDatabase_', 'setupPhotoFolder_']) assert.match(TOOLS_SOURCE, new RegExp(helper + '\\(\\)'));
+    assert.deepEqual(TOOLS_SOURCE.match(/^function \w+/gm), ['function setupDatabaseLogged', 'function diagnoseDatabaseLogged', 'function setupPhotoFolderLogged']);
     assert.equal(read(dir, manifest), MANIFEST.replace('ANYONE_ANONYMOUS', 'MYSELF'), 'nothing else in the manifest changes');
     assert.ok(read(dir, manifest).includes('drive.file') && !/auth\/drive"/.test(read(dir, manifest)), 'scopes stay as they were');
     assert.ok(fs.existsSync(path.join(dir, MARKER)));
