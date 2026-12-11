@@ -1,6 +1,6 @@
 # ChoreNest business rules
 
-Requirements and invariants for one household. Each rule names the code that enforces it and the tests that cover it. A rule here is a requirement: if the code disagrees, report the difference and do not change either side without the owner's decision. Setup, commands and status live in [README.md](../README.md) and [PROJECT_STATUS.md](../PROJECT_STATUS.md).
+Requirements for one household. Each rule names the code that enforces it and the tests that cover it. If the code disagrees with a rule, report the difference and change neither side without the owner's decision. Setup and status are in [README.md](../README.md) and [PROJECT_STATUS.md](../PROJECT_STATUS.md).
 
 Roster, rotation order and dates come from the household Sheet, never from code.
 
@@ -95,11 +95,11 @@ Roster, rotation order and dates come from the household Sheet, never from code.
 - A temporary password lasts 72 hours and must be changed at the first sign-in.
 - A session is signed, fixed at 30 days from sign-in (not sliding) and kept in the browser's localStorage. Sign-out, password change, admin reset, disabling sign-in and deactivation revoke it. An older token keeps the expiry it was issued with.
 - Password recovery (opt-in): a 6-digit code emailed to a registered address that belongs to exactly one active roommate with a sign-in. Replies are identical for every address. A code lasts 10 minutes and 5 tries, only the newest works, and a new password revokes all sessions. Limits: 1 minute between emails, 5 requests per address per hour and 30 per household per hour.
-- Code: `Auth.js`, `AuthApi.js`, `Accounts.js`, `AdminApi.js`, `PasswordRecovery.js`. Tests: `auth.test.js`, `authApi.test.js`, `accounts.test.js`, `adminApi.test.js`, `authorization.test.js`, `passwordRecovery.test.js`.
+- Monitoring is optional and admin-only. It uses a separate Sheet per environment, claimed on first use, and refuses another environment's Sheet, the household Sheet or one with foreign sheets. Rows older than 30 days are deleted, and a monitoring failure never affects the app.
+- Code: `Auth.js`, `AuthApi.js`, `Accounts.js`, `AdminApi.js`, `PasswordRecovery.js`, `Monitor.js`, `MonitorStore.js`, `MonitorReport.js`. Tests: `auth.test.js`, `authApi.test.js`, `accounts.test.js`, `adminApi.test.js`, `authorization.test.js`, `passwordRecovery.test.js`.
 
 ## Open points
 
-These come from the agreed requirements and are not settled by the code:
+Not settled by the code:
 
-- Recovery limits are enforced partly through the script cache, which can lose counts under load. The owner has not yet accepted them for public use (see PROJECT_STATUS.md).
 - Which roommate holds which position, and the real start date of the rotation, are Sheet data and must be checked in the live Sheet.
