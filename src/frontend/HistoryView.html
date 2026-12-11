@@ -69,8 +69,7 @@ function renderHistoryTable(view) {
  */
 function renderHistoryPanel(view) {
   if (view.section === 'league') {
-    return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">The Clean League</h2>' +
-      '<p class="vacation-intro">Tidy weekends earn points. Friendly rivalry, zero judgment.</p></div></div>' +
+    return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">The Clean League</h2></div></div>' +
       renderHistorySections('league') + renderLeagueBody(view.league) + '</div>';
   }
   let body;
@@ -88,8 +87,7 @@ function renderHistoryPanel(view) {
     body = '<div role="status"><p class="eyebrow">Loading history…</p><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';
   }
   const canDownload = view.status === 'ready' && view.total > 0 && !view.exporting;
-  return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">History</h2>' +
-    '<p class="vacation-intro">The receipts: who cleaned, and which turns were skipped.</p></div>' +
+  return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">History</h2></div>' +
     '<button class="button button-quiet" type="button" data-action="download-history"' + (canDownload ? '' : ' disabled') + '>' +
     icon('download') + '<span>' + (view.exporting ? 'Preparing…' : 'Download CSV') + '</span></button></div>' +
     renderHistorySections('log') + renderHistoryFilters(view) +

@@ -87,7 +87,7 @@ function renderAdminSections(section) {
     return '<button class="segment" type="button" data-action="admin-section" data-section="' + id + '" aria-pressed="' + (id === section ? 'true' : 'false') + '">' +
       icon(iconName) + '<span>' + label + '</span></button>';
   };
-  return '<div class="segmented" role="group" aria-label="Manage household sections">' + option('household', 'Household', 'home') + option('monitoring', 'Monitoring', 'pulse') + '</div>';
+  return '<div class="segmented segmented-quiet" role="group" aria-label="Manage household sections">' + option('household', 'Household', 'home') + option('monitoring', 'Monitoring', 'pulse') + '</div>';
 }
 
 function renderAdminBack() {
@@ -97,8 +97,7 @@ function renderAdminBack() {
 /** view: { section: 'household' | 'monitoring', status: 'loading' | 'ready' | 'error' | 'network', accounts, notice, monitoring } */
 function renderAdminPanel(view) {
   if (view.section === 'monitoring') {
-    return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">Monitoring</h2>' +
-      '<p class="vacation-intro">How ChoreNest is doing. Figures are as of the last refresh. Only admins see this page.</p></div></div>' +
+    return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">Monitoring</h2></div></div>' +
       renderAdminSections('monitoring') + renderMonitoringBody(view.monitoring) + renderAdminBack() + '</div>';
   }
   let body;
@@ -111,8 +110,7 @@ function renderAdminPanel(view) {
   } else {
     body = '<div role="status"><p class="eyebrow">Loading the household…</p><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';
   }
-  return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">Household</h2>' +
-    '<p class="vacation-intro">Roommates and their sign-in. Only admins see this page.</p></div>' +
+  return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">Household</h2></div>' +
     '<button class="button" type="button" data-action="admin-add">' + icon('personAdd') + '<span>Add roommate</span></button></div>' +
     renderAdminSections('household') + (view.notice ? renderNotice(view.notice) : '') + body + renderAdminBack() + '</div>';
 }

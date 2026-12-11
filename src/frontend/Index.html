@@ -16,7 +16,6 @@
             <rect class="logo-door" x="13.5" y="17.5" width="5" height="6.5" rx="1.5"></rect>
           </svg>
           <h1>ChoreNest</h1>
-          <span class="beta-badge">Beta</span>
           <? if (environment === 'DEV') { ?>
             <span class="env-badge">DEV</span>
           <? } ?>
@@ -38,7 +37,6 @@
       <aside class="beta-notice" id="beta-notice" aria-label="Beta notice" hidden></aside>
       <main id="main-content" hidden>
         <div id="panel-schedule" data-settled="false">
-          <h2 class="visually-hidden">Whose turn is it to clean?</h2>
           <div id="app" aria-live="polite" aria-busy="true"></div>
         </div>
         <div id="panel-vacation" hidden></div>

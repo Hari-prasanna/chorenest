@@ -4,17 +4,18 @@ Checked on 2026-12-11 against branch `dev`, HEAD `2bcea62`. Replace this file af
 
 ## Implemented in the code (V1 feature set)
 
-Rotation, vacations, swaps, completion and overdue resolution; accounts, admin management and 30-day sessions; history with CSV export; profiles, human avatars, light/dark/system themes; leaderboard; optional photos; House Talk; Friday reminder; Telegram chat notifications (opt-in); monitoring (structured logs, monitoring Sheet, admin dashboard, health checks); email password recovery (opt-in); guarded maintenance tools for DEV and PROD from one template; separate clasp credentials for DEV and PROD. V1 is feature-frozen: only defects and launch work remain.
+Rotation, vacations, swaps, completion and overdue resolution; accounts, admin management and 30-day sessions; history with CSV export; profiles, human avatars, light/dark/system themes; leaderboard; optional photos; House Talk; Friday reminder; Telegram chat notifications (opt-in); monitoring (structured logs, monitoring Sheet, admin dashboard, health checks); email password recovery (opt-in); guarded maintenance tools for DEV and PROD from one template; separate clasp credentials for DEV and PROD. V1 is feature-frozen: only defects and launch work remain. A final frontend polish is applied: no Beta badge (the notice and the DEV badge stay), header aligned with the content column, Coming up before Who's Away, shorter hero dates, intro paragraphs removed except those that state a rule, 44 px chat delete targets, and Monitoring with the date and operation filters behind a Filters button. A second visual pass followed a design review: Schedule has a page heading, Coming up is three compact avatar/name/weekend rows (no sideways scrolling) and the hero weekend and due are plain columns; Monitoring leads with Success rate and Errors as cards, shows the other three figures as plain text, uses neutral range, Filters, Refresh and Household/Monitoring controls at 44 px, folds the data-quality notes into one row (all notes still in the page) and puts each event time on its own line; Chat has no frame around the message list and a centred empty state.
 
 ## Test evidence
 
 | Check | Result | Covers |
 |---|---|---|
-| `npm test` | 702 of 702 passed | Working tree on 2026-12-11, before the maintenance rework below |
+| `npm test` | 707 of 707 passed | Working tree on 2026-12-11, including the Schedule, Monitoring and Chat pass |
 | Targeted: `maintenance`, `claspAuth`, `isolation`, `onboarding` | 56 of 56 passed | Maintenance tooling, clasp account and deployment guards, DEV/PROD isolation |
-| `npm run test:e2e` | 280 of 280 passed | Mocked backend; last full run predates the clasp and maintenance work, which do not touch the frontend |
+| `node --test test/frontend.test.js` | 171 of 171 passed | Frontend after the polish below |
+| `npm run test:e2e` | 280 of 280 passed | Full run on 4 viewports (375, 390, 768, 1280) against the mocked backend, after the Schedule, Monitoring and Chat pass; two assertions were rewritten for the new layout (Coming up rows, Monitoring figures) |
 
-Automated tests use fakes for Google services. They show what the source does, not what Google does. Run the full suite once before release, since the maintenance rework replaced a test file.
+Automated tests use fakes for Google services. They show what the source does, not what Google does. Run `npm test` and `npm run test:e2e` once before release, since the maintenance rework replaced a test file and the polish touched shared styles.
 
 ## Repository state
 

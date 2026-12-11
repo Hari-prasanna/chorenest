@@ -363,9 +363,9 @@ test.describe('changing a vacation', () => {
 });
 
 test.describe('profile and Beta notice', () => {
-  test('the first visit shows the Beta notice and badge; dismissing it sticks across reloads', async ({ page }, testInfo) => {
+  test('the first visit shows the Beta notice and no badge beside the name; dismissing it sticks across reloads', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { seed: {} });
-    await expect(page.locator('.beta-badge')).toHaveText('Beta');
+    await expect(page.locator('.beta-badge')).toHaveCount(0);
     const notice = page.locator('#beta-notice');
     await expect(notice).toBeVisible();
     await expect(notice).toContainText('Some issues may take longer to fix while the admin is away');
@@ -496,7 +496,8 @@ test.describe('themes', () => {
         const toggle = box('#theme-toggle');
         const profile = box('#profile-button');
         const top = box('.top');
-        return { brandTop: brand.top, brandBottom: brand.bottom, toggleTop: toggle.top, toggleBottom: toggle.bottom, profileTop: profile.top, profileBottom: profile.bottom,
+        const content = box('#panel-schedule .layout');
+        return { contentRight: content.right, brandTop: brand.top, brandBottom: brand.bottom, toggleTop: toggle.top, toggleBottom: toggle.bottom, profileTop: profile.top, profileBottom: profile.bottom,
           brandRight: brand.right, toggleLeft: toggle.left, toggleRight: toggle.right, profileLeft: profile.left, profileRight: profile.right, width: window.innerWidth, headerHeight: top.height,
           text: document.querySelector('#profile-button .profile-text') ? getComputedStyle(document.querySelector('#profile-button .profile-text')).display : null };
       });
@@ -505,7 +506,7 @@ test.describe('themes', () => {
       expect(Math.abs(centre(layout.toggleTop, layout.toggleBottom) - centre(layout.profileTop, layout.profileBottom)), theme + ': one row').toBeLessThan(6);
       expect(layout.brandRight, theme + ': the brand ends before the controls').toBeLessThanOrEqual(layout.toggleLeft);
       expect(layout.toggleRight, theme + ': the theme button is left of the profile').toBeLessThanOrEqual(layout.profileLeft + 0.5);
-      expect(layout.profileRight, theme + ': the profile is the far-right control').toBeGreaterThan(layout.width - (phone ? 24 : 100));
+      expect(Math.abs(layout.profileRight - layout.contentRight), theme + ': the profile lines up with the right edge of the content column').toBeLessThanOrEqual(1);
       expect(layout.profileRight).toBeLessThanOrEqual(layout.width);
       expect(layout.text, theme + ': the name shows on a wide screen, just the avatar on a phone').toBe(phone ? 'none' : 'grid');
       await shot(page, testInfo, 'header-' + theme);
@@ -1138,36 +1139,36 @@ test.describe('the Clean League', () => {
   });
 });
 
-test.describe('Coming up cards', () => {
-  test('on phones the cards scroll sideways inside the card and the page does not; on wide screens they sit in three columns', async ({ page }, testInfo) => {
+test.describe('Coming up rows', () => {
+  test('the three turns are compact rows that need no sideways scrolling, and a row still opens the profile', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
-    const cards = page.locator('.member-card');
-    await expect(cards).toHaveCount(3);
-    const wide = page.viewportSize().width >= 640;
+    const rows = page.locator('.member-card');
+    await expect(rows).toHaveCount(3);
     const report = await page.evaluate(() => {
       const grid = document.querySelector('.member-grid');
-      const doc = document.documentElement;
+      const boxes = Array.from(document.querySelectorAll('.member-card')).map((card) => card.getBoundingClientRect());
+      const hero = document.querySelector('.hero .facts');
       return {
         scrollable: grid.scrollWidth > grid.clientWidth + 1,
-        pageOverflow: doc.scrollWidth - doc.clientWidth,
-        columns: getComputedStyle(grid).display === 'grid' ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
-        top: Array.from(document.querySelectorAll('.member-card')).map((card) => Math.round(card.getBoundingClientRect().top)),
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        lefts: boxes.map((box) => Math.round(box.left)),
+        heights: boxes.map((box) => Math.round(box.height)),
+        stacked: boxes.every((box, index) => index === 0 || box.top >= boxes[index - 1].bottom - 1),
+        inViewport: boxes.every((box) => box.right <= window.innerWidth + 1),
+        factsBackgrounds: Array.from(hero.children).map((cell) => getComputedStyle(cell).backgroundColor),
       };
     });
-    expect(report.pageOverflow, 'no page-level horizontal scrolling').toBeLessThanOrEqual(0);
-    if (wide) {
-      expect(report.columns).toBe(3);
-      expect(report.scrollable).toBe(false);
-      expect(new Set(report.top).size, 'one row').toBe(1);
-    } else {
-      expect(report.scrollable, 'the third card is reached by scrolling the list').toBe(true);
-      await cards.nth(2).scrollIntoViewIfNeeded();
-      await expect(cards.nth(2)).toBeInViewport();
-      expect(await page.evaluate(() => document.documentElement.scrollLeft), 'the page itself did not move sideways').toBe(0);
-    }
+    expect(report.scrollable, 'the list does not scroll sideways').toBe(false);
+    expect(report.pageOverflow).toBeLessThanOrEqual(0);
+    expect(report.stacked, 'one row under the other at every width').toBe(true);
+    expect(new Set(report.lefts).size, 'rows line up on one edge').toBe(1);
+    expect(report.heights.every((height) => height >= 44), 'each row is a 44px target').toBe(true);
+    expect(report.inViewport).toBe(true);
+    expect(report.factsBackgrounds.every((colour) => colour === 'rgba(0, 0, 0, 0)'), 'weekend and due are plain columns, not boxes').toBe(true);
+    await expect(page.locator('#panel-schedule .panel-title')).toHaveText('Schedule');
     await expectHealthyLayout(page, 'coming up');
     await shot(page, testInfo, 'coming-up');
-    await cards.nth(0).click(); // the profile is still one tap away
+    await rows.nth(0).click(); // the profile is still one tap away
     await expect(page.locator('#member-dialog').getByRole('heading', { name: 'Jijo' })).toBeVisible();
     expect(problems).toEqual([]);
   });
@@ -1481,6 +1482,9 @@ test.describe('House Talk', () => {
 
     // Delete: only your own, after confirmation.
     const mine = list(page).locator('.chat-msg.is-mine').last();
+    const target = await mine.getByRole('button', { name: 'Delete message' }).boundingBox();
+    expect(target.width, 'the delete target is at least 44 px').toBeGreaterThanOrEqual(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
     await mine.getByRole('button', { name: 'Delete message' }).click();
     await expect(mine.getByRole('button', { name: 'Keep it' })).toBeFocused();
     await mine.getByRole('button', { name: 'Keep it' }).click();
@@ -1700,12 +1704,30 @@ test.describe('monitoring', () => {
     expect((await calls(page, 'adminMonitoringSummary'))[0].args[0]).toEqual({ token: 'token-Hari', range: '24h' });
     const stats = admin.locator('.stat');
     await expect(stats).toHaveCount(5);
-    await expect(stats.nth(0)).toContainText('120');
-    await expect(stats.nth(1)).toContainText('95%');
-    await expect(stats.nth(2)).toContainText('180 ms');
-    await expect(stats.nth(3)).toContainText('2.4 s');
-    await expect(stats.nth(4)).toContainText('2 server faults');
-    await expect(admin.locator('.monitor-quality')).toContainText('Request figures are approximate');
+    await expect(stats.nth(0)).toContainText('95%'); // Success rate and Errors lead
+    await expect(stats.nth(1)).toContainText('2 server faults');
+    await expect(stats.nth(2)).toContainText('120');
+    await expect(stats.nth(3)).toContainText('180 ms');
+    await expect(stats.nth(4)).toContainText('2.4 s');
+    await expect(admin.getByRole('button', { name: 'Filters' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(admin.getByLabel('Operation', { exact: true })).toBeHidden();
+    const boxes = await stats.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).map((box) => ({ left: Math.round(box.left), right: Math.round(box.right), top: Math.round(box.top), height: Math.round(box.height) })));
+    expect(boxes[0].top, 'Success rate and Errors share a row').toBe(boxes[1].top);
+    expect(new Set([boxes[2].top, boxes[3].top, boxes[4].top]).size, 'the three quiet figures share a row below').toBe(1);
+    expect(boxes[2].top).toBeGreaterThan(boxes[0].top + boxes[0].height - 1);
+    expect(Math.abs((boxes[0].right - boxes[0].left) - (boxes[1].right - boxes[1].left)), 'the two cards are equally wide').toBeLessThanOrEqual(1);
+    expect(boxes[4].right, 'the quiet row spans the width of the cards above it, give or take its padding').toBeLessThanOrEqual(boxes[1].right);
+    // Neutral controls at 44px: the range chips, Filters, Refresh and the Household/Monitoring switch.
+    const targets = await admin.locator('.monitor-filters .chip, .monitor-filters .button-small, .segmented-quiet .segment, .monitor-actions .button-small').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
+    expect(targets.length, "three range chips, Filters, Refresh, two switch options, Run health checks").toBe(8);
+    expect(Math.min(...targets), 'every Monitoring control is at least 44px tall').toBeGreaterThanOrEqual(44);
+    const quality = admin.locator('.monitor-quality');
+    await expect(quality, 'the notes are folded away at first').not.toHaveAttribute('open', '');
+    await expect(quality.locator('summary')).toContainText('About these figures');
+    await expect(quality).toContainText('Request figures are approximate');
+    await quality.locator('summary').click();
+    await expect(quality.locator('li').first()).toBeVisible();
+    await quality.locator('summary').click();
     await expect(admin.getByRole('row', { name: /markCleaned 30 80% 6/ })).toBeVisible();
     await expect(admin.getByRole('row', { name: /Hari 80 5/ })).toBeVisible();
     await expect(admin.locator('.monitor-event').first()).toContainText('markCleaned');
@@ -1725,6 +1747,8 @@ test.describe('monitoring', () => {
     const admin = panel(page, 'admin');
     await admin.getByRole('button', { name: '7 days' }).click();
     await expect(admin.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+    await admin.getByRole('button', { name: 'Filters' }).click();
+    await expect(admin.getByRole('button', { name: /^Filters/ })).toHaveAttribute('aria-expanded', 'true');
     await admin.getByLabel('Operation', { exact: true }).selectOption('markCleaned');
     await expect(admin.getByLabel('Operation', { exact: true })).toHaveValue('markCleaned');
     await admin.getByLabel('From (UTC day)').fill('2026-01-10');

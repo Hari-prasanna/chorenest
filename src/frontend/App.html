@@ -1940,7 +1940,7 @@ function loadAccounts() {
 // ---------- monitoring (a section of the admin panel; the server checks the ADMIN role on every call) ----------
 
 function newMonitor() {
-  return { status: 'idle', data: null, code: '', reference: '', notice: null, range: MONITOR_DEFAULT_RANGE, from: '', to: '', operation: '', health: { status: 'idle', data: null, reference: '' } };
+  return { status: 'idle', data: null, code: '', reference: '', notice: null, range: MONITOR_DEFAULT_RANGE, from: '', to: '', operation: '', filtersOpen: false, health: { status: 'idle', data: null, reference: '' } };
 }
 
 function resetMonitoring() {
@@ -1977,6 +1977,14 @@ function setMonitoringFilter(filter, value) {
     return;
   }
   loadMonitoring();
+}
+
+/** Opens or closes the date and operation filters. The panel is drawn again, so focus goes back to the toggle. */
+function toggleMonitoringFilters() {
+  monitor.filtersOpen = !monitor.filtersOpen;
+  renderAdminView();
+  const toggle = document.getElementById('monitor-filters-toggle');
+  if (toggle && toggle.focus) toggle.focus();
 }
 
 function monitoringRequest() {
@@ -2392,6 +2400,7 @@ panels.admin.addEventListener('click', function (event) {
   if (action === 'admin-section') showAdminSection(source.getAttribute('data-section'));
   if (action === 'monitor-range') setMonitoringFilter('range', source.getAttribute('data-range'));
   if (action === 'monitor-refresh') loadMonitoring();
+  if (action === 'monitor-filters') toggleMonitoringFilters();
   if (action === 'monitor-health') runHealthChecks();
   if (action === 'admin-add') startAddRoommate();
   if (action === 'admin-retry') loadAccounts();
