@@ -79,6 +79,8 @@ const PUBLIC_ERROR_MESSAGES = {
   MESSAGE_RATE_LIMITED: 'You’re sending messages very quickly. Wait a moment, then try again.',
   MESSAGE_NOT_FOUND: 'That message isn’t there any more.',
   MESSAGE_NOT_YOURS: 'You can only delete your own messages.',
+  FEEDBACK_RATE_LIMITED: 'You’ve sent a lot of feedback just now. Wait a few minutes, then try again.',
+  FEEDBACK_NOT_FOUND: 'That feedback isn’t there any more.',
   CLEANING_NOT_FOUND: 'That cleaning isn’t on record.',
   NOT_YOUR_CLEANING: 'Only the roommate who did this cleaning can add its photo.',
   PHOTO_INVALID: 'Choose a JPEG photo of at most 500 KB.',
@@ -93,9 +95,10 @@ const PUBLIC_ERROR_MESSAGES = {
 
 /**
  * Browser API (google.script.run): the current cleaning turn and the next few, read-only.
- * Request: { token }. Returns { ok: true, viewer, generated_at, current, upcoming, roommates } or
+ * Request: { token }. Returns { ok: true, viewer, generated_at, current, upcoming, roommates, vacations? } or
  * { ok: false, error: { code, message } } (with `viewer` when only the rotation data is the problem).
  * `viewer` is the signed-in roommate from the session; `roommates` lists active roommates' names and chosen avatars for display.
+ * `vacations` is the listVacations list, left out when it cannot be worked out.
  * Dates are ISO strings because google.script.run cannot return Date objects.
  */
 function getRotationSchedule_(request) {
@@ -116,7 +119,8 @@ function getRotationSchedule_(request) {
     // Ordinary loads stay lock-free; only a due vacation skip takes the lock, then the page shows the result.
     if (planVacationSkip_(data, new Date())) {
       applyVacationSkips_();
-      data = toRotationData_(SheetDb.listMany(ROTATION_SHEETS));
+      records = SheetDb.listMany(ROTATION_SHEETS);
+      data = toRotationData_(records);
     }
     const now = new Date();
     const current = getCurrentTurn_(data, now);
@@ -139,7 +143,15 @@ function getRotationSchedule_(request) {
 
     const currentJson = turnToJson_(current, names);
     currentJson.status = current.status;
-    return {
+    // Who's away comes with the schedule, from the same reading and after any skip, so startup needs one request.
+    // If it cannot be worked out, the field is left out and the page calls listVacations itself.
+    let vacations;
+    try {
+      vacations = vacationList_(records, now);
+    } catch (error) {
+      logError_(error);
+    }
+    const result = {
       ok: true,
       viewer: viewer,
       generated_at: now.toISOString(),
@@ -149,6 +161,8 @@ function getRotationSchedule_(request) {
       }),
       roommates: roommates,
     };
+    if (vacations) result.vacations = vacations;
+    return result;
   } catch (error) {
     // The engine only throws because of the data it was given.
     return Object.assign(apiError_(error, 'ROTATION_DATA_INVALID'), { viewer: viewer });

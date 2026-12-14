@@ -11,6 +11,7 @@ function doGet_() {
 
   const template = HtmlService.createTemplateFromFile('frontend/Index');
   template.environment = environment;
+  template.appVersion = APP_VERSION;
   return template
     .evaluate()
     .setTitle('ChoreNest')

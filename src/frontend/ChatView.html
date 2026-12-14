@@ -101,10 +101,6 @@ function renderChatMessages(view) {
   return html;
 }
 
-function renderChatNotice(notice) {
-  return notice ? '<p class="notice notice-' + escapeHtml(notice.kind) + '" role="' + (notice.kind === 'error' ? 'alert' : 'status') + '">' + escapeHtml(notice.text) + '</p>' : '';
-}
-
 // The emoji picker's choices, as code points (the page has no decorative emojis: these appear only when the picker is open,
 // and only in the message box). A sequence is more than one code point, for example a heart and its variation selector.
 const CHAT_EMOJI_CODES = [
@@ -125,9 +121,10 @@ function renderChatEmojiPanel() {
 /** The whole tab, built once: heading, the list, a notice line and the composer. `draft` is the unsent text. */
 function renderChatShell(view, draft) {
   return '<section class="chat" aria-label="House Talk">' +
-    '<div class="chat-head"><h2 class="panel-title">House Talk</h2></div>' +
+    '<div class="chat-head"><h2 class="panel-title">House Talk</h2>' +
+    '<button class="button button-quiet" type="button" data-action="open-feedback">' + icon('flag') + '<span>Feedback</span></button></div>' +
     '<ul class="chat-list" id="chat-list" role="log" aria-live="polite" aria-label="Messages">' + renderChatMessages(view) + '</ul>' +
-    '<div class="chat-status" id="chat-status">' + renderChatNotice(view.notice) + '</div>' +
+    '<div class="chat-status" id="chat-status">' + (view.notice ? renderNotice(view.notice) : '') + '</div>' +
     '<div class="emoji-panel" id="chat-emoji" role="group" aria-label="Emoji" hidden></div>' +
     '<div class="chat-composer">' +
     '<textarea class="text-input chat-input" id="chat-input" rows="1" maxlength="' + CHAT_MAX_CHARS + '" placeholder="Message the house" aria-label="Message the house" ' +

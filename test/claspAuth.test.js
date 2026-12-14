@@ -85,6 +85,29 @@ test('push and deploy stop with the login instruction when personal credentials 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('push and deploy refuse an unusable or shared config with its exact message, before the login check or any clasp call', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chorenest-config-'));
+  try {
+    for (const entry of ['scripts', 'src', 'package.json']) fs.cpSync(path.join(ROOT, entry), path.join(dir, entry), { recursive: true });
+    fs.rmSync(path.join(dir, 'src', 'backend', 'EditorTools.js'), { force: true });
+    const dev = { environment: 'DEV', scriptId: 'FAKEDEV', rootDir: 'src' };
+    const prod = { environment: 'PROD', scriptId: 'FAKEPROD', rootDir: 'src' };
+    for (const [env, action, configs, message] of [
+      ['dev', 'push', [dev, { ...prod, scriptId: 'FAKEDEV' }], '.clasp.dev.json and .clasp.prod.json point at the same scriptId.'],
+      ['prod', 'deploy', [{ ...dev, deploymentId: 'D1' }, { ...prod, deploymentId: 'D1' }], '.clasp.dev.json and .clasp.prod.json share the same deploymentId.'],
+      ['dev', 'deploy', [null, prod], '.clasp.dev.json must hold a JSON object.'],
+      ['prod', 'push', [dev, ['PROD']], '.clasp.prod.json must hold a JSON object.'],
+    ]) {
+      fs.writeFileSync(path.join(dir, '.clasp.dev.json'), JSON.stringify(configs[0]));
+      fs.writeFileSync(path.join(dir, '.clasp.prod.json'), JSON.stringify(configs[1]));
+      const result = spawnSync(process.execPath, ['scripts/clasp-env.js', env, action], { cwd: dir, encoding: 'utf8' });
+      assert.equal(result.status, 1, `${env} ${action}`);
+      assert.equal(result.stderr.trim(), `Error: ${message}`);
+      assert.doesNotMatch(result.stdout, /clasp account/, 'stops before the login check');
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('every clasp call from the push script names the personal credential file; nothing falls back to the home file', () => {
   const env = read('scripts/clasp-env.js');
   assert.match(env, /'--auth', authFor\(env\)\.authFile/);

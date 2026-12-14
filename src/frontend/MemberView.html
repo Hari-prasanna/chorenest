@@ -55,10 +55,6 @@ function renderMemberRecent(recent) {
   }).join('') + '</ul>';
 }
 
-function renderMemberNotice(notice) {
-  return notice ? '<p class="notice notice-' + escapeHtml(notice.kind) + '" role="' + (notice.kind === 'error' ? 'alert' : 'status') + '">' + escapeHtml(notice.text) + '</p>' : '';
-}
-
 /** Your own avatar choices: the bundled avatars and "Initial" (no avatar). */
 function renderAvatarPicker(member, view) {
   const person = { roommate_id: member.roommate_id, name: member.name };
@@ -69,7 +65,7 @@ function renderAvatarPicker(member, view) {
   };
   const initial = '<span class="avatar avatar-xl tone-' + avatarTone(person) + '" aria-hidden="true">' + escapeHtml(Array.from(displayName(person))[0].toUpperCase()) + '</span>';
   return '<div class="dialog-body dialog-scroll"><h2 id="member-title">Choose your avatar</h2>' +
-    '<p class="who-note">Everyone in the household sees it. You can change it any time.</p>' + renderMemberNotice(view.notice) +
+    '<p class="who-note">Everyone in the household sees it. You can change it any time.</p>' + (view.notice ? renderNotice(view.notice) : '') +
     '<div class="avatar-grid" role="group" aria-label="Avatars">' + AVATARS.map(function (spec) {
       return choice(spec.id, spec.label, avatarMarkup(spec, 'xl'));
     }).join('') + choice('', 'Initial', initial) + '</div>' +
@@ -90,7 +86,7 @@ function renderMemberDialog(view) {
     return '<div class="dialog-body dialog-scroll member-profile"><div class="member-head">' + avatar(person, 'lg') +
       '<div><h2 id="member-title" class="name">' + escapeHtml(member.name) + '</h2>' +
       (member.is_you ? '<span class="badge badge-role">You</span>' : '') + '</div></div>' +
-      renderMemberNotice(view.notice) + renderMemberStats(view.data) +
+      (view.notice ? renderNotice(view.notice) : '') + renderMemberStats(view.data) +
       '<h3 class="eyebrow section-title">' + icon('history') + 'Recent cleanings</h3>' + renderMemberRecent(view.data.recent) +
       renderPhotoGallery(view.data.recent, view.gallery || { status: 'idle', photos: {} }) +
       '<div class="dialog-actions' + (member.is_you ? '' : ' dialog-actions-single') + '">' +

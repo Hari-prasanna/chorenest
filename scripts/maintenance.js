@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { readClaspConfigs } = require('./clasp-auth');
 
 const ROOT = path.resolve(__dirname, '..');
 const MARKER = '.maintenance.json';
@@ -40,17 +41,6 @@ function readJson(file, name) {
   } catch (error) {
     return fail(`${name} is missing or not valid JSON.`);
   }
-}
-
-/** Refuses anything that is not a plain project of this environment, so this can never prepare the other one. */
-function checkProject(root, env) {
-  const name = `.clasp.${env}.json`;
-  const config = readJson(path.join(root, name), name);
-  if (config.environment !== env.toUpperCase()) fail(`${name} must contain "environment": "${env.toUpperCase()}".`);
-  if (typeof config.scriptId !== 'string' || !config.scriptId.trim() || config.rootDir !== 'src') fail(`${name} needs a scriptId and "rootDir": "src".`);
-  const otherName = `.clasp.${env === 'dev' ? 'prod' : 'dev'}.json`;
-  const otherFile = path.join(root, otherName);
-  if (fs.existsSync(otherFile) && readJson(otherFile, otherName).scriptId === config.scriptId) fail('.clasp.dev.json and .clasp.prod.json point at the same scriptId.');
 }
 
 function checkEnvironment(env) {
@@ -76,7 +66,7 @@ function start(env, root = ROOT, now = new Date()) {
   const manifest = path.join(root, MANIFEST);
   if (fs.existsSync(marker)) fail(`Maintenance mode is already on. Run "npm run maintenance:${activeMaintenance(root) || env}:end" first.`);
   if (fs.existsSync(tools)) fail('src/backend/EditorTools.js already exists, so it is not overwritten. Remove it or restore the manifest yourself first.');
-  checkProject(root, env);
+  readClaspConfigs(root, env); // the same checks as push and deploy, so this can never prepare the other environment
 
   const text = fs.readFileSync(manifest, 'utf8');
   const webapp = (readJson(manifest, MANIFEST).webapp) || {};

@@ -42,10 +42,15 @@ function planVacationSkip_(data, now) {
     due_date: turn.due_at,
     outcome: 'vacation_skipped',
     resolved_at: now,
-    notes: 'Skipped for vacation ' + vacationId,
+    notes: vacationSkipNote_(vacationId),
   };
   if (turn.swap_id) plan.swap_id = turn.swap_id;
   return plan;
+}
+
+/** The notes text of a vacation_skipped log; Vacations.js finds a vacation's skips by it, so stored logs depend on it. */
+function vacationSkipNote_(vacationId) {
+  return 'Skipped for vacation ' + vacationId;
 }
 
 /** Accepted swaps that cannot be applied as agreed. They are reported, never moved to other weeks. */

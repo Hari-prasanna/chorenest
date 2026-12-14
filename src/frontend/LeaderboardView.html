@@ -82,7 +82,8 @@ function renderStandings(entries) {
 }
 
 /**
- * league: { status: 'loading' | 'ready' | 'error' | 'network', period, data } where data is a valid getLeaderboard answer.
+ * league: { status: 'loading' | 'ready' | 'error' | 'network', period, data, failure } where data is a valid getLeaderboard
+ * answer and failure the refused one, whose request ID (if any) the error card quotes.
  */
 function renderLeagueBody(league) {
   let body;
@@ -105,7 +106,7 @@ function renderLeagueBody(league) {
     }
   } else if (league.status === 'error' || league.status === 'network') {
     body = '<section class="card state state-compact"><h3>Couldn’t load the league</h3><p>' +
-      (league.status === 'network' ? 'Check your connection and try again.' : 'Try again in a moment.') + '</p>' +
+      escapeHtml(league.status === 'network' ? 'Check your connection and try again.' : withReference('Try again in a moment.', league.failure)) + '</p>' +
       '<button class="button" type="button" data-action="retry-league">Try again</button></section>';
   } else {
     body = '<div role="status"><p class="eyebrow">Counting the points…</p><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';

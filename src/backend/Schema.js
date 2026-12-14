@@ -43,9 +43,21 @@ const SCHEMAS = {
     columns: ['reset_id', 'roommate_id', 'code_hash', 'expires_at', 'attempts', 'sent_at', 'created_at'],
     required: ['roommate_id', 'sent_at'],
   },
+  // Household feedback (see Feedback.js). message is stored with MESSAGE_PREFIX like a chat message. Rows are never deleted:
+  // an admin sets status to resolved (and back to open), which sets or clears resolved_at.
+  FEEDBACK: {
+    idColumn: 'feedback_id',
+    columns: ['feedback_id', 'roommate_id', 'category', 'message', 'page', 'app_version', 'status', 'created_at', 'resolved_at'],
+    required: ['roommate_id', 'category', 'message', 'page', 'app_version', 'status'],
+  },
 };
 
 const CREATED_AT_COLUMN = 'created_at';
+// What a feedback row may hold: fixed words for the choices, so nothing free-form besides the message itself.
+const FEEDBACK_CATEGORIES = ['bug', 'performance', 'suggestion', 'other'];
+const FEEDBACK_PAGES = ['schedule', 'plans', 'history', 'chat', 'admin'];
+const FEEDBACK_STATUSES = ['open', 'resolved'];
+const APP_VERSION_PATTERN = /^[A-Za-z0-9._-]{1,32}$/;
 // The bundled avatars. The page draws them (frontend/ScheduleView.html AVATARS); only these IDs can be stored.
 const AVATAR_IDS = ['sun', 'moon', 'bolt', 'flame', 'wave', 'peak', 'star', 'drop',
   'ana', 'ben', 'chen', 'dara', 'eli', 'fatima', 'gus', 'hana', 'ivo', 'jules', 'kofi', 'lena', 'miro', 'noor'];
@@ -115,6 +127,7 @@ function validateRecord_(sheetName, record) {
   if (sheetName === 'CLEANING_LOGS') assertLogOutcome_(record);
   if (sheetName === 'ROOMMATES') assertRoommate_(record);
   if (sheetName === 'MESSAGES') assertMessage_(record);
+  if (sheetName === 'FEEDBACK') assertFeedback_(record);
   if (sheetName === 'PASSWORD_RESETS') assertPasswordReset_(record);
 }
 
@@ -142,6 +155,21 @@ function assertMessage_(message) {
   if (!isBlank_(message.deleted_at) && !(Object.prototype.toString.call(message.deleted_at) === '[object Date]' && !isNaN(message.deleted_at.getTime()))) {
     throw new Error('MESSAGES: deleted_at must be a date.');
   }
+}
+
+/** A feedback row: a roommate ID, fixed words for category, page and status, a version, and the prefixed message text. */
+function assertFeedback_(feedback) {
+  const fail = function (message) {
+    throw new Error('FEEDBACK: ' + message);
+  };
+  const text = feedback.message;
+  if (typeof text !== 'string' || text.charAt(0) !== MESSAGE_PREFIX || text.length < 2 || Array.from(text).length > MESSAGE_MAX_CHARS + 1) fail('message must be 1-1000 characters stored after the text prefix.');
+  if (typeof feedback.roommate_id !== 'string' || feedback.roommate_id === '') fail('roommate_id must be a roommate ID.');
+  if (FEEDBACK_CATEGORIES.indexOf(feedback.category) === -1) fail('category is not one of the known categories.');
+  if (FEEDBACK_PAGES.indexOf(feedback.page) === -1) fail('page is not one of the known pages.');
+  if (typeof feedback.app_version !== 'string' || !APP_VERSION_PATTERN.test(feedback.app_version)) fail('app_version is not a plain version label.');
+  if (FEEDBACK_STATUSES.indexOf(feedback.status) === -1) fail('status must be open or resolved.');
+  if (!isBlank_(feedback.resolved_at) && !(Object.prototype.toString.call(feedback.resolved_at) === '[object Date]' && !isNaN(feedback.resolved_at.getTime()))) fail('resolved_at must be a date.');
 }
 
 /** Roommate fields are checked on every write, so no code path can store a malformed member. */

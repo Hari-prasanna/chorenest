@@ -12,7 +12,7 @@ const HEAD = '<title>ChoreNest</title><meta name="viewport" content="width=devic
 function render(environment) {
   let page = fs.readFileSync(path.join(SRC, 'frontend', 'Index.html'), 'utf8');
   page = page.replace(/<\?!= include_\('([^']+)'\) \?>/g, (_, name) => fs.readFileSync(path.join(SRC, `${name}.html`), 'utf8'));
-  page = page.replace('<head>', `<head>${HEAD}`);
+  page = page.replace('<head>', `<head>${HEAD}`).replace('<?= appVersion ?>', '1.1.0-e2e').replace('<?= environment ?>', environment);
   return page.replace(/<\? if \(environment === 'DEV'\) \{ \?>([\s\S]*?)<\? \} \?>/g, (_, inner) => (environment === 'DEV' ? inner : ''));
 }
 

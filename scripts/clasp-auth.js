@@ -13,14 +13,15 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const AUTH_DIR = path.join(ROOT, '.clasp-auth');
-const AUTH_FILE = path.join(AUTH_DIR, 'chorenest.clasprc.json'); // gitignored: holds OAuth tokens
-const ACCOUNT_FILE = path.join(AUTH_DIR, 'account.json'); // gitignored: the e-mail recorded at login
-const PROD_AUTH_FILE = path.join(AUTH_DIR, 'chorenest-prod.clasprc.json'); // gitignored: the dedicated PROD account's tokens
-const PROD_ACCOUNT_FILE = path.join(AUTH_DIR, 'account-prod.json');
+// The DEV credential file as first created; authFor('dev') must keep this name so existing logins still work.
+const AUTH_FILE = path.join(AUTH_DIR, 'chorenest.clasprc.json');
 const LOGIN_COMMAND = 'npm run login';
 const PROD_LOGIN_COMMAND = 'npm run login:prod';
 
-/** The credential files, the login command and the wording for one environment ("dev" is the default). */
+/**
+ * The credential files, the login command and the wording for one environment ("dev" is the default). Both files are
+ * gitignored: *.clasprc.json holds OAuth tokens, account*.json the e-mail recorded at login.
+ */
 function authFor(env = 'dev', dir = AUTH_DIR) {
   const dev = { authFile: path.join(dir, 'chorenest.clasprc.json'), accountFile: path.join(dir, 'account.json') };
   const prod = { authFile: path.join(dir, 'chorenest-prod.clasprc.json'), accountFile: path.join(dir, 'account-prod.json') };
@@ -34,6 +35,39 @@ function claspBin(root = ROOT) {
   const pkgFile = path.join(pkgDir, 'package.json');
   if (!fs.existsSync(pkgFile)) return null;
   return path.join(pkgDir, JSON.parse(fs.readFileSync(pkgFile, 'utf8')).bin.clasp);
+}
+
+/** One environment's .clasp.<env>.json, checked: null when the file is missing; throws when it cannot be used. */
+function readClaspConfig(root, env) {
+  const name = `.clasp.${env}.json`;
+  const file = path.join(root, name);
+  if (!fs.existsSync(file)) return null;
+  let config;
+  try {
+    config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new Error(`${name} is not valid JSON.`);
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`${name} must hold a JSON object.`);
+  if (config.environment !== env.toUpperCase()) throw new Error(`${name} must contain "environment": "${env.toUpperCase()}".`);
+  if (typeof config.scriptId !== 'string' || !config.scriptId.trim()) throw new Error(`${name} has no scriptId.`);
+  if (config.rootDir !== 'src') throw new Error(`${name} must use "rootDir": "src" so all environments share one source tree.`);
+  return config;
+}
+
+/**
+ * The config of `env` for push, deploy and maintenance. The other environment's config, when present, must be valid too
+ * and must not share a scriptId or deploymentId, which catches a DEV config copied from PROD or the other way round.
+ */
+function readClaspConfigs(root, env) {
+  const config = readClaspConfig(root, env);
+  if (!config) throw new Error(`.clasp.${env}.json not found. Copy .clasp.example.json and fill it in.`);
+  const other = readClaspConfig(root, env === 'dev' ? 'prod' : 'dev');
+  if (other && other.scriptId === config.scriptId) throw new Error('.clasp.dev.json and .clasp.prod.json point at the same scriptId.');
+  if (other && config.deploymentId && other.deploymentId === config.deploymentId) {
+    throw new Error('.clasp.dev.json and .clasp.prod.json share the same deploymentId.');
+  }
+  return config;
 }
 
 // Runs clasp and returns stdout only (stderr can carry warnings; neither is echoed by this module).
@@ -98,4 +132,4 @@ function checkPersonalAuth({ run = defaultRun, environment = 'dev', dir, authFil
   return { ok: true, email, label: target.label };
 }
 
-module.exports = { ROOT, AUTH_DIR, AUTH_FILE, ACCOUNT_FILE, PROD_AUTH_FILE, PROD_ACCOUNT_FILE, LOGIN_COMMAND, PROD_LOGIN_COMMAND, authFor, claspBin, defaultRun, lookupEmail, readJson, hasRefreshToken, checkPersonalAuth };
+module.exports = { ROOT, AUTH_DIR, AUTH_FILE, LOGIN_COMMAND, readClaspConfigs, PROD_LOGIN_COMMAND, authFor, claspBin, defaultRun, lookupEmail, readJson, hasRefreshToken, checkPersonalAuth };

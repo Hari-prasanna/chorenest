@@ -1,0 +1,72 @@
+<script>
+// Help & Guide (opened from the profile menu) and the welcome card shown once to a new member. Data in, HTML strings out;
+// no DOM access and no server calls. Each answer follows docs/BUSINESS_RULES.md and says what to do, not how it works inside.
+const HELP_TOPICS = [
+  { id: 'schedule', title: 'Schedule', items: [
+    ['Whose turn is it?', 'The Schedule tab shows the current turn at the top, with the cleaner and the deadline. Coming up lists the next turns, and Who’s away shows who is on vacation.'],
+    ['When is the deadline?', 'A turn covers one weekend. Cleaning counts as on time until the end of Sunday, Berlin time.'],
+    ['What if nobody cleans?', 'The turn stays with the same person until it is logged. Nobody is skipped just because time passed.'],
+  ] },
+  { id: 'cleaning', title: 'Cleaning', items: [
+    ['How do I log a cleaning?', 'When it is your turn, tap Mark as cleaned on the Schedule tab. Only the person whose turn it is can do this.'],
+    ['Can I add a photo?', 'Yes, it is optional. After you mark the cleaning, you can add one photo. Only you can add it. You or an admin can delete it, and everyone in the household can see it.'],
+    ['What if the photo fails to upload?', 'Your cleaning is still saved. You can try the photo again.'],
+  ] },
+  { id: 'plans', title: 'Plans', items: [
+    ['How do I plan a vacation?', 'Open Plans, then Vacation, and choose Plan a vacation. Pick the first day you are away and the day you are back.'],
+    ['What happens to my turn while I am away?', 'Your turn is skipped. There is no make-up turn, and you keep your normal place in the order.'],
+    ['Can I change or cancel a vacation?', 'You can change or end your own vacation. Cancelling is not possible once it has already caused a skip. The page tells you if a change would shift who cleans.'],
+    ['How do I swap a turn?', 'Open Plans, then Swaps, and choose Request a swap. Pick one of your upcoming turns and one of theirs. The other person accepts or declines, and you can cancel while it is waiting.'],
+    ['Which turns can I swap?', 'Upcoming turns whose weekend has not started yet. If a vacation later makes a swap impossible, the page shows it as not applied and the normal order stands.'],
+  ] },
+  { id: 'history', title: 'History', items: [
+    ['What does History show?', 'Every logged cleaning. It opens on the last 14 days. You can switch to 30 days, 90 days or all time.'],
+    ['Can I download it?', 'Yes. Download CSV saves the whole range you picked, not just the rows on screen.'],
+  ] },
+  { id: 'leaderboard', title: 'Leaderboard', items: [
+    ['How are points counted?', 'On time is 15 points and late is 10. A skipped vacation turn or a turn closed by an admin is 0. If a swap was used, the person who really cleaned gets the points.'],
+    ['What is a streak?', 'Cleanings on time in a row. A late cleaning resets it to zero. A vacation skip leaves it as it was.'],
+    ['Why do some people share a rank?', 'Equal points share the same place. This month is the default view, and All time counts everything.'],
+  ] },
+  { id: 'chat', title: 'House Talk', items: [
+    ['What is House Talk?', 'One chat for the whole household. There are no private messages.'],
+    ['What are the limits?', 'A message can be up to 1,000 characters, and you can send 10 per minute. New messages appear every 30 seconds while the Chat tab is open.'],
+    ['Can I delete a message?', 'Only your own, and only you can. The text may still be readable by whoever owns the Sheet.'],
+  ] },
+  { id: 'profile', title: 'Profile', items: [
+    ['Where is my profile?', 'Tap your name at the top right. You can pick Light, Dark or System, choose your avatar and see your stats.'],
+    ['How do I sign out?', 'Use Sign out in the same menu. It signs you out on all your devices. A sign-in lasts 30 days.'],
+    ['I forgot my password.', 'Ask an admin to reset your sign-in. You get a temporary password and choose your own at the first sign-in.'],
+  ] },
+  { id: 'feedback', title: 'Feedback', items: [
+    ['How do I send feedback?', 'Tap the flag button, choose Bug, Performance, Suggestion or Other, and write a few lines. On the Chat tab, use the Feedback button next to the heading.'],
+    ['What is sent?', 'Your text, the page you were on and the app version. Please leave out passwords. Admins read the feedback and mark it resolved.'],
+    ['Is there a limit?', 'Up to 1,000 characters, and 5 reports every 10 minutes.'],
+  ] },
+];
+
+// The Help & Guide dialog, every topic folded.
+function renderHelpDialog() {
+  const topics = HELP_TOPICS.map(function (topic) {
+    return '<details class="card help-topic" data-topic="' + topic.id + '"><summary>' + escapeHtml(topic.title) + '</summary>' +
+      '<dl class="help-list">' + topic.items.map(function (item) {
+        return '<div><dt>' + escapeHtml(item[0]) + '</dt><dd>' + escapeHtml(item[1]) + '</dd></div>';
+      }).join('') + '</dl></details>';
+  }).join('');
+  return '<div class="dialog-body dialog-scroll help-body"><h2 id="help-title">Help &amp; Guide</h2>' +
+    '<p class="field-hint">Short answers for the household. Tap a topic to open it.</p>' + topics +
+    '<div class="dialog-actions"><button class="button" type="button" data-action="help-close" autofocus>Close</button></div></div>';
+}
+
+// The one-time welcome card, drawn like the Beta notice. `viewer` names the member.
+function renderWelcomeCard(viewer) {
+  return '<div class="beta-notice-body"><div class="welcome-text"><p><strong>Welcome to ChoreNest, ' + escapeHtml(displayName(viewer)) + '.</strong></p>' +
+    '<ul class="welcome-list">' +
+    '<li>Schedule shows whose turn it is. When it is yours, tap Mark as cleaned.</li>' +
+    '<li>Plans is for vacations and swaps. History lists every cleaning.</li>' +
+    '<li>Chat is the house chat. The flag button sends feedback.</li></ul>' +
+    '<p>You can find answers any time under your name, then Help &amp; Guide.</p></div>' +
+    '<div class="welcome-actions"><button class="button" type="button" data-action="welcome-help">Open Help &amp; Guide</button>' +
+    '<button class="button button-quiet" type="button" data-action="dismiss-welcome">Got it</button></div></div>';
+}
+</script>

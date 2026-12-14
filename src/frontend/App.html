@@ -7,16 +7,23 @@ const vacationDialog = document.getElementById('vacation-dialog');
 const profileDialog = document.getElementById('profile-dialog');
 const adminDialog = document.getElementById('admin-dialog');
 const swapDialog = document.getElementById('swap-dialog');
+const feedbackDialog = document.getElementById('feedback-dialog');
+const feedbackButton = document.getElementById('feedback-button');
+const pageElement = document.getElementById('page');
+const helpDialog = document.getElementById('help-dialog');
+const welcomeCard = document.getElementById('welcome-card');
 const memberDialog = document.getElementById('member-dialog');
 const profileButton = document.getElementById('profile-button');
 const betaNotice = document.getElementById('beta-notice');
 const tabsElement = document.getElementById('tabs');
 const authScreen = document.getElementById('auth-screen');
 const mainElement = document.getElementById('main-content');
+const plansSectionsElement = document.getElementById('plans-sections');
 const panels = {
   schedule: document.getElementById('panel-schedule'),
-  vacation: document.getElementById('panel-vacation'),
-  swaps: document.getElementById('panel-swaps'),
+  plans: document.getElementById('panel-plans'),
+  vacation: document.getElementById('panel-vacation'), // a section of Plans, not a tab
+  swaps: document.getElementById('panel-swaps'), // a section of Plans, not a tab
   history: document.getElementById('panel-history'),
   chat: document.getElementById('panel-chat'),
   admin: document.getElementById('panel-admin'), // not a tab: opened from Profile, for ADMIN only
@@ -34,9 +41,9 @@ let pendingClean = null;
 let saving = false;
 let notice = null;
 let loadedAt = 0;
-const STALE_AFTER_MS = 5 * 60 * 1000; // Coming back to Schedule or Vacation after this long fetches a fresh copy.
+const STALE_AFTER_MS = 5 * 60 * 1000; // Coming back to Schedule, Swaps or Vacation after this long fetches a fresh copy.
 
-// Household vacations: loaded once after the first schedule answer, then after every vacation change.
+// Household vacations: they come with the first schedule answer (or are loaded after it), then after every vacation change.
 let vacations = null;
 let vacationStatus = 'idle'; // idle | loading | ready | error | network
 let vacationsLoadedAt = 0;
@@ -46,7 +53,9 @@ let pendingVacationCancel = null;
 let pendingEdit = null; // { vacation, draft } while the edit form is open
 let pendingEnd = null;
 let vacationBusy = false;
-// Swaps: your requests and the turns that could be swapped; loaded when the Swaps tab is opened, then again once stale.
+// Plans: which section is shown, 'vacation' or 'swaps'. It is kept while you visit other tabs.
+let plansSection = 'vacation';
+// Swaps: your requests and the turns that could be swapped; loaded when the Swaps section is opened, then again once stale.
 let swapData = null; // { swaps, turns }
 let swapStatus = 'idle'; // idle | loading | ready | error | network
 let swapsLoadedAt = 0;
@@ -66,6 +75,7 @@ let historyNotice = null;
 let historySection = 'log';
 let leagueData = null;
 let leagueStatus = 'idle'; // idle | loading | ready | error | network
+let leagueFailure = null; // the refused answer, so the error card can quote its reference
 let leaguePeriod = LEAGUE_DEFAULT_PERIOD;
 let leagueLoadedAt = 0;
 let leagueRequestId = 0;
@@ -79,10 +89,15 @@ let adminNotice = null;
 let adminBusy = false;
 let pendingAdmin = null; // { kind, account, draft }
 // Monitoring, the second section of Manage household: the last summary asked for, its filters and the health checks.
-let adminSection = 'household'; // household | monitoring
+let adminSection = 'household'; // household | feedback | monitoring
 let monitor = newMonitor();
 let monitorRequestId = 0; // an older answer never replaces a newer one
 let healthRequestId = 0;
+// Feedback: the form behind the floating button while its dialog is open (the draft is dropped when it closes), and the
+// list the admins see in Manage household.
+let feedback = null; // { status: 'editing' | 'sending' | 'sent', category, text, page, error }
+let feedbackAdmin = newFeedbackAdmin();
+let feedbackRequestId = 0; // an older answer never replaces a newer one
 // Refusals that mean the page's copy is out of date: the form closes and the list is reloaded.
 const STALE_VACATION_CODES = ['VACATION_CHANGED', 'VACATION_NOT_FOUND', 'RECORD_NOT_FOUND', 'VACATION_ENDED', 'NOT_YOUR_VACATION'];
 
@@ -118,6 +133,8 @@ function setSignedIn(signedIn) {
   tabsElement.hidden = !signedIn;
   mainElement.hidden = !signedIn;
   profileButton.hidden = !signedIn;
+  feedbackButton.hidden = !signedIn;
+  if (!signedIn) welcomeCard.hidden = true;
   betaNotice.hidden = !signedIn || readStored(BETA_STORAGE_KEY) === 'dismissed' || !betaNotice.innerHTML;
 }
 
@@ -279,7 +296,7 @@ function resetSignedInState() {
   adminAccounts = null;
   adminStatus = 'idle';
   adminNotice = null;
-  resetMonitoring();
+  resetAdminSections();
   historyData = null;
   historyStatus = 'idle';
   historyRange = HISTORY_DEFAULT_RANGE;
@@ -290,12 +307,15 @@ function resetSignedInState() {
   historySection = 'log';
   leagueData = null;
   leagueStatus = 'idle';
+  leagueFailure = null;
   leaguePeriod = LEAGUE_DEFAULT_PERIOD;
   leagueRequestId++;
   panels.history.innerHTML = '';
   swapData = null;
   swapStatus = 'idle';
   swapNotice = null;
+  plansSection = 'vacation';
+  plansSectionsElement.innerHTML = '';
   panels.swaps.innerHTML = '';
   closeDialogs();
   appElement.innerHTML = '';
@@ -306,11 +326,12 @@ function resetSignedInState() {
 }
 
 function closeDialogs() {
-  [dialogElement, vacationDialog, profileDialog, memberDialog, photoDialog].forEach(function (dialog) {
+  [dialogElement, vacationDialog, profileDialog, memberDialog, photoDialog, helpDialog].forEach(function (dialog) {
     if (dialog.open) dialog.close();
   });
   closeAdminDialog();
   closeSwapDialog();
+  closeFeedback(true);
   pendingVacationCancel = null;
   pendingEdit = null;
   pendingEnd = null;
@@ -329,6 +350,7 @@ function enterApp() {
   selectTab('schedule');
   renderVacationPanel();
   refreshProfile();
+  syncWelcome();
   loadSchedule();
 }
 
@@ -424,7 +446,16 @@ function show(html, busy) {
 
 function showResult(result, quiet) {
   if (handleSessionRefusal(result)) return;
-  if (result && result.viewer && typeof result.viewer.roommate_id === 'string') viewer = result.viewer;
+  if (result && result.viewer && typeof result.viewer.roommate_id === 'string') {
+    viewer = result.viewer;
+    syncWelcome();
+  }
+  // The schedule brings the vacation list on the first load, so Who's away needs no second request.
+  if (vacationStatus === 'idle' && isValidVacationList(result)) {
+    vacations = result.vacations;
+    vacationStatus = 'ready';
+    vacationsLoadedAt = Date.now();
+  }
   // A quiet refresh keeps the page as it is unless a good schedule arrives.
   if (quiet && !isValidSchedule(result)) return;
   currentSchedule = isValidSchedule(result) ? result : null;
@@ -457,7 +488,8 @@ function refreshProfile() {
 }
 
 // Navigation only shows and hides sections, so switching is instant. Leaving the schedule marks it settled, so coming
-// back doesn't replay the entrance animation. Only an old schedule or an old vacation list is fetched again.
+// back doesn't replay the entrance animation. Each section fetches its data when first shown or once stale (see
+// showPlansSection and openLeagueIfNeeded).
 function selectTab(tab) {
   if (TABS.indexOf(tab) === -1) return;
   if (!panels.schedule.hidden) panels.schedule.setAttribute('data-settled', 'true');
@@ -473,16 +505,55 @@ function selectTab(tab) {
   if (tab === 'chat') showChat();
   else stopChatPolling();
   if (tab === 'schedule' && currentSchedule && !saving && Date.now() - loadedAt > STALE_AFTER_MS) loadSchedule();
-  if (tab === 'vacation' && vacationStatus === 'ready' && !vacationBusy && Date.now() - vacationsLoadedAt > STALE_AFTER_MS) loadVacations();
-  if (tab === 'swaps' && (swapStatus === 'idle' || (swapStatus === 'ready' && !swapBusy && Date.now() - swapsLoadedAt > STALE_AFTER_MS))) loadSwaps();
+  if (tab === 'plans') showPlansSection(plansSection);
   if (tab === 'history' && historySection === 'league') openLeagueIfNeeded();
   else if (tab === 'history' && (historyStatus === 'idle' || (historyStatus === 'ready' && Date.now() - historyLoadedAt > STALE_AFTER_MS))) loadHistory();
+}
+
+// Plans shows Swaps or Vacation, one at a time. Each section is fetched when it is shown:
+// Swaps on first use or once stale, Vacation only once stale (it normally arrives with the schedule).
+function showPlansSection(section) {
+  plansSection = section;
+  plansSectionsElement.innerHTML = renderPlansSections(section);
+  panels.swaps.hidden = section !== 'swaps';
+  panels.vacation.hidden = section !== 'vacation';
+  if (section === 'vacation' && vacationStatus === 'ready' && !vacationBusy && Date.now() - vacationsLoadedAt > STALE_AFTER_MS) loadVacations();
+  if (section === 'swaps' && (swapStatus === 'idle' || (swapStatus === 'ready' && !swapBusy && Date.now() - swapsLoadedAt > STALE_AFTER_MS))) loadSwaps();
 }
 
 function showBetaNoticeOnce() {
   if (readStored(BETA_STORAGE_KEY) === 'dismissed') return;
   betaNotice.innerHTML = renderBetaNotice();
   betaNotice.hidden = false;
+}
+
+// The welcome card is for a member's first visit: after the sign-in and any required password change, until it is
+// dismissed. The key holds the environment and the member, so another member or another environment sees it again.
+let welcomeDismissed = '';
+
+function welcomeKey() {
+  return 'chorenest-welcome:' + (pageElement.getAttribute('data-environment') || '') + ':' + viewer.roommate_id;
+}
+
+function syncWelcome() {
+  const show = Boolean(viewer) && typeof viewer.roommate_id === 'string' && viewer.must_change_password !== true &&
+    readStored(welcomeKey()) !== 'dismissed' && welcomeDismissed !== welcomeKey();
+  if (show && welcomeCard.hidden) welcomeCard.innerHTML = renderWelcomeCard(viewer);
+  welcomeCard.hidden = !show;
+}
+
+function dismissWelcome() {
+  if (!viewer) return;
+  welcomeDismissed = welcomeKey();
+  writeStored(welcomeKey(), 'dismissed');
+  welcomeCard.innerHTML = '';
+  welcomeCard.hidden = true;
+}
+
+function openHelp() {
+  if (profileDialog.open) profileDialog.close();
+  helpDialog.innerHTML = renderHelpDialog();
+  if (!helpDialog.open) helpDialog.showModal();
 }
 
 function dismissBetaNotice() {
@@ -562,7 +633,6 @@ function submitClean() {
     .markCleaned(request);
 }
 
-// A tap can land on an icon inside a button, so the click is traced back to the element that carries the attribute.
 // What google.script.run reported when a call failed (for example "Authorization is required" or a script error), in the
 // browser console for DevTools. A short plain message only: never a token, a password or the request.
 function logClientFailure(action, error) {
@@ -570,6 +640,7 @@ function logClientFailure(action, error) {
   console.error('ChoreNest: ' + action + ' failed: ' + String(error && error.message ? error.message : error).slice(0, 200));
 }
 
+// A tap can land on an icon inside a button, so trace the click back to the element that carries the attribute.
 function carrier(event, selector) {
   const target = event.target;
   if (!target) return null;
@@ -846,7 +917,7 @@ function refreshAvatars() {
 // ---------- the Clean League (the Leaderboard section of History; read-only) ----------
 
 function leagueView() {
-  return { status: leagueStatus === 'idle' ? 'loading' : leagueStatus, period: leaguePeriod, data: leagueData };
+  return { status: leagueStatus === 'idle' ? 'loading' : leagueStatus, period: leaguePeriod, data: leagueData, failure: leagueFailure };
 }
 
 function loadLeague() {
@@ -859,6 +930,7 @@ function loadLeague() {
       if (epoch !== sessionEpoch || requestId !== leagueRequestId || handleSessionRefusal(result)) return;
       leagueData = isValidLeaderboard(result) && result.period === leaguePeriod ? result : null;
       leagueStatus = leagueData ? 'ready' : 'error';
+      leagueFailure = leagueData ? null : result;
       leagueLoadedAt = Date.now();
       if (leagueData) leagueData.entries.forEach(function (entry) {
         setAvatarFor(entry.roommate.roommate_id, entry.roommate.avatar);
@@ -869,6 +941,7 @@ function loadLeague() {
       if (epoch !== sessionEpoch || requestId !== leagueRequestId) return;
       leagueData = null;
       leagueStatus = 'network';
+      leagueFailure = null;
       renderHistoryView();
     })
     .getLeaderboard({ token: sessionToken(), period: leaguePeriod });
@@ -1234,7 +1307,7 @@ function paintChatList(mode) {
 
 function paintChatComposer() {
   const status = document.getElementById('chat-status');
-  if (status) status.innerHTML = renderChatNotice(chat.notice);
+  if (status) status.innerHTML = chat.notice ? renderNotice(chat.notice) : '';
   const send = document.getElementById('chat-send');
   if (send) send.disabled = chat.sending;
 }
@@ -1493,6 +1566,7 @@ panels.chat.addEventListener('click', function (event) {
   if (action === 'chat-delete') askDeleteChat(messageId);
   if (action === 'chat-delete-confirm') confirmDeleteChat();
   if (action === 'chat-delete-cancel') cancelDeleteChat();
+  if (action === 'open-feedback') openFeedback();
 });
 
 // Pressing an emoji or the emoji button must not take focus from the message box (that would close a phone keyboard and lose the cursor).
@@ -1874,7 +1948,7 @@ function confirmCancelVacation() {
 // ---------- admin section (the server checks the ADMIN role on every call) ----------
 
 function adminView() {
-  return { section: adminSection, status: adminStatus === 'idle' ? 'loading' : adminStatus, accounts: adminAccounts || [], notice: adminNotice, monitoring: monitoringView() };
+  return { section: adminSection, status: adminStatus === 'idle' ? 'loading' : adminStatus, accounts: adminAccounts || [], notice: adminNotice, monitoring: monitoringView(), feedback: feedbackAdminView() };
 }
 
 function renderAdminView() {
@@ -1896,7 +1970,7 @@ function openAdmin() {
   scrollElement.setAttribute('data-view', 'admin');
   document.documentElement.setAttribute('data-view', 'admin');
   adminNotice = null;
-  resetMonitoring();
+  resetAdminSections();
   loadAccounts();
 }
 
@@ -1905,7 +1979,7 @@ function leaveAdminForbidden() {
   closeAdminDialog();
   adminAccounts = null;
   adminStatus = 'idle';
-  resetMonitoring();
+  resetAdminSections();
   panels.admin.innerHTML = '';
   if (viewer) viewer = Object.assign({}, viewer, { role: 'ROOMMATE' });
   refreshProfile();
@@ -1937,17 +2011,168 @@ function loadAccounts() {
     .adminListAccounts({ token: sessionToken() });
 }
 
+// ---------- feedback (the form for everyone; the list and its status for admins, checked by the server on every call) ----------
+
+/** The page the button was pressed on: the current section, as the server stores it. */
+function feedbackPage() {
+  return scrollElement.getAttribute('data-view') || 'schedule';
+}
+
+function showFeedbackDialog() {
+  feedbackDialog.innerHTML = renderFeedbackDialog(Object.assign({ version: pageElement.getAttribute('data-app-version') || '' }, feedback));
+  if (!feedbackDialog.open) feedbackDialog.showModal();
+}
+
+function openFeedback() {
+  if (!viewer || (feedback && feedback.status === 'sending')) return;
+  feedback = { status: 'editing', category: 'bug', text: '', page: feedbackPage(), error: '' };
+  showFeedbackDialog();
+}
+
+/** Closes the form and drops the draft. While a report is being sent it stays open, unless the session ended (`force`). */
+function closeFeedback(force) {
+  if (feedback && feedback.status === 'sending' && !force) return;
+  feedback = null;
+  feedbackDialog.innerHTML = '';
+  if (feedbackDialog.open) feedbackDialog.close();
+}
+
+function pickFeedbackCategory(category) {
+  if (!feedback || feedback.status !== 'editing' || !FEEDBACK_CATEGORY_OPTIONS.some(function (option) { return option.id === category; })) return;
+  feedback.text = valueOf('feedback-text');
+  feedback.category = category;
+  showFeedbackDialog();
+}
+
+function sendFeedback() {
+  if (!feedback || feedback.status !== 'editing') return;
+  feedback.text = valueOf('feedback-text');
+  feedback.error = '';
+  const length = Array.from(feedback.text.trim()).length;
+  if (length === 0 || length > FEEDBACK_MAX_CHARS) {
+    feedback.error = feedbackMessage(length === 0 ? 'MESSAGE_EMPTY' : 'MESSAGE_TOO_LONG');
+    showFeedbackDialog();
+    return;
+  }
+  feedback.status = 'sending';
+  showFeedbackDialog();
+  const epoch = sessionEpoch;
+  const failed = function (text) {
+    if (epoch !== sessionEpoch || !feedback) return;
+    feedback.status = 'editing';
+    feedback.error = text;
+    showFeedbackDialog();
+  };
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || handleSessionRefusal(result) || !feedback) return;
+      if (result && result.ok === true) {
+        feedback.status = 'sent';
+        feedback.text = '';
+        showFeedbackDialog();
+        return;
+      }
+      const code = errorCodeOf(result);
+      failed(code ? withReference(feedbackMessage(code), result) : FEEDBACK_UNCONFIRMED);
+    })
+    .withFailureHandler(function () {
+      failed(FEEDBACK_UNCONFIRMED);
+    })
+    .submitFeedback({ token: sessionToken(), category: feedback.category, message: feedback.text, page: feedback.page, app_version: pageElement.getAttribute('data-app-version') || '' });
+}
+
+function newFeedbackAdmin() {
+  return { status: 'idle', items: [], filter: 'open', busyId: '', notice: null };
+}
+
+function feedbackAdminView() {
+  return Object.assign({}, feedbackAdmin, { status: feedbackAdmin.status === 'idle' ? 'loading' : feedbackAdmin.status });
+}
+
+function setFeedbackFilter(filter) {
+  if (filter !== 'open' && filter !== 'resolved') return;
+  feedbackAdmin.filter = filter;
+  feedbackAdmin.notice = null;
+  renderAdminView();
+}
+
+function loadFeedbackAdmin(keepNotice) {
+  const requestId = ++feedbackRequestId;
+  const epoch = sessionEpoch;
+  if (!keepNotice) feedbackAdmin.notice = null;
+  if (feedbackAdmin.status !== 'ready') feedbackAdmin.status = 'loading';
+  renderAdminView();
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || requestId !== feedbackRequestId || handleSessionRefusal(result)) return;
+      if (errorCodeOf(result) === 'FORBIDDEN') {
+        leaveAdminForbidden();
+        return;
+      }
+      if (isValidFeedbackList(result)) {
+        feedbackAdmin.items = result.feedback;
+        feedbackAdmin.status = 'ready';
+      } else {
+        feedbackAdmin.status = 'error';
+      }
+      renderAdminView();
+    })
+    .withFailureHandler(function () {
+      if (epoch !== sessionEpoch || requestId !== feedbackRequestId) return;
+      feedbackAdmin.status = 'network';
+      renderAdminView();
+    })
+    .adminListFeedback({ token: sessionToken() });
+}
+
+/** Resolves or reopens one report. Its card is replaced by what the server answers; a report that is gone reloads the list. */
+function setFeedbackStatus(feedbackId, status) {
+  if (feedbackAdmin.busyId || (status !== 'open' && status !== 'resolved')) return;
+  if (!feedbackAdmin.items.some(function (item) { return item.feedback_id === feedbackId; })) return;
+  feedbackAdmin.busyId = feedbackId;
+  feedbackAdmin.notice = null;
+  renderAdminView();
+  const epoch = sessionEpoch;
+  const finish = function (notice, reload) {
+    feedbackAdmin.busyId = '';
+    feedbackAdmin.notice = notice;
+    if (reload) loadFeedbackAdmin(true);
+    else renderAdminView();
+  };
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
+      const code = errorCodeOf(result);
+      if (code === 'FORBIDDEN') {
+        leaveAdminForbidden();
+        return;
+      }
+      if (result && result.ok === true && isValidFeedbackItem(result.feedback)) {
+        feedbackAdmin.items = feedbackAdmin.items.map(function (item) { return item.feedback_id === feedbackId ? result.feedback : item; });
+        finish({ kind: 'success', text: status === 'resolved' ? 'Marked as resolved.' : 'Reopened.' }, false);
+        return;
+      }
+      finish({ kind: 'error', text: withReference(code ? feedbackMessage(code) : FEEDBACK_STATUS_UNCONFIRMED, result) }, code === 'FEEDBACK_NOT_FOUND');
+    })
+    .withFailureHandler(function () {
+      if (epoch === sessionEpoch) finish({ kind: 'info', text: FEEDBACK_STATUS_UNCONFIRMED }, true);
+    })
+    .adminSetFeedbackStatus({ token: sessionToken(), feedback_id: feedbackId, status: status });
+}
+
 // ---------- monitoring (a section of the admin panel; the server checks the ADMIN role on every call) ----------
 
 function newMonitor() {
   return { status: 'idle', data: null, code: '', reference: '', notice: null, range: MONITOR_DEFAULT_RANGE, from: '', to: '', operation: '', filtersOpen: false, health: { status: 'idle', data: null, reference: '' } };
 }
 
-function resetMonitoring() {
+function resetAdminSections() {
   adminSection = 'household';
   monitor = newMonitor();
   monitorRequestId++;
   healthRequestId++;
+  feedbackAdmin = newFeedbackAdmin();
+  feedbackRequestId++;
 }
 
 function monitoringView() {
@@ -1955,9 +2180,10 @@ function monitoringView() {
 }
 
 function showAdminSection(section) {
-  if (section !== 'household' && section !== 'monitoring') return;
+  if (section !== 'household' && section !== 'feedback' && section !== 'monitoring') return;
   adminSection = section;
   renderAdminView();
+  if (section === 'feedback' && feedbackAdmin.status === 'idle') loadFeedbackAdmin();
   if (section === 'monitoring' && monitor.status === 'idle') loadMonitoring();
 }
 
@@ -2262,6 +2488,12 @@ appElement.addEventListener('click', function (event) {
   if (action === 'photo-dismiss') dismissPhotoPrompt();
 });
 
+plansSectionsElement.addEventListener('click', function (event) {
+  const section = carrier(event, '[data-section]');
+  const picked = section ? section.getAttribute('data-section') : null;
+  if (PLANS_SECTIONS.some(function (option) { return option.id === picked; }) && picked !== plansSection) showPlansSection(picked);
+});
+
 panels.vacation.addEventListener('click', function (event) {
   const action = actionOf(event);
   if (action === 'plan-vacation') planVacation();
@@ -2280,6 +2512,22 @@ panels.swaps.addEventListener('click', function (event) {
   if (action === 'swap-accept') askSwap('accept', swapId);
   if (action === 'swap-decline') askSwap('decline', swapId);
   if (action === 'swap-cancel') askSwap('cancel', swapId);
+});
+
+feedbackButton.addEventListener('click', openFeedback);
+
+feedbackDialog.addEventListener('click', function (event) {
+  const action = actionOf(event);
+  const source = carrier(event, '[data-action]');
+  if (action === 'feedback-category') pickFeedbackCategory(source.getAttribute('data-category'));
+  if (action === 'feedback-send') sendFeedback();
+  if (action === 'feedback-close') closeFeedback();
+});
+
+// Escape closes the form, but not while a report is being sent.
+feedbackDialog.addEventListener('cancel', function (event) {
+  if (event.preventDefault) event.preventDefault();
+  closeFeedback();
 });
 
 swapDialog.addEventListener('click', function (event) {
@@ -2349,6 +2597,19 @@ tabsElement.addEventListener('click', function (event) {
   selectTab(button ? button.getAttribute('data-tab') : null);
 });
 
+welcomeCard.addEventListener('click', function (event) {
+  const action = actionOf(event);
+  if (action === 'welcome-help') {
+    dismissWelcome();
+    openHelp();
+  }
+  if (action === 'dismiss-welcome') dismissWelcome();
+});
+
+helpDialog.addEventListener('click', function (event) {
+  if (event.target === helpDialog || actionOf(event) === 'help-close') helpDialog.close();
+});
+
 betaNotice.addEventListener('click', function (event) {
   if (actionOf(event) === 'dismiss-beta') dismissBetaNotice();
 });
@@ -2364,6 +2625,7 @@ profileDialog.addEventListener('click', function (event) {
   const action = actionOf(event);
   if (action === 'close-profile') profileDialog.close();
   if (action === 'open-admin') openAdmin();
+  if (action === 'open-help') openHelp();
   if (action === 'open-member') openMember(carrier(event, '[data-action]').getAttribute('data-roommate-id'));
   if (action === 'sign-out') signOut();
 });
@@ -2398,6 +2660,9 @@ panels.admin.addEventListener('click', function (event) {
   const source = carrier(event, '[data-action]');
   const roommateId = source ? source.getAttribute('data-roommate-id') : null;
   if (action === 'admin-section') showAdminSection(source.getAttribute('data-section'));
+  if (action === 'feedback-filter') setFeedbackFilter(source.getAttribute('data-filter'));
+  if (action === 'feedback-retry') loadFeedbackAdmin();
+  if (action === 'feedback-status') setFeedbackStatus(source.getAttribute('data-feedback-id'), source.getAttribute('data-status'));
   if (action === 'monitor-range') setMonitoringFilter('range', source.getAttribute('data-range'));
   if (action === 'monitor-refresh') loadMonitoring();
   if (action === 'monitor-filters') toggleMonitoringFilters();

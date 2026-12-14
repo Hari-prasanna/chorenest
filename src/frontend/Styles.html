@@ -153,8 +153,8 @@
     --neutral-bg: #252528;
     --neutral-text: #d0ccc3;
     --note-bg: #1b1b1d;
-    --tab-active-bg: #2b2512;
-    --tab-active-text: #f7d062;
+    --tab-active-bg: #f5c542; /* the solid yellow, so the active tab stands out on the dark bar */
+    --tab-active-text: #141210;
 
     --success-bg: #14301c;
     --success-text: #9fdcab;
@@ -259,7 +259,7 @@
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 var(--gutter) 96px; /* room for the fixed bar on phones */
+    padding: 0 var(--gutter) 148px; /* room for the fixed bar on phones, and the feedback button above it */
   }
 
   /* Header */
@@ -406,7 +406,6 @@
   .theme-toggle button[aria-pressed="true"] {
     background: var(--solid);
     color: var(--on-solid);
-    font-weight: var(--weight-bold);
   }
 
   /* Section navigation: a bottom bar on phones, a pill row under the header on wider screens */
@@ -447,9 +446,9 @@
     border-radius: var(--radius-pill);
   }
 
+  /* Active states change colour, not weight, so labels never shift */
   .tab[aria-current="page"] {
     color: var(--text);
-    font-weight: var(--weight-bold);
   }
 
   .tab[aria-current="page"] .tab-icon {
@@ -478,6 +477,62 @@
   .beta-notice p {
     flex: 1 1 16rem;
     margin: 0;
+  }
+
+  .welcome-text p {
+    flex: none;
+    margin: 0 0 var(--space-1);
+  }
+
+  .welcome-list {
+    margin: 0 0 var(--space-1);
+    padding-left: var(--space-5);
+  }
+
+  .welcome-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .welcome-actions .button {
+    min-height: var(--tap);
+  }
+
+  /* Help & Guide: one folded card per topic */
+  .help-body > .field-hint {
+    margin: 0 0 var(--space-3);
+  }
+
+  .card.help-topic {
+    margin-bottom: var(--space-2);
+    padding: 0 var(--space-4);
+  }
+
+  .help-topic summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-weight: var(--weight-bold);
+    cursor: pointer;
+  }
+
+  .help-list {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding-bottom: var(--space-3);
+  }
+
+  .help-list dt {
+    font-weight: var(--weight-bold);
+    font-size: var(--fs-sm);
+  }
+
+  .help-list dd {
+    margin: var(--space-1) 0 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
   }
 
   .panel-title {
@@ -1098,7 +1153,8 @@
     cursor: pointer;
   }
 
-  html[data-keyboard="open"] .tabs {
+  html[data-keyboard="open"] .tabs,
+  html[data-keyboard="open"] .feedback-fab {
     display: none;
   }
 
@@ -1649,11 +1705,6 @@
     margin-top: var(--space-3);
   }
 
-  .vacation-note {
-    margin: var(--space-3) 0 0;
-    color: var(--muted);
-  }
-
   /* "Who's away" on the Schedule page */
   .away-card {
     padding: var(--space-3) var(--space-4);
@@ -1725,7 +1776,8 @@
     margin-top: var(--space-4);
   }
 
-  .field label {
+  .field label,
+  .field .field-label {
     color: var(--muted);
     font-size: var(--fs-sm);
     font-weight: var(--weight-medium);
@@ -2246,6 +2298,53 @@
     border-top: var(--border-width) solid var(--border);
   }
 
+  .cell-label {
+    display: none;
+  }
+
+  /* Phones: each operation is a block, its name on top and five labelled figures below, instead of a six-column scroll */
+  @media (max-width: 639px) {
+    .monitor-ops thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .monitor-ops,
+    .monitor-ops tbody {
+      display: block;
+    }
+
+    .monitor-ops tr {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-2) var(--space-3);
+      padding: var(--space-3) var(--space-4);
+    }
+
+    .monitor-ops th,
+    .monitor-ops td,
+    .monitor-ops th:first-child,
+    .monitor-ops td:first-child,
+    .monitor-ops th:last-child,
+    .monitor-ops td:last-child {
+      display: block;
+      padding: 0;
+    }
+
+    .monitor-ops tbody th {
+      grid-column: 1 / -1;
+    }
+
+    .monitor-ops .cell-label {
+      display: block;
+      color: var(--muted);
+      font-size: var(--fs-xs);
+    }
+  }
+
   .monitor-events,
   .health-list {
     display: grid;
@@ -2286,8 +2385,7 @@
   /* Monitoring controls are neutral and 44px tall: the one yellow action on the page is Run health checks */
   .monitor-filters .filter-bar .chip,
   .monitor-filters .button-small,
-  .monitor-actions .button-small,
-  .segmented-quiet .segment {
+  .monitor-actions .button-small {
     min-height: var(--tap);
   }
 
@@ -2302,8 +2400,25 @@
     padding: 2px;
   }
 
+  /* Three sections fit a 375px phone */
+  .segmented-quiet {
+    max-width: 100%;
+  }
+
+  .segmented-quiet .segment {
+    padding-inline: var(--space-3);
+    gap: 4px;
+  }
+
   .segmented-quiet .segment[aria-pressed="true"] {
     box-shadow: inset 0 0 0 var(--border-width) var(--text);
+  }
+
+  /* The labels carry the meaning; below 400px the three sections need the room more than the icons */
+  @media (max-width: 399px) {
+    .segmented-quiet .segment .icon {
+      display: none;
+    }
   }
 
   .monitor-event-meta,
@@ -2438,7 +2553,6 @@
     border-color: var(--solid);
     background: var(--solid);
     color: var(--on-solid);
-    font-weight: var(--weight-bold);
   }
 
   /* History / Leaderboard switch */
@@ -2451,11 +2565,25 @@
     background: var(--surface);
   }
 
+  /* The Plans switch spans the width, so both halves are easy to hit on a phone */
+  .plans-sections {
+    margin-bottom: var(--space-3);
+  }
+
+  .segmented-fill {
+    display: flex;
+  }
+
+  .segmented-fill .segment {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
   .segment {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 38px;
+    min-height: var(--tap);
     padding: var(--space-1) var(--space-4);
     border: 0;
     border-radius: var(--radius-pill);
@@ -2469,7 +2597,77 @@
   .segment[aria-pressed="true"] {
     background: var(--solid);
     color: var(--on-solid);
-    font-weight: var(--weight-bold);
+  }
+
+  /* Feedback: a round button over the page (above the section bar on phones), its dialog and the admin list.
+     In Chat the button is part of the page head instead, so it never covers the composer. */
+  .feedback-fab {
+    position: fixed;
+    right: var(--space-4);
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    border: var(--border-width) solid transparent;
+    border-radius: var(--radius-pill);
+    background: var(--solid);
+    color: var(--on-solid);
+    box-shadow: var(--shadow-raised);
+    cursor: pointer;
+  }
+
+  .feedback-fab[hidden],
+  html[data-view="chat"] .feedback-fab {
+    display: none;
+  }
+
+  .chat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .feedback-categories {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .feedback-categories .segment {
+    justify-content: center;
+    min-height: var(--tap);
+    border: var(--border-width) solid var(--border);
+    background: var(--surface);
+  }
+
+  .feedback-categories .segment[aria-pressed="true"] {
+    border-color: var(--solid);
+    background: var(--solid);
+    color: var(--on-solid);
+  }
+
+  .feedback-text {
+    resize: vertical;
+    line-height: 1.4;
+  }
+
+  .feedback-body .field {
+    text-align: left;
+  }
+
+  .feedback-filter .chip {
+    min-height: var(--tap);
+  }
+
+  .feedback-message {
+    margin: var(--space-3) 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   /* The Clean League: a compact podium, then every roommate's standing */
@@ -2790,6 +2988,7 @@
   .chat-delete:focus-visible,
   .photo-tile:focus-visible,
   .segment:focus-visible,
+  .feedback-fab:focus-visible,
   .podium-card:focus-visible,
   .league-row:focus-visible,
   .avatar-choice:focus-visible,
@@ -2797,6 +2996,7 @@
   .password-toggle:focus-visible,
   .link-button:focus-visible,
   .role-option:focus-within,
+  .help-topic summary:focus-visible,
   .impact summary:focus-visible {
     outline: 3px solid var(--focus);
     outline-offset: 2px;
@@ -2963,6 +3163,8 @@
     }
 
     .profile {
+      justify-content: center;
+      min-width: var(--tap);
       padding: var(--space-1);
     }
 
@@ -3008,7 +3210,12 @@
     }
 
     .scroll {
-      padding-bottom: 64px;
+      padding-bottom: 112px; /* room for the feedback button */
+    }
+
+    .feedback-fab {
+      right: var(--space-6);
+      bottom: var(--space-6);
     }
 
     .scroll[data-view="chat"] {

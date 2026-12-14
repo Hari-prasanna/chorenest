@@ -4,12 +4,17 @@ const { person } = require('./support/mock');
 
 // Signed in as Hari, whose turn is current in the mocked schedule.
 const HARI = 'Hari';
-const TABS = ['schedule', 'vacation', 'swaps', 'history'];
+const TABS = ['schedule', 'plans', 'history'];
 // A loaded page has asked for the schedule, then once for the household vacations.
 const LOADED = ['getRotationSchedule', 'listVacations'];
 const callNames = async (page) => (await calls(page)).map((call) => call.name);
 const panel = (page, name) => page.locator(`#panel-${name}`);
 const tab = (page, name) => page.locator(`.tab[data-tab="${name}"]`);
+// Swaps and Vacation are sections of the Plans tab: open the tab, then the section.
+const openSection = async (page, section) => {
+  await tab(page, 'plans').click();
+  await page.locator(`#plans-sections .segment[data-section="${section}"]`).click();
+};
 
 test.describe('tab navigation', () => {
   test('switching tabs is instant, sends nothing, and replays no animation', async ({ page }, testInfo) => {
@@ -18,7 +23,7 @@ test.describe('tab navigation', () => {
     await page.waitForTimeout(700); // the first entrance animation finishes
     await expect.poll(() => callNames(page)).toEqual(LOADED);
 
-    for (const name of ['vacation', 'swaps', 'history', 'schedule', 'history', 'schedule']) {
+    for (const name of ['plans', 'history', 'schedule', 'history', 'schedule']) {
       const timing = await page.evaluate(async (target) => {
         const start = performance.now();
         document.querySelector(`.tab[data-tab="${target}"]`).click();
@@ -34,8 +39,37 @@ test.describe('tab navigation', () => {
       await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
       await expectHealthyLayout(page, `tab ${name}`);
     }
-    expect(await callNames(page), 'switching only loads Swaps and History, once each').toEqual([...LOADED, 'listSwaps', 'listCleaningHistory']);
+    expect(await callNames(page), 'switching only loads History, once').toEqual([...LOADED, 'listCleaningHistory']);
     await shot(page, testInfo, 'schedule-default');
+    expect(problems).toEqual([]);
+  });
+
+  test('Plans switches between Vacation and Swaps, remembers the section and loads Swaps once', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: HARI });
+    await expect(page.locator('.hero')).toBeVisible();
+    await tab(page, 'plans').click();
+    const switcher = page.locator('#plans-sections .segment');
+    await expect(switcher).toHaveText(['Vacation', 'Swaps']);
+    await expect(switcher.nth(0)).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel(page, 'vacation')).toBeVisible();
+    await expect(panel(page, 'swaps')).toBeHidden();
+    for (const button of await switcher.all()) expect((await button.boundingBox()).height, 'a 44px tap target').toBeGreaterThanOrEqual(44);
+    await expectHealthyLayout(page, 'plans vacation');
+
+    await switcher.nth(1).click();
+    await expect(switcher.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel(page, 'swaps')).toBeVisible();
+    await expect(panel(page, 'vacation')).toBeHidden();
+    await expect(panel(page, 'swaps').getByRole('heading', { name: 'Swaps' })).toBeVisible();
+    await expectHealthyLayout(page, 'plans swaps');
+    await shot(page, testInfo, 'plans-swaps');
+
+    await tab(page, 'history').click();
+    await tab(page, 'plans').click();
+    await expect(panel(page, 'swaps'), 'the section you left is the one you come back to').toBeVisible();
+    await switcher.nth(0).click();
+    await switcher.nth(1).click();
+    expect(await callNames(page), 'switching sections sends nothing; Swaps load once, on first use').toEqual([...LOADED, 'listSwaps', 'listCleaningHistory']);
     expect(problems).toEqual([]);
   });
 
@@ -45,7 +79,7 @@ test.describe('tab navigation', () => {
     const { problems } = await openApp(page, { as: HARI });
     await expect(page.locator('.hero')).toBeVisible();
     await page.waitForTimeout(700); // the first entrance animation finishes
-    for (const name of ['vacation', 'swaps', 'history', 'schedule']) {
+    for (const name of ['plans', 'history', 'schedule']) {
       for (const part of ['.tab-icon', 'span:not(.tab-icon)']) {
         const inner = tab(page, 'schedule' === name ? 'history' : 'schedule').locator(part);
         await inner.click(); // leave first, so every tap below is a real switch
@@ -88,7 +122,7 @@ test.describe('household vacations', () => {
 
   test('the Vacation tab shows every roommate’s vacation inline, grouped as Away now, Upcoming and Recently back', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     const overview = panel(page, 'vacation');
     await expect(overview.getByRole('heading', { name: 'Vacations' })).toBeVisible();
     await expect(page.locator('#vacation-dialog')).toBeHidden();
@@ -122,6 +156,15 @@ test.describe('household vacations', () => {
     expect(problems).toEqual([]);
   });
 
+  test('vacations that come with the schedule need no second request at startup', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI, scheduleResponses: [{ ...schedule(), vacations: vacations().vacations }] });
+    await expect(page.locator('.away-card')).toContainText('Away · back');
+    await openSection(page, 'vacation');
+    await expect(card(page, 'Arun').locator('.badge')).toHaveText('Away now');
+    expect(await callNames(page)).toEqual(['getRotationSchedule']);
+    expect(problems).toEqual([]);
+  });
+
   test('"Who’s away" sits under the current turn with real vacation data, and the turn itself is unchanged', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
     const hero = page.locator('.hero');
@@ -151,7 +194,7 @@ test.describe('household vacations', () => {
     await expect(page.locator('#who-select')).toHaveCount(0);
     await expect(page.getByText(/Pick your name|Not verified|Just looking/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Mark as cleaned/ })).toHaveCount(0);
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await expect(panel(page, 'vacation').getByRole('button', { name: /Plan vacation/ })).toBeVisible();
     for (const call of await calls(page)) expect(JSON.stringify(call.args)).not.toContain('roommate_id');
     expect(problems).toEqual([]);
@@ -159,7 +202,7 @@ test.describe('household vacations', () => {
 
   test('Plan vacation opens a focused form that fits the screen, and the overview confirms the save', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await panel(page, 'vacation').getByRole('button', { name: /Plan vacation/ }).click();
     const dialog = page.locator('#vacation-dialog');
     await expect(dialog).toBeVisible();
@@ -188,7 +231,7 @@ test.describe('household vacations', () => {
     const { problems } = await openApp(page, { as: HARI, vacationsResponse: { ok: false, error: { code: 'DATABASE_NOT_SET_UP', message: 'Secret server detail' } } });
     await expect(page.locator('.away-card')).toContainText('Couldn’t load vacations.');
     await expect(page.locator('.hero')).toContainText('Hari');
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await expect(panel(page, 'vacation').getByRole('heading', { name: 'Couldn’t load vacations' })).toBeVisible();
     await expect(page.locator('body')).not.toContainText('Secret server detail');
     await expectHealthyLayout(page, 'vacation error');
@@ -206,7 +249,7 @@ test.describe('household vacations', () => {
 
   test('a network failure while loading vacations asks to check the connection', async ({ page }) => {
     await openApp(page, { as: HARI, vacationsResponse: { __network: true } });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await expect(panel(page, 'vacation')).toContainText('Check your connection and try again.');
     await expect(panel(page, 'vacation').getByRole('button', { name: 'Try again' })).toBeVisible();
   });
@@ -220,7 +263,7 @@ test.describe('changing a vacation', () => {
 
   test('Edit dates opens a filled form; saving refreshes the overview and the schedule without blanking it', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     const hari = await listed(page, 'v1');
     await card(page, 'Hari').getByRole('button', { name: 'Edit dates' }).click();
     const dialog = page.locator('#vacation-dialog');
@@ -245,14 +288,14 @@ test.describe('changing a vacation', () => {
     await expect(page.locator('.hero')).toBeVisible();
     const [sent] = (await calls(page, 'updateVacation')).map((call) => call.args[0]);
     expect(sent).toEqual({ token: 'token-Hari', vacation_id: 'v1', start_date: '2027-04-01', return_date: '2027-04-06', seen_start: hari.start_date, seen_return: hari.return_date });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await expect(panel(page, 'vacation').locator('.notice-success')).toContainText('Vacation dates updated.');
     expect(problems).toEqual([]);
   });
 
   test('a started vacation keeps its first day away, and I’m back ends it today after a confirmation', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: ARUN });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     const arun = card(page, 'Arun');
     await expect(arun.getByRole('button', { name: 'Delete vacation' }), 'it already skipped a turn').toHaveCount(0);
     await arun.getByRole('button', { name: 'Edit dates' }).click();
@@ -277,7 +320,7 @@ test.describe('changing a vacation', () => {
 
   test('Delete asks first with Keep it focused, sends only the vacation, and a refusal is explained', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await card(page, 'Hari').getByRole('button', { name: 'Delete vacation' }).click();
     const dialog = page.locator('#vacation-dialog');
     await expect(dialog.getByRole('heading', { name: 'Delete this vacation?' })).toBeVisible();
@@ -307,7 +350,7 @@ test.describe('changing a vacation', () => {
 
   test('a conflict with the current turn is explained in the form; a stale page reloads the list', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI, responses: { updateVacation: { ok: false, error: { code: 'VACATION_TURN_CONFLICT', message: 'Secret detail' } } } });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await card(page, 'Hari').getByRole('button', { name: 'Edit dates' }).click();
     const dialog = page.locator('#vacation-dialog');
     await page.fill('#vacation-start', '2027-04-01');
@@ -331,7 +374,7 @@ test.describe('changing a vacation', () => {
 
   test('I’m back that would change a processed turn is explained in the dialog, and nothing changes', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: 'Arun', responses: { endVacation: { ok: false, error: { code: 'VACATION_SKIP_RECORDED' } } } });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await card(page, 'Arun').getByRole('button', { name: 'I’m back' }).click();
     const dialog = page.locator('#vacation-dialog');
     await expect(dialog).toContainText('Turns that are already done or skipped stay as they are.');
@@ -348,7 +391,7 @@ test.describe('changing a vacation', () => {
 
   test('impossible dates are caught before anything is sent', async ({ page }) => {
     await openApp(page, { as: HARI });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await card(page, 'Hari').getByRole('button', { name: 'Edit dates' }).click();
     const dialog = page.locator('#vacation-dialog');
     await page.fill('#vacation-start', '2027-04-06');
@@ -465,7 +508,7 @@ test.describe('themes', () => {
     await expect.poll(background).not.toBe(lightBackground);
     await expectHealthyLayout(page, 'dark');
     await shot(page, testInfo, 'schedule-dark');
-    await tab(page, 'swaps').click();
+    await openSection(page, 'swaps');
     await shot(page, testInfo, 'swaps-dark');
 
     await page.reload();
@@ -503,6 +546,7 @@ test.describe('themes', () => {
       });
       const centre = (top, bottom) => (top + bottom) / 2;
       expect(Math.abs(centre(layout.brandTop, layout.brandBottom) - centre(layout.toggleTop, layout.toggleBottom)), theme + ': one row').toBeLessThan(6);
+      expect(Math.min(layout.profileRight - layout.profileLeft, layout.profileBottom - layout.profileTop), theme + ': the profile button is a 44px target').toBeGreaterThanOrEqual(44);
       expect(Math.abs(centre(layout.toggleTop, layout.toggleBottom) - centre(layout.profileTop, layout.profileBottom)), theme + ': one row').toBeLessThan(6);
       expect(layout.brandRight, theme + ': the brand ends before the controls').toBeLessThanOrEqual(layout.toggleLeft);
       expect(layout.toggleRight, theme + ': the theme button is left of the profile').toBeLessThanOrEqual(layout.profileLeft + 0.5);
@@ -956,7 +1000,7 @@ test.describe('history', () => {
 test.describe('swaps', () => {
   test('the Swaps tab shows the request asked of me and the explanation', async ({ page }, testInfo) => {
     const { problems } = await openApp(page); // Jijo
-    await tab(page, 'swaps').click();
+    await openSection(page, 'swaps');
     const swaps = panel(page, 'swaps');
     await expect(swaps).toContainText('Nothing changes until they accept');
     await expect(swaps.locator('.account-card')).toHaveCount(1);
@@ -973,7 +1017,7 @@ test.describe('swaps', () => {
 
   test('requesting a swap previews the two weekends, then sends the choice and says nothing changes yet', async ({ page }, testInfo) => {
     const { problems } = await openApp(page);
-    await tab(page, 'swaps').click();
+    await openSection(page, 'swaps');
     await panel(page, 'swaps').getByRole('button', { name: 'Request a swap' }).click();
     const dialog = page.locator('#swap-dialog');
     await expect(dialog.getByLabel('Your turn to give away')).toBeFocused();
@@ -996,7 +1040,7 @@ test.describe('swaps', () => {
   test('accepting asks first, then refreshes the schedule without a loading state', async ({ page }) => {
     const { problems } = await openApp(page);
     await expect(page.locator('.hero')).toBeVisible();
-    await tab(page, 'swaps').click();
+    await openSection(page, 'swaps');
     await panel(page, 'swaps').getByRole('button', { name: 'Accept' }).click();
     const dialog = page.locator('#swap-dialog');
     await expect(dialog.getByRole('heading', { name: 'Accept Hari’s swap?' })).toBeVisible();
@@ -1012,7 +1056,7 @@ test.describe('swaps', () => {
 
   test('a stale request is explained in plain words and the list reloads', async ({ page }) => {
     await openApp(page, { responses: { acceptSwap: { ok: false, error: { code: 'SWAP_STALE', message: 'Server detail' } } } });
-    await tab(page, 'swaps').click();
+    await openSection(page, 'swaps');
     await panel(page, 'swaps').getByRole('button', { name: 'Accept' }).click();
     await page.locator('#swap-dialog').getByRole('button', { name: 'Accept swap' }).click();
     await expect(panel(page, 'swaps').locator('.notice')).toContainText('so this swap no longer fits');
@@ -1423,7 +1467,7 @@ test.describe('app shell fits the viewport', () => {
 
     await openApp(page, { as: HARI });
     await page.setViewportSize({ width: 320, height: 360 });
-    await tab(page, 'vacation').click();
+    await openSection(page, 'vacation');
     await panel(page, 'vacation').getByRole('button', { name: /Plan vacation/ }).click();
     const dialog = await page.evaluate(() => {
       const box = document.getElementById('vacation-dialog').getBoundingClientRect();
@@ -1717,10 +1761,22 @@ test.describe('monitoring', () => {
     expect(boxes[2].top).toBeGreaterThan(boxes[0].top + boxes[0].height - 1);
     expect(Math.abs((boxes[0].right - boxes[0].left) - (boxes[1].right - boxes[1].left)), 'the two cards are equally wide').toBeLessThanOrEqual(1);
     expect(boxes[4].right, 'the quiet row spans the width of the cards above it, give or take its padding').toBeLessThanOrEqual(boxes[1].right);
-    // Neutral controls at 44px: the range chips, Filters, Refresh and the Household/Monitoring switch.
+    // Neutral controls at 44px: the range chips, Filters, Refresh and the Household/Feedback/Monitoring switch.
     const targets = await admin.locator('.monitor-filters .chip, .monitor-filters .button-small, .segmented-quiet .segment, .monitor-actions .button-small').evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
-    expect(targets.length, "three range chips, Filters, Refresh, two switch options, Run health checks").toBe(8);
+    expect(targets.length, "three range chips, Filters, Refresh, three switch options, Run health checks").toBe(9);
     expect(Math.min(...targets), 'every Monitoring control is at least 44px tall').toBeGreaterThanOrEqual(44);
+    // The operations table: six columns on wider screens; on phones each operation is a block with labelled figures and no sideways scroll.
+    const ops = admin.locator('.monitor-ops');
+    const wrap = await ops.evaluate((table) => ({ scroll: table.parentElement.scrollWidth, client: table.parentElement.clientWidth }));
+    const labels = ops.locator('tbody tr').first().locator('.cell-label');
+    if (page.viewportSize().width < 640) {
+      expect(wrap.scroll, 'no sideways scroll on a phone').toBeLessThanOrEqual(wrap.client);
+      await expect(labels).toHaveText(['Requests', 'Success', 'Errors', 'Average', 'Slowest']);
+      await expect(labels.first()).toBeVisible();
+    } else {
+      await expect(labels.first()).toBeHidden();
+      await expect(ops.locator('thead th')).toHaveCount(6);
+    }
     const quality = admin.locator('.monitor-quality');
     await expect(quality, 'the notes are folded away at first').not.toHaveAttribute('open', '');
     await expect(quality.locator('summary')).toContainText('About these figures');
@@ -1849,5 +1905,232 @@ test.describe('password recovery', () => {
     await expect(page.getByLabel('Code', { exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Back to sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome home' })).toBeVisible();
+  });
+});
+
+// Feedback: the floating button, the form behind it, and the admin list
+
+test.describe('feedback', () => {
+  const fab = (page) => page.locator('#feedback-button');
+  const feedbackItem = (id, extra = {}) => ({ feedback_id: id, category: 'bug', message: 'The list is empty', page: 'plans', app_version: '1.1.0-dev', status: 'open', created_at: '2026-01-12T09:00:00.000Z', resolved_at: null, author: { roommate_id: 'id-Jijo', name: 'Jijo', avatar: null }, ...extra });
+  const rect = (page, selector) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; }, selector);
+  const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+
+  test('the button is on every signed-in page, 44px, clear of the bar and of the last thing on the page, in both themes', async ({ page }, testInfo) => {
+    const signedOut = await page.context().browser().newPage({ baseURL: testInfo.project.use.baseURL, viewport: page.viewportSize() });
+    await openApp(signedOut, { as: null });
+    await expect(signedOut.locator('#feedback-button')).toBeHidden();
+    await signedOut.close();
+
+    const { problems } = await openApp(page, { as: HARI });
+    await expect(page.locator('.hero')).toBeVisible();
+    for (const theme of ['dark', 'light']) {
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme) await page.locator('#theme-toggle').click();
+      for (const name of ['schedule', 'plans', 'history']) {
+        await tab(page, name).click();
+        await expect(fab(page), `${theme} ${name}`).toBeVisible();
+        const button = await rect(page, '#feedback-button');
+        expect(button.width, 'a 44px target').toBeGreaterThanOrEqual(44);
+        expect(button.height, 'a 44px target').toBeGreaterThanOrEqual(44);
+        expect(button.right, 'inside the screen').toBeLessThanOrEqual(page.viewportSize().width);
+        const bar = await rect(page, '#tabs');
+        if ((await page.locator('#tabs').evaluate((e) => getComputedStyle(e).position)) === 'fixed') expect(overlaps(button, bar), `${theme} ${name}: not over the section bar`).toBe(false);
+        // At the end of the page nothing is left under the button.
+        const covered = await page.evaluate(() => {
+          const scroller = document.getElementById('scroll');
+          scroller.scrollTo(0, scroller.scrollHeight);
+          const fabBox = document.getElementById('feedback-button').getBoundingClientRect();
+          const blocks = Array.from(document.querySelectorAll('main > div:not([hidden]) *')).filter((e) => e.getClientRects().length > 0 && !e.children.length && e.textContent.trim());
+          const hit = blocks.filter((e) => { const r = e.getBoundingClientRect(); return r.left < fabBox.right && fabBox.left < r.right && r.top < fabBox.bottom && fabBox.top < r.bottom; }).length;
+          scroller.scrollTo(0, 0);
+          return hit;
+        });
+        expect(covered, `${theme} ${name}: nothing sits under the button at the end of the page`).toBe(0);
+      }
+    }
+    await shot(page, testInfo, 'feedback-button');
+    expect(problems).toEqual([]);
+  });
+
+  test('on Chat the button gives way to a quiet one in the heading, so the composer is never covered', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI });
+    await expect(page.locator('.hero')).toBeVisible();
+    await tab(page, 'chat').click();
+    await expect(fab(page)).toBeHidden();
+    const inline = page.locator('#panel-chat').getByRole('button', { name: 'Feedback' });
+    await expect(inline).toBeVisible();
+    expect((await inline.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await expectHealthyLayout(page, 'chat with feedback');
+    await inline.click();
+    await expect(page.locator('#feedback-dialog')).toBeVisible();
+    await expect(page.locator('#feedback-dialog')).toContainText('Sent with the page (Chat)');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#feedback-dialog')).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('the button hides while the mobile keyboard is open and returns after', async ({ page }) => {
+    await openApp(page, { as: HARI });
+    await expect(fab(page)).toBeVisible();
+    await page.evaluate(() => document.documentElement.setAttribute('data-keyboard', 'open'));
+    await expect(fab(page)).toBeHidden();
+    await page.evaluate(() => document.documentElement.setAttribute('data-keyboard', 'closed'));
+    await expect(fab(page)).toBeVisible();
+  });
+
+  test('sending: pick a category, write, send; the page and version go with it; empty text is refused; a repeat is safe', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: 'Jijo' });
+    await tab(page, 'plans').click();
+    await fab(page).click();
+    const dialog = page.locator('#feedback-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /^(Bug|Performance|Suggestion|Other)$/ })).toHaveText(['Bug', 'Performance', 'Suggestion', 'Other']);
+    for (const segment of await dialog.locator('.segment').all()) expect((await segment.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect((await dialog.getByRole('button', { name: 'Send', exact: true }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await expect(dialog).toContainText('Sent with the page (Plans) and the app version (');
+    await shot(page, testInfo, 'feedback-form');
+
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(dialog.locator('.form-error')).toBeVisible();
+    expect(await calls(page, 'submitFeedback')).toEqual([]);
+
+    await dialog.getByRole('button', { name: 'Performance' }).click();
+    await dialog.getByLabel('Tell us what happened').fill('The Plans tab is slow to open');
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(dialog).toContainText('Thank you');
+    const sent = await calls(page, 'submitFeedback');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].args[0]).toMatchObject({ token: 'token-Jijo', category: 'performance', message: 'The Plans tab is slow to open', page: 'plans' });
+    expect(Object.keys(sent[0].args[0]).sort()).toEqual(['app_version', 'category', 'message', 'page', 'token']);
+    expect(sent[0].args[0].app_version).toMatch(/^[A-Za-z0-9._-]{1,32}$/);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('a failed send keeps the text so sending again is possible', async ({ page }) => {
+    await openApp(page, { as: 'Jijo', responses: { submitFeedback: { ok: false, error: { code: 'FEEDBACK_RATE_LIMITED', message: 'x' } } } });
+    await fab(page).click();
+    const dialog = page.locator('#feedback-dialog');
+    await dialog.getByLabel('Tell us what happened').fill('Keep this text');
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(dialog.locator('.form-error')).toContainText('You’ve sent a lot of feedback');
+    await expect(dialog.getByLabel('Tell us what happened')).toHaveValue('Keep this text');
+  });
+
+  test('an admin sees Open and Resolved feedback under Manage household and can resolve and reopen', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: HARI, feedback: [feedbackItem('f1'), feedbackItem('f2', { category: 'suggestion', message: 'Add a dark chart', status: 'resolved', resolved_at: '2026-01-13T09:00:00.000Z' })] });
+    await openHousehold(page);
+    const switcher = page.locator('.segment[data-action="admin-section"]');
+    await expect(switcher).toHaveText(['Household', 'Feedback', 'Monitoring']);
+    for (const button of await switcher.all()) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(36);
+    await page.getByRole('button', { name: 'Feedback', exact: true }).click();
+    await expect(page.getByRole('button', { name: /Open \(1\)/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Resolved \(1\)/ })).toBeVisible();
+    await expect(page.locator('.feedback-card')).toHaveCount(1);
+    await expect(page.locator('.feedback-card')).toContainText('The list is empty');
+    await expectHealthyLayout(page, 'admin feedback');
+    await shot(page, testInfo, 'admin-feedback');
+
+    await page.getByRole('button', { name: 'Mark resolved' }).click();
+    await expect(page.getByText('Marked as resolved.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Open \(0\)/ })).toBeVisible();
+    await page.getByRole('button', { name: /Resolved \(2\)/ }).click();
+    await expect(page.locator('.feedback-card')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Reopen' }).first().click();
+    await expect(page.getByText('Reopened.')).toBeVisible();
+    const changes = await calls(page, 'adminSetFeedbackStatus');
+    expect(changes.map((call) => call.args[0])).toEqual([
+      { token: 'token-Hari', feedback_id: 'f1', status: 'resolved' },
+      expect.objectContaining({ token: 'token-Hari', status: 'open' }),
+    ]);
+    expect(problems).toEqual([]);
+  });
+});
+
+// Help & Guide and the welcome card
+
+test.describe('help and welcome', () => {
+  const welcome = (page) => page.locator('#welcome-card');
+  const help = (page) => page.locator('#help-dialog');
+  const openHelp = async (page) => {
+    await page.locator('#profile-button').click();
+    await page.getByRole('button', { name: 'Help & Guide' }).click();
+    await expect(help(page)).toBeVisible();
+  };
+
+  test('a first visit shows the welcome card in both themes; Got it removes it and it stays gone after a reload', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: 'Jijo', welcome: true });
+    await expect(page.locator('.hero')).toBeVisible();
+    await expect(welcome(page)).toBeVisible();
+    await expect(welcome(page)).toContainText('Welcome to ChoreNest, Jijo.');
+    await expect(welcome(page)).toContainText('Help & Guide');
+    for (const button of await welcome(page).getByRole('button').all()) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    for (const theme of ['dark', 'light']) {
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme) await page.locator('#theme-toggle').click();
+      await expect(welcome(page)).toBeVisible();
+      await expectHealthyLayout(page, `welcome ${theme}`);
+      await shot(page, testInfo, `welcome-${theme}`);
+    }
+    await welcome(page).getByRole('button', { name: 'Got it' }).click();
+    await expect(welcome(page)).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('chorenest-welcome:DEV:id-Jijo'))).toBe('dismissed');
+    await page.reload();
+    await expect(page.locator('.hero')).toBeVisible();
+    await expect(welcome(page)).toBeHidden();
+    expect(problems).toEqual([]);
+  });
+
+  test('the dismissal belongs to one member: another member on the same device still sees the card', async ({ page }) => {
+    await openApp(page, { as: 'Jijo', welcome: true });
+    await welcome(page).getByRole('button', { name: 'Got it' }).click();
+    const other = await page.context().newPage();
+    await openApp(other, { as: HARI, welcome: true });
+    await expect(other.locator('.hero')).toBeVisible();
+    await expect(welcome(other)).toBeVisible();
+    expect(await other.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('chorenest-welcome')))).toEqual(['chorenest-welcome:DEV:id-Jijo']);
+    await other.close();
+  });
+
+  test('Open Help & Guide from the welcome card opens the guide and dismisses the card', async ({ page }) => {
+    await openApp(page, { as: 'Jijo', welcome: true });
+    await welcome(page).getByRole('button', { name: 'Open Help & Guide' }).click();
+    await expect(help(page)).toBeVisible();
+    await expect(welcome(page)).toBeHidden();
+  });
+
+  test('Help & Guide opens from the profile menu, folds eight topics at 44px and fits the screen in both themes', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: HARI });
+    await expect(page.locator('.hero')).toBeVisible();
+    await expect(welcome(page)).toBeHidden();
+    for (const theme of ['dark', 'light']) {
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme) await page.locator('#theme-toggle').click();
+      await openHelp(page);
+      await expect(help(page).locator('summary')).toHaveText(['Schedule', 'Cleaning', 'Plans', 'History', 'Leaderboard', 'House Talk', 'Profile', 'Feedback']);
+      for (const summary of await help(page).locator('summary').all()) expect((await summary.boundingBox()).height).toBeGreaterThanOrEqual(44);
+      await expect(help(page).locator('details[open]')).toHaveCount(0);
+      const topic = help(page).locator('details').nth(2);
+      await topic.locator('summary').click();
+      await expect(topic.locator('dd').first()).toBeVisible();
+      await expect(topic).toContainText('Plan a vacation');
+      const box = await help(page).boundingBox();
+      const size = page.viewportSize();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect((box.x + box.width)).toBeLessThanOrEqual(size.width);
+      expect((box.y + box.height)).toBeLessThanOrEqual(size.height);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await shot(page, testInfo, `help-${theme}`);
+      await help(page).getByRole('button', { name: 'Close' }).click();
+      await expect(help(page)).toBeHidden();
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('Escape closes the guide and the menu button still works afterwards', async ({ page }) => {
+    await openApp(page, { as: 'Jijo' });
+    await openHelp(page);
+    await page.keyboard.press('Escape');
+    await expect(help(page)).toBeHidden();
+    await openHelp(page);
   });
 });

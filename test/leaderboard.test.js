@@ -193,3 +193,42 @@ test('it needs a valid session and a known period, and nothing else in the reque
   const moved = server(database({ roommates: rows }));
   failed(plain(moved.get('getLeaderboard')(asSignedIn(moved, { roommate_id: SAM }))), 'UNAUTHENTICATED');
 });
+
+// The page's own check and rendering (LeaderboardView.html), fed with what the backend really answers.
+function leaguePage() {
+  const fs = require('fs');
+  const path = require('path');
+  const vm = require('vm');
+  const script = (file) => fs.readFileSync(path.join(__dirname, '..', 'src', 'frontend', file), 'utf8').replace(/^[\s\S]*?<script>/, '').replace(/<\/script>[\s\S]*$/, '');
+  const context = vm.createContext({ Intl, Date, Math, JSON });
+  for (const file of ['ScheduleView.html', 'LeaderboardView.html']) vm.runInContext(script(file), context);
+  return (answer, period) => {
+    context.answer = JSON.parse(JSON.stringify(answer));
+    if (!vm.runInContext('isValidLeaderboard(answer)', context)) return null;
+    context.period = period;
+    return vm.runInContext("renderLeagueBody({ status: 'ready', period: period, data: answer })", context).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  };
+}
+
+test('a month without points, after earlier months with points, is a clean slate on the page, not an error', () => {
+  const page = leaguePage();
+  const april = server(database(), new Date('2026-04-14T10:00:00Z')); // every log is from February or March
+  const month = board(april);
+  assert.equal(month.ok, true, JSON.stringify(month));
+  assert.equal(month.month, '2026-04');
+  assert.deepEqual(month.entries.map((e) => [e.roommate.name.split(' ')[0], e.rank, e.points, e.on_time_percent]),
+    [['Alex', 1, 0, null], ['Jo', 1, 0, null], ['Kim', 1, 0, null], ['Sam', 1, 0, null]], 'every active roommate, with zeros');
+  assert.equal(byName(month).Sam.current_streak, 1, 'the streak still runs across months');
+  const shown = page(month, 'month');
+  assert.ok(shown, 'the page accepts the answer');
+  assert.match(shown, /A fresh month, a clean slate .*April 2026/);
+  assert.doesNotMatch(shown, /Couldn’t load|Rank /, 'no error and no podium');
+
+  const all = board(april, { period: 'all' });
+  assert.deepEqual([byName(all).Sam.points, byName(all).Alex.points], [55, 30], 'all time keeps the earlier scores');
+  assert.match(page(all, 'all'), /Rank 1 .*Sam Example 55 pts/);
+
+  const empty = board(server(database({ logs: [] })));
+  assert.match(page(empty, 'month') || '', /A fresh month, a clean slate/, 'an empty CLEANING_LOGS sheet is not an error either');
+  assert.equal(page(board(april, { period: 'week' }), 'month'), null, 'a genuine error answer is still refused, so the page shows its retry state');
+});

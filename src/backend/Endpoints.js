@@ -31,6 +31,10 @@ function adminHealthCheck(request) {
   return observe_('adminHealthCheck', adminHealthCheck_, request);
 }
 
+function adminListFeedback(request) {
+  return observe_('adminListFeedback', adminListFeedback_, request);
+}
+
 function adminListAccounts(request) {
   return observe_('adminListAccounts', adminListAccounts_, request);
 }
@@ -45,6 +49,10 @@ function adminProvisionAccount(request) {
 
 function adminResetSignIn(request) {
   return observe_('adminResetSignIn', adminResetSignIn_, request);
+}
+
+function adminSetFeedbackStatus(request) {
+  return observe_('adminSetFeedbackStatus', adminSetFeedbackStatus_, request);
 }
 
 function attachCleaningPhoto(request) {
@@ -161,6 +169,10 @@ function completePasswordReset(request) {
 
 function signOut(request) {
   return observe_('signOut', signOutApi_, request);
+}
+
+function submitFeedback(request) {
+  return observe_('submitFeedback', submitFeedback_, request);
 }
 
 function updateVacation(request) {

@@ -173,17 +173,17 @@ test('a flush that failed half way is finished later with only the missing rows,
   const state = afterBusyHour(); // hour 12: 4 listMessages, 2 getRotationSchedule
   const flushing = app({ ...state, now: at('13:05') });
   flushing.project.get('monitorOpen_')(DEV_MONITOR_ID); // claim the spreadsheet, so its sheets exist
-  const sheet = state.monitor.getSheetByName('HOURLY');
-  const append = sheet.appendRow.bind(sheet);
-  let appended = 0;
-  sheet.appendRow = (row) => { // the second HOURLY row of the flush fails once
-    appended += 1;
-    if (appended === 2) throw new Error('quota exceeded');
-    append(row);
+  const sheet = state.monitor.getSheetByName('ACTIVITY');
+  const range = sheet.getRange.bind(sheet);
+  let failed = false;
+  sheet.getRange = (...position) => { // the ACTIVITY write of the flush fails once, after the HOURLY rows were written
+    const target = range(...position);
+    return { ...target, setValues: (data) => { if (!failed) { failed = true; throw new Error('quota exceeded'); } target.setValues(data); } };
   };
   call(flushing.project, 'listMessages', sam(flushing.project));
-  const hour12 = () => rows(state.monitor, 'HOURLY').filter((r) => Number(r.hour) === 2026011312);
-  assert.equal(hour12().length, 1, 'one of the two operations was written');
+  const hour12 = (name = 'HOURLY') => rows(state.monitor, name).filter((r) => Number(r.hour) === 2026011312);
+  assert.equal(hour12().length, 2, 'the HOURLY rows were written');
+  assert.equal(hour12('ACTIVITY').length, 0, 'the ACTIVITY rows were not');
   assert.ok(state.cache.has('monitor-bucket-2026011312'), 'the bucket is kept for the retry');
   assert.equal(flushing.project.events.filter((e) => e.event === 'monitor_unavailable').length, 1);
 
@@ -194,7 +194,7 @@ test('a flush that failed half way is finished later with only the missing rows,
   const retry = app({ ...state, now: at('13:20') });
   call(retry.project, 'listMessages', sam(retry.project));
   assert.deepEqual(hour12().map((r) => r.operation).sort(), ['getRotationSchedule', 'listMessages'], 'one row per operation: nothing lost, nothing twice');
-  assert.equal(rows(state.monitor, 'ACTIVITY').filter((r) => Number(r.hour) === 2026011312).length, 2);
+  assert.equal(hour12('ACTIVITY').length, 2);
   assert.equal(state.cache.has('monitor-bucket-2026011312'), false);
   const done = summary(app({ ...state, now: at('13:25') }).project);
   assert.deepEqual(figures(done).getRotationSchedule, [2, 1, 0]);

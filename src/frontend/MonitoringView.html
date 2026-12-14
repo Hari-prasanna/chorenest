@@ -161,11 +161,15 @@ function renderMonitoringStats(totals) {
 function renderOperationsTable(operations) {
   if (!operations.length) return '<p class="footnote">No requests were counted in this window.</p>';
   return '<section class="card history-card monitor-section" aria-labelledby="monitor-operations-title"><h3 class="visually-hidden" id="monitor-operations-title">Operations</h3>' +
-    '<div class="table-wrap"><table class="monitor-table"><thead><tr><th scope="col">Operation</th><th scope="col">Requests</th><th scope="col">Success</th><th scope="col">Errors</th><th scope="col">Average</th><th scope="col">Slowest</th></tr></thead><tbody>' +
+    '<div class="table-wrap"><table class="monitor-table monitor-ops"><thead><tr><th scope="col">Operation</th><th scope="col">Requests</th><th scope="col">Success</th><th scope="col">Errors</th><th scope="col">Average</th><th scope="col">Slowest</th></tr></thead><tbody>' +
     operations.map(function (row) {
-      return '<tr><th scope="row">' + escapeHtml(row.operation) + '</th><td>' + escapeHtml(formatCount(row.calls)) + '</td><td>' + escapeHtml(formatPercent(row.success_rate)) +
-        '</td><td>' + escapeHtml(formatCount(row.errors)) + (row.faults ? '<span class="history-sub">' + escapeHtml(row.faults + ' server') + '</span>' : '') +
-        '</td><td>' + escapeHtml(formatLatency(row.avg_ms)) + '</td><td>' + escapeHtml(formatLatency(row.max_ms)) + '</td></tr>';
+      // On phones the header row is hidden, so each cell repeats its label (hidden from screen readers, which have the header).
+      const cell = function (label, value) {
+        return '<td><span class="cell-label" aria-hidden="true">' + label + '</span>' + value + '</td>';
+      };
+      return '<tr><th scope="row">' + escapeHtml(row.operation) + '</th>' + cell('Requests', escapeHtml(formatCount(row.calls))) + cell('Success', escapeHtml(formatPercent(row.success_rate))) +
+        cell('Errors', escapeHtml(formatCount(row.errors)) + (row.faults ? '<span class="history-sub">' + escapeHtml(row.faults + ' server') + '</span>' : '')) +
+        cell('Average', escapeHtml(formatLatency(row.avg_ms))) + cell('Slowest', escapeHtml(formatLatency(row.max_ms))) + '</tr>';
     }).join('') + '</tbody></table></div></section>';
 }
 

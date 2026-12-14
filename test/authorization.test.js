@@ -36,6 +36,7 @@ const HOUSEHOLD = {
   sendMessage: () => ({ text: 'Hello house' }),
   listMessages: () => ({}),
   deleteMessage: () => ({ message_id: ID }),
+  submitFeedback: () => ({ category: 'bug', message: 'Something is stuck', page: 'schedule', app_version: '1.1.0-dev' }),
   deleteCleaningPhoto: () => ({ log_id: ID }),
   getMemberProfile: () => ({ roommate_id: SAM }),
   setMyAvatar: () => ({ avatar: 'sun' }),
@@ -62,6 +63,8 @@ const ADMIN = {
   adminDisableSignIn: () => ({ roommate_id: SAM }),
   adminEndSessions: () => ({ roommate_id: SAM }),
   adminChangeRole: () => ({ roommate_id: SAM, role: 'ADMIN' }),
+  adminListFeedback: () => ({}),
+  adminSetFeedbackStatus: () => ({ feedback_id: ID, status: 'resolved' }),
 };
 
 // Functions that deliberately accept a session that must still change its password, or that only end the caller's own.

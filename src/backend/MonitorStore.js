@@ -88,10 +88,10 @@ function monitorProblem_(code, message) {
 
 /**
  * Opens the monitoring spreadsheet for this environment. Throws an error with a fixed MONITOR_* code when it must not
- * be used. An empty spreadsheet is claimed for this environment, with its three sheets.
+ * be used. An empty spreadsheet is claimed for this environment, with its three sheets. A caller that has already read
+ * the environment passes it, so the Script Property is read once.
  */
-function monitorOpen_(spreadsheetId) {
-  const environment = getEnvironment_();
+function monitorOpen_(spreadsheetId, environment = getEnvironment_()) {
   if (!SPREADSHEET_ID_PATTERN.test(spreadsheetId)) throw monitorProblem_('MONITOR_CONFIG_INVALID', 'Invalid ' + MONITOR_PROPERTY + '.');
   if (spreadsheetId === String(PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID') || '').trim()) {
     throw monitorProblem_('MONITOR_SAME_AS_DATABASE', MONITOR_PROPERTY + ' must not be the household spreadsheet.');
@@ -136,6 +136,11 @@ function monitorTable_(spreadsheet, name) {
   const header = sheet.getLastRow() === 0 ? [] : sheet.getRange(1, 1, 1, columns.length).getValues()[0];
   if (header.join('|') !== columns.join('|')) throw monitorProblem_('MONITOR_SCHEMA_INVALID', 'The ' + name + ' header was changed.');
   return sheet;
+}
+
+/** Appends rows below the last row with one write, instead of one appendRow call per row. */
+function monitorAppend_(sheet, rows) {
+  if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
 }
 
 /** Text that starts like a formula is stored as text. */
@@ -264,17 +269,19 @@ function monitorAggregate_(frame, record, now) {
 }
 
 /**
- * The rows of a finished hour that are already in this sheet, as { key: true } (columns B to D: the hour as a number,
- * the environment, and the operation or member). A flush that failed half way is finished later with only the rows
- * that are missing, so no row is ever written twice and none is skipped.
+ * The rows already in this sheet for any hour, as { hour: { key: true } } (columns B to D: the hour as a number, the
+ * environment, and the operation or member). A flush that failed half way is finished later with only the rows that are
+ * missing, so no row is ever written twice and none is skipped.
  */
-function monitorWrittenKeys_(sheet, hour) {
+function monitorWrittenKeys_(sheet) {
   const written = {};
   const last = sheet.getLastRow();
   if (last < 2) return written;
   const from = Math.max(2, last - MONITOR_DUPLICATE_WINDOW + 1);
   sheet.getRange(from, 2, last - from + 1, 3).getValues().forEach(function (row) {
-    if (Number(row[0]) === hour) written[String(row[2])] = true;
+    const hour = Number(row[0]);
+    written[hour] = written[hour] || {};
+    written[hour][String(row[2])] = true;
   });
   return written;
 }
@@ -300,28 +307,39 @@ function monitorFlush_(spreadsheetId, now) {
   try {
     lock = LockService.getUserLock(); // not the script lock: household writes never wait for a flush
     if (!lock.tryLock(500)) return false;
-    const spreadsheet = monitorOpen_(spreadsheetId);
+    const environment = getEnvironment_();
+    const spreadsheet = monitorOpen_(spreadsheetId, environment);
     const hourly = monitorTable_(spreadsheet, 'HOURLY');
     const activity = monitorTable_(spreadsheet, 'ACTIVITY');
-    const environment = getEnvironment_();
+    const hourlyDone = monitorWrittenKeys_(hourly);
+    const activityDone = monitorWrittenKeys_(activity);
+    const hourlyRows = [];
+    const activityRows = [];
+    const flushed = [];
     finished.forEach(function (item) {
       const bucket = monitorParse_(cache.get(item.key)); // read again: another execution may have flushed it meanwhile
       if (!bucket) return;
-      const hourlyDone = monitorWrittenKeys_(hourly, item.hour);
-      const activityDone = monitorWrittenKeys_(activity, item.hour);
+      const hourlyKnown = hourlyDone[item.hour] || {};
+      const activityKnown = activityDone[item.hour] || {};
       Object.keys(bucket.ops).sort().forEach(function (operation) {
-        if (hourlyDone[operation]) return;
+        if (hourlyKnown[operation]) return;
         const op = bucket.ops[operation];
-        hourly.appendRow(monitorRow_('HOURLY', {
+        hourlyRows.push(monitorRow_('HOURLY', {
           hour_start: item.start, hour: item.hour, environment: environment, operation: operation, calls: op[0], errors: op[1], faults: op[2],
           success_rate: op[0] ? Math.round(((op[0] - op[1]) / op[0]) * 1000) / 1000 : '', avg_ms: op[0] ? Math.round(op[3] / op[0]) : '', max_ms: op[4],
         }));
       });
       Object.keys(bucket.m).sort().forEach(function (memberId) {
-        if (activityDone[memberId]) return;
-        activity.appendRow(monitorRow_('ACTIVITY', { hour_start: item.start, hour: item.hour, environment: environment, member_id: memberId, calls: bucket.m[memberId][0], last_seen: new Date(bucket.m[memberId][1]) }));
+        if (activityKnown[memberId]) return;
+        activityRows.push(monitorRow_('ACTIVITY', { hour_start: item.start, hour: item.hour, environment: environment, member_id: memberId, calls: bucket.m[memberId][0], last_seen: new Date(bucket.m[memberId][1]) }));
       });
-      cache.remove(item.key);
+      flushed.push(item.key);
+    });
+    // The cache entries go only after both writes, so a failure in between is finished by the next flush from the rows still missing.
+    monitorAppend_(hourly, hourlyRows);
+    monitorAppend_(activity, activityRows);
+    flushed.forEach(function (key) {
+      cache.remove(key);
     });
     monitorTrim_(spreadsheet, now);
     return true;

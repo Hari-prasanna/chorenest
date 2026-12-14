@@ -14,20 +14,14 @@ const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
  * where return_date is the first day back. Returns { ok: true, vacation_id } or { ok: false, error }.
  */
 function saveVacation_(request) {
-  let locked = false;
-  const lock = LockService.getScriptLock();
-  try {
+  return withVacationLock_(function () {
     vacationRequestShape_(request, ['token', 'start_date', 'return_date']);
-    const claim = parseVacationRequest_(request, null);
-    if (!lock.tryLock(LOCK_WAIT_MS)) throw appError_('BUSY', 'Someone else is saving right now.');
-    locked = true;
-    claim.roommateId = sessionOf_(request).roommateId;
-    return { ok: true, vacation_id: addVacationUnderLock_(claim) };
-  } catch (error) {
-    return apiError_(error, 'INTERNAL_ERROR');
-  } finally {
-    if (locked) lock.releaseLock();
-  }
+    const claim = parseVacationRequest_(request);
+    return function () {
+      claim.roommateId = sessionOf_(request).roommateId;
+      return { ok: true, vacation_id: addVacationUnderLock_(claim) };
+    };
+  });
 }
 
 /**
@@ -36,21 +30,15 @@ function saveVacation_(request) {
  * rotation engine ignores it, so recorded skips and the cleaning history never change. Request: { token, vacation_id }.
  */
 function cancelVacation_(request) {
-  let locked = false;
-  const lock = LockService.getScriptLock();
-  try {
+  return withVacationLock_(function () {
     vacationRequestShape_(request, ['token', 'vacation_id']);
-    const claim = parseCancelRequest_(request, null);
-    if (!lock.tryLock(LOCK_WAIT_MS)) throw appError_('BUSY', 'Someone else is saving right now.');
-    locked = true;
-    claim.roommateId = sessionOf_(request).roommateId;
-    cancelUnderLock_(claim);
-    return { ok: true };
-  } catch (error) {
-    return apiError_(error, 'INTERNAL_ERROR');
-  } finally {
-    if (locked) lock.releaseLock();
-  }
+    const claim = parseCancelRequest_(request);
+    return function () {
+      claim.roommateId = sessionOf_(request).roommateId;
+      cancelUnderLock_(claim);
+      return { ok: true };
+    };
+  });
 }
 
 /**
@@ -63,56 +51,59 @@ function listVacations_(request) {
     authRequest_(request, ['token']);
     const records = SheetDb.listMany(ROTATION_SHEETS);
     sessionOf_(request, records.ROOMMATES);
-    const now = new Date();
-    let turns;
-    try {
-      turns = previewTurns_(toRotationData_(records), now, VACATION_PREVIEW_TURNS);
-    } catch (error) {
-      throw error.code ? error : appError_('ROTATION_DATA_INVALID', String(error.message));
-    }
-    const names = {};
-    records.ROOMMATES.forEach(function (roommate) {
-      if (roommate.active === true) names[roommate.roommate_id] = String(roommate.name);
-    });
-    const skippedLogs = records.CLEANING_LOGS.filter(function (log) {
-      return log.outcome === 'vacation_skipped';
-    });
-    let baseline = null; // the current turn as it is, worked out once and only if a started vacation needs it
-    const deletable = function (row) {
-      if (!row.vacation_id || vacationSkippedATurn_(String(row.vacation_id), skippedLogs)) return false;
-      if (row.start_date.getTime() > now.getTime()) return true;
-      baseline = baseline || currentTurnKey_(records, null, null, now);
-      return keepsCurrentTurn_(records, row, now, baseline);
-    };
-    let current = null; // the current turn as it is, worked out once and only if an upcoming vacation needs it
-    const person = function (roommateId) {
-      return { roommate_id: roommateId, name: names[roommateId] || null };
-    };
-    // An upcoming vacation may still hand the open turn to someone else when deleted: say who, so the page can explain it.
-    const turnChange = function (row, canDelete) {
-      if (!canDelete || row.start_date.getTime() <= now.getTime()) return null;
-      current = current || turnWithout_(records, null, now);
-      const after = turnWithout_(records, row, now);
-      if (after.assignee_id === current.assignee_id && after.due_at.getTime() === current.due_at.getTime()) return null;
-      return { from: person(current.assignee_id), to: person(after.assignee_id), weekend_starts_at: after.weekend_starts_at.toISOString(), due_at: after.due_at.toISOString() };
-    };
-
-    const vacations = records.VACATIONS
-      .filter(function (row) {
-        return !isCancelled_(row) && isValidVacation_(row) && row.return_date.getTime() > now.getTime() - VACATION_RETURNED_DAYS * CALENDAR_DAY_MS &&
-          Object.prototype.hasOwnProperty.call(names, row.roommate_id);
-      })
-      .sort(function (a, b) {
-        return a.start_date.getTime() - b.start_date.getTime();
-      })
-      .slice(0, VACATION_LIST_LIMIT)
-      .map(function (row) {
-        return vacationToJson_(row, names[row.roommate_id], now, turns, skippedLogs, deletable, turnChange);
-      });
-    return { ok: true, vacations: vacations };
+    return { ok: true, vacations: vacationList_(records, new Date()) };
   } catch (error) {
     return apiError_(error, 'INTERNAL_ERROR');
   }
+}
+
+/** The vacations listVacations returns, from records already read. getRotationSchedule sends the same list. */
+function vacationList_(records, now) {
+  let turns;
+  try {
+    turns = previewTurns_(toRotationData_(records), now, VACATION_PREVIEW_TURNS);
+  } catch (error) {
+    throw error.code ? error : appError_('ROTATION_DATA_INVALID', String(error.message));
+  }
+  const names = {};
+  records.ROOMMATES.forEach(function (roommate) {
+    if (roommate.active === true) names[roommate.roommate_id] = String(roommate.name);
+  });
+  const skippedLogs = records.CLEANING_LOGS.filter(function (log) {
+    return log.outcome === 'vacation_skipped';
+  });
+  let baseline = null; // the current turn as it is, worked out once and only if a started vacation needs it
+  const deletable = function (row) {
+    if (!row.vacation_id || vacationSkippedATurn_(String(row.vacation_id), skippedLogs)) return false;
+    if (row.start_date.getTime() > now.getTime()) return true;
+    baseline = baseline || currentTurnKey_(records, null, null, now);
+    return keepsCurrentTurn_(records, row, now, baseline);
+  };
+  let current = null; // the current turn as it is, worked out once and only if an upcoming vacation needs it
+  const person = function (roommateId) {
+    return { roommate_id: roommateId, name: names[roommateId] || null };
+  };
+  // An upcoming vacation may still hand the open turn to someone else when deleted: say who, so the page can explain it.
+  const turnChange = function (row, canDelete) {
+    if (!canDelete || row.start_date.getTime() <= now.getTime()) return null;
+    current = current || turnWithout_(records, null, now);
+    const after = turnWithout_(records, row, now);
+    if (after.assignee_id === current.assignee_id && after.due_at.getTime() === current.due_at.getTime()) return null;
+    return { from: person(current.assignee_id), to: person(after.assignee_id), weekend_starts_at: after.weekend_starts_at.toISOString(), due_at: after.due_at.toISOString() };
+  };
+
+  return records.VACATIONS
+    .filter(function (row) {
+      return !isCancelled_(row) && isValidVacation_(row) && row.return_date.getTime() > now.getTime() - VACATION_RETURNED_DAYS * CALENDAR_DAY_MS &&
+        Object.prototype.hasOwnProperty.call(names, row.roommate_id);
+    })
+    .sort(function (a, b) {
+      return a.start_date.getTime() - b.start_date.getTime();
+    })
+    .slice(0, VACATION_LIST_LIMIT)
+    .map(function (row) {
+      return vacationToJson_(row, names[row.roommate_id], now, turns, skippedLogs, deletable, turnChange);
+    });
 }
 
 /**
@@ -124,7 +115,7 @@ function listVacations_(request) {
 function updateVacation_(request) {
   return withVacationLock_(function () {
     vacationRequestShape_(request, ['token', 'vacation_id', 'start_date', 'return_date', 'seen_start', 'seen_return']);
-    const claim = parseEditRequest_(request, null);
+    const claim = parseEditRequest_(request);
     return function () {
       claim.roommateId = sessionOf_(request).roommateId;
       return { ok: true, changed: changeVacationUnderLock_(claim, function (vacation, today, started) {
@@ -143,7 +134,7 @@ function updateVacation_(request) {
 function endVacation_(request) {
   return withVacationLock_(function () {
     vacationRequestShape_(request, ['token', 'vacation_id', 'seen_start', 'seen_return']);
-    const claim = parseEndRequest_(request, null);
+    const claim = parseEndRequest_(request);
     return function () {
       claim.roommateId = sessionOf_(request).roommateId;
       return { ok: true, changed: changeVacationUnderLock_(claim, function (vacation, today, started) {
@@ -179,18 +170,18 @@ function parseSeen_(value) {
   return Date.parse(text);
 }
 
-function parseEditRequest_(request, roommateId) {
+function parseEditRequest_(request) {
   if (!ID_PATTERN.test(asText_(request.vacation_id))) throw appError_('INVALID_REQUEST', 'That request wasn’t valid, so nothing was saved.');
   const seen = { start: parseSeen_(request.seen_start), end: parseSeen_(request.seen_return) };
   const startDay = parseDay_(request.start_date);
   const returnDay = parseDay_(request.return_date);
   if (startDay === null || returnDay === null) throw appError_('VACATION_DATES_INVALID', 'Not real dates.');
-  return { roommateId: roommateId, vacationId: request.vacation_id, seen: seen, startDay: startDay, returnDay: returnDay };
+  return { vacationId: request.vacation_id, seen: seen, startDay: startDay, returnDay: returnDay };
 }
 
-function parseEndRequest_(request, roommateId) {
+function parseEndRequest_(request) {
   if (!ID_PATTERN.test(asText_(request.vacation_id))) throw appError_('INVALID_REQUEST', 'That request wasn’t valid, so nothing was saved.');
-  return { roommateId: roommateId, vacationId: request.vacation_id, seen: { start: parseSeen_(request.seen_start), end: parseSeen_(request.seen_return) } };
+  return { vacationId: request.vacation_id, seen: { start: parseSeen_(request.seen_start), end: parseSeen_(request.seen_return) } };
 }
 
 /**
@@ -234,7 +225,7 @@ function changeVacationUnderLock_(claim, plan) {
   if (overlaps) throw appError_('VACATION_OVERLAP', 'Overlaps another vacation.');
 
   const uncovered = records.CLEANING_LOGS.some(function (log) {
-    if (log.outcome !== 'vacation_skipped' || log.notes !== 'Skipped for vacation ' + claim.vacationId || !isDate_(log.due_date)) return false;
+    if (log.outcome !== 'vacation_skipped' || log.notes !== vacationSkipNote_(claim.vacationId) || !isDate_(log.due_date)) return false;
     const weekend = weekendFromSaturday_(saturdayOfDue_(log.due_date.getTime()));
     return !(next.start < weekend.dueAt && next.end > weekend.startsAt);
   });
@@ -295,7 +286,7 @@ function parseDay_(value) {
   return real ? date.getTime() / CALENDAR_DAY_MS : null;
 }
 
-function parseVacationRequest_(request, roommateId) {
+function parseVacationRequest_(request) {
   const startDay = parseDay_(request.start_date);
   const returnDay = parseDay_(request.return_date);
   if (startDay === null || returnDay === null) throw appError_('VACATION_DATES_INVALID', 'Not real dates.');
@@ -304,12 +295,12 @@ function parseVacationRequest_(request, roommateId) {
   if (returnDay <= startDay) throw appError_('VACATION_ORDER', 'The first day back must be after the first day away.');
   if (returnDay - startDay > VACATION_MAX_DAYS) throw appError_('VACATION_TOO_LONG', 'Too long.');
   if (startDay - today > VACATION_MAX_AHEAD_DAYS) throw appError_('VACATION_TOO_FAR', 'Too far ahead.');
-  return { roommateId: roommateId, startDay: startDay, returnDay: returnDay };
+  return { startDay: startDay, returnDay: returnDay };
 }
 
-function parseCancelRequest_(request, roommateId) {
+function parseCancelRequest_(request) {
   if (!ID_PATTERN.test(asText_(request.vacation_id))) throw appError_('INVALID_REQUEST', 'That request wasn’t valid, so nothing was saved.');
-  return { roommateId: roommateId, vacationId: request.vacation_id };
+  return { vacationId: request.vacation_id };
 }
 
 /** Runs under the lock: checks the roommate and every existing vacation as they are now, then appends the row. */
@@ -389,7 +380,7 @@ function keepsCurrentTurn_(records, vacation, now, baseline) {
 
 function vacationSkippedATurn_(vacationId, logs) {
   return logs.some(function (log) {
-    return log.outcome === 'vacation_skipped' && log.notes === 'Skipped for vacation ' + vacationId;
+    return log.outcome === 'vacation_skipped' && log.notes === vacationSkipNote_(vacationId);
   });
 }
 

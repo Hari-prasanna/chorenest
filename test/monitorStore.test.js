@@ -176,6 +176,33 @@ test('the first call of the next hour writes the finished hour once: HOURLY per 
   assert.ok(!again.project.opened.includes(DEV_MONITOR_ID), 'the rest of the hour never opens the Sheet');
 });
 
+test('a flush writes all finished hours with one write per sheet, and reads each sheet\'s tail once', () => {
+  const { cache, db, monitor } = busyHour();
+  const later = app({ db, monitor, cache, now: at('13:05') });
+  call(later.project, 'listMessages', asSam(later.project)); // writes hour 12 and creates the sheets
+  cache.set('monitor-bucket-2026011312', JSON.stringify({ ops: { listMessages: [3, 0, 0, 30, 20] }, m: { [SAM]: [3, at('12:30').getTime()] }, f: 1, a: 0 }));
+  cache.set('monitor-bucket-2026011311', JSON.stringify({ ops: { listMessages: [2, 0, 0, 20, 15], getRotationSchedule: [1, 0, 0, 10, 10] }, m: { [SAM]: [3, at('11:30').getTime()] }, f: 1, a: 0 }));
+  cache.set('monitor-bucket-2026011314', JSON.stringify({ ops: {}, m: {}, f: 1, a: 0 }));
+
+  const writes = { appendRow: 0, setValues: 0, reads: 0 };
+  for (const name of ['HOURLY', 'ACTIVITY']) {
+    const sheet = monitor.getSheetByName(name);
+    const range = sheet.getRange.bind(sheet);
+    const append = sheet.appendRow.bind(sheet);
+    sheet.appendRow = (row) => (writes.appendRow++, append(row));
+    sheet.getRange = (...position) => {
+      const target = range(...position);
+      return { getValues: () => (writes.reads++, target.getValues()), setValues: (data) => (writes.setValues++, target.setValues(data)) };
+    };
+  }
+  const flushing = app({ db, monitor, cache, now: at('14:05') });
+  call(flushing.project, 'listMessages', asSam(flushing.project));
+  assert.deepEqual(writes, { appendRow: 0, setValues: 2, reads: 4 }, 'one write each for HOURLY and ACTIVITY, and a header check plus one tail read each');
+  const written = (name) => rows(monitor, name).map((r) => [r.hour, r.operation || r.member_id]);
+  assert.deepEqual(written('HOURLY').slice(2), [[2026011311, 'getRotationSchedule'], [2026011311, 'listMessages'], [2026011313, 'listMessages']], 'hours 11 and 13 are added, oldest first; hour 12 was already written and is skipped');
+  assert.deepEqual(['11', '12', '13'].map((h) => cache.has('monitor-bucket-20260113' + h)), [false, false, false]);
+});
+
 test('a finished hour is never written twice: another flush holds the lock, or the cache entry comes back', () => {
   const { cache, db, monitor } = busyHour();
   const saved = cache.get('monitor-bucket-2026011312');
@@ -331,9 +358,11 @@ test('a broken monitoring setup never changes what an API returns', () => {
   const quiet = app({ cache, now: at('12:10') });
   call(quiet.project, 'listMessages', asSam(quiet.project));
   const next = app({ cache, monitor: full, now: at('13:05') });
-  full.getSheetByName('HOURLY').appendRow = () => {
+  const hourly = full.getSheetByName('HOURLY');
+  const range = hourly.getRange.bind(hourly);
+  hourly.getRange = (...position) => ({ ...range(...position), setValues: () => {
     throw new Error('sheet is full');
-  };
+  } });
   assert.equal(call(next.project, 'listMessages', asSam(next.project)).ok, true, 'a failing flush leaves the poll alone');
   assert.equal(cache.has('monitor-bucket-2026011312'), true);
   assert.equal(next.project.events.filter((e) => e.event === 'monitor_unavailable').length, 1);

@@ -289,7 +289,8 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
       return properties;
     },
     // Top-level const declarations are not properties of the context, so evaluate by name.
-    get: (name) => vm.runInContext(name, context),
+    // Each get starts a new execution: Apps Script gives every execution fresh globals, so nothing opened earlier is reused.
+    get: (name) => vm.runInContext('openedDatabase_ = null; ' + name, context),
   };
 }
 
