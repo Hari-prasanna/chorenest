@@ -50,6 +50,7 @@ function renderProfileDialog(viewer, theme) {
     '<div class="theme-toggle" role="group" aria-labelledby="theme-label">' + choice('light', 'Light') + choice('dark', 'Dark') + choice('system', 'System') + '</div>' +
     '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-member" data-roommate-id="' + escapeHtml(viewer.roommate_id) + '" autofocus>' + icon('person') + '<span>My profile and avatar</span></button></p>' +
     '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-help">' + icon('help') + '<span>Help &amp; Guide</span></button></p>' +
+    '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" aria-haspopup="dialog" data-action="open-feedback">' + icon('flag') + '<span>Send feedback</span></button></p>' +
     (viewer.role === 'ADMIN'
       ? '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-admin">' + icon('shield') + '<span>Manage household</span></button></p>'
       : '') +

@@ -35,6 +35,7 @@ Local config: `.clasp.dev.json` has a script ID and a deployment ID. `.clasp.pro
 - Reminder duplicates: the week is stored in `REMINDER_STATE`. An `unconfirmed` week is never retried, so check the group first. If the message arrived, leave the state alone. If not, post by hand or delete `REMINDER_STATE` and rerun, not both. A `failed` week is released, so a rerun can send again: do not post by hand and then rerun. `installFridayReminderLogged` leaves exactly one trigger.
 - Chat polling reads every message row each time, so it slows as the Sheet grows. Deferred until it is noticeable.
 - Deleted chat text stays in the Sheet.
+- At 200% text, the DEV badge in the header overlaps the theme button. The schedule itself fits. Tracked separately, not fixed.
 
 ## Open investigation
 
@@ -45,8 +46,10 @@ Local config: `.clasp.dev.json` has a script ID and a deployment ID. `.clasp.pro
 Automated checks for everything below: `npm test` (751 tests) and the full Playwright suite (332 runs on four viewports) passed locally against fakes and a mocked backend. None of it has run in a real Google deployment. `APP_VERSION` is `1.1.0`.
 
 - Plans: Swaps and Vacation are now one Plans tab with a switch. Vacation is shown first, and the chosen section is kept while you use other tabs. Loading is unchanged: Vacation refreshes once stale, and Swaps loads on first use and once stale.
-- Feedback: any signed-in member can send a report from the floating button (in Chat, from the button in the heading). The report carries the page and `APP_VERSION` (`Config.js`). Admins list, resolve and reopen reports under Manage household, then Feedback. Rules: [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md#feedback).
+- Any signed-in member can choose Send feedback in the profile menu. Chat also has a shortcut in its heading. Reports include the current page and `APP_VERSION`. Admins manage reports under Manage household, then Feedback. See [Feedback rules](docs/BUSINESS_RULES.md#feedback).
 - **Migration:** before deploying, run `setupDatabaseLogged` in each environment through maintenance mode (see README). It adds only the `FEEDBACK` sheet and leaves every other sheet unchanged. Until it has run, feedback calls return the setup message.
+- My Weekend (Schedule): the signed-in roommate's turn now leads, with "Your turn" in yellow when it is open, or a "Your next turn" card with explicit forecast dates and a note that they can move. Someone else's current turn is a plain card worded by status, and an overdue one comes first. Coming up tags your own turns with "You". Frontend only (`ScheduleView.html`, `Styles.html`); no backend or rule change. The isolated prototype stays in `prototype/my-weekend/` until review. `npm test` (754) and `npm run test:e2e` (388, including 52 new My Weekend checks at 375x667, 375x812, 390x844, 768 and 1280 in both themes) passed locally. Not seen in live DEV yet.
+- My Weekend forecast fix: a Coming up turn with a vacation conflict is skipped when it comes up (BUSINESS_RULES, Vacations), so it is no longer shown as your next turn. The card shows your next eligible turn, or "Not in the forecast yet" with the reason and no date. Coming up still lists the conflicted turn with its note. Tests cover a conflict followed by an eligible turn, a conflict with nothing after it, no conflict, and an accepted swap next to a conflict. `npm test` (755) and the My Weekend and schedule Playwright tests (68) passed; the full Playwright suite was not rerun.
 - Help & Guide: opens from the profile menu, with eight folded topics. A first-time member sees a welcome card. Dismissing it is remembered in the browser for that environment and member.
 - Faster loading:
   - `getRotationSchedule` returns the vacation list, so the page sends one request at startup instead of two.
@@ -55,7 +58,7 @@ Automated checks for everything below: `npm test` (751 tests) and the full Playw
   - In the test fakes, the number of Sheet reads and writes dropped.
   - Real latency has not been measured: after the next DEV push, compare `duration_ms` in the execution logs.
 - Polish:
-  - 44px targets for the Plans switch and the profile button.
+  - Changing primary tabs resets the shared scroll position. The Plans switch keeps keyboard focus and shares the profile button's 44px minimum target.
   - Active controls no longer turn bold.
   - A readable active tab in dark mode.
   - On phones, the Monitoring operations table shows labelled blocks instead of scrolling sideways.

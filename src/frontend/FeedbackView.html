@@ -1,5 +1,5 @@
 <script>
-// Feedback: the form behind the floating button, and the admin list in Manage household. Data in, HTML strings out; no
+// Feedback form and the admin list in Manage household. Data in, HTML strings out; no
 // DOM access and no server calls. Everything a person wrote (the message, names) goes through escapeHtml.
 const FEEDBACK_MAX_CHARS = 1000;
 const FEEDBACK_CATEGORY_OPTIONS = [
@@ -36,7 +36,7 @@ function feedbackPageLabel(id) {
 }
 
 /**
- * The dialog behind the floating button. view: { status: 'editing' | 'sending' | 'sent', category, text, page, version, error }.
+ * Feedback form. view: { status: 'editing' | 'sending' | 'sent', category, text, page, version, error }.
  * The page and the app version are shown, so it is clear what is sent with the text. Nothing else is.
  */
 function renderFeedbackDialog(view) {

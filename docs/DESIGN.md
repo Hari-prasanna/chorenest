@@ -1,0 +1,35 @@
+# ChoreNest frontend
+
+These notes describe the local [frontend](../src/frontend/) from source inspection. [Business rules](BUSINESS_RULES.md) govern behaviour.
+
+## Reading the schedule
+
+[ScheduleView.html](../src/frontend/ScheduleView.html) puts the signed-in roommate's responsibility first, then the household.
+
+- **Your open turn** is the only full yellow card: "Your turn", the weekend as the largest text, the task and due day, and Mark as cleaned. Coral marks it overdue.
+- **Your next turn** when it is not open is a plain card with a yellow edge. A turn from Coming up shows explicit dates, a Forecast badge and a line saying the date can move if an earlier turn runs late or a vacation or swap is added. Your current turn that has not opened yet says when it opens and carries no Forecast badge. When your turn is not among the forecast turns, the card says so and names how many turns are shown, without guessing a date.
+- **The current turn** of someone else is a plain card headed by its status: "Hari’s turn", "Hari’s turn is overdue" or "Jijo’s turn opens Mon 19 Jan". An overdue one uses the soft danger colours with a coral edge and comes before your own card, because it blocks the household.
+- **Coming up** lists the next turns. Your own carry a yellow "You" tag; every card still opens that roommate's profile.
+
+The card for the current turn always has `id="current-turn"`. Status badges always carry text, so status never depends on colour alone. A roommate missing from the roster sees only the household cards.
+
+## Shared styles
+
+[Styles.html](../src/frontend/Styles.html) defines the theme tokens and shared classes. Views combine classes such as `.card.hero` and `.button.button-quiet` and use `data-action` for interactions handled in [App.html](../src/frontend/App.html).
+
+- The system sans-serif scale runs from `--fs-xs` (0.75rem) to `--fs-hero` (1.75–2.375rem). Spacing tokens run from 4 to 24px in 4px steps. Buttons use `--tap` (44px) as their base minimum height.
+- The default button uses warm yellow with dark text. The current-turn action uses a dark background with yellow text. Success, warning and danger have separate background and text pairs.
+- [Frontend tests](../test/frontend.test.js) check that colours stay in theme tokens and that the interface avoids decorative emoji.
+- [Theme.html](../src/frontend/Theme.html) applies the saved Light, Dark or System choice before paint. First visits default to Dark.
+
+## Layout and interaction
+
+Tabs sit at the bottom of the phone screen. At 480px, paired dialog actions can sit side by side. At 760px, tabs return to normal flow and page gutters centre the content around a 712px column.
+
+At 639px and below, the [Monitoring](../src/frontend/MonitoringView.html) operations table keeps its headers available to assistive technology and displays each row as a labelled grid.
+
+Shared controls have `:focus-visible` styles. CSS responds to reduced-motion preferences. Escape normally closes the photo dialog, except during processing or upload.
+
+## Feedback
+
+The schedule shows a loading label and skeletons. Its `renderNotice` helper escapes text, uses `role="alert"` for errors and `role="status"` for other notices, including success. [ChatView.html](../src/frontend/ChatView.html) distinguishes loading, an empty conversation and failed requests. Its message list is a polite live log.

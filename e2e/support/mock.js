@@ -10,7 +10,7 @@ function turn(name, weekend, extra = {}) {
     swap_id: null,
     skipped: [],
     vacation_conflict_id: null,
-    opens_at: new Date(Date.UTC(2026, 0, 12 + 7 * weekend, 23)).toISOString(),
+    opens_at: new Date(Date.UTC(2026, 0, 11 + 7 * weekend, 23)).toISOString(), // Monday 00:00 Berlin
     weekend_starts_at: day(weekend),
     due_at: new Date(Date.UTC(2026, 0, 18 + 7 * weekend, 23)).toISOString(),
     ...extra,

@@ -11,7 +11,6 @@ const STATUS_GLYPHS = { pending: '●', overdue: '!', waiting: '○' };
 const STATUS_MESSAGES = {
   pending: 'Time to give the nest some love.',
   overdue: 'Overdue: the nest is waiting for this one.',
-  waiting: 'Not open yet. Enjoy the break.',
 };
 const STEP_LABELS = ['Up next', 'Then', 'After that'];
 const SCHEDULE_HEADING = '<div class="vacation-top"><div><h2 class="panel-title">Schedule</h2></div></div>';
@@ -363,47 +362,119 @@ function renderBadge(status) {
     (STATUS_GLYPHS[status] || STATUS_GLYPHS.waiting) + '</span>' + escapeHtml(known ? STATUS_LABELS[status] : status) + '</span>';
 }
 
-function renderCurrentTurn(turn, canMark) {
-  const status = STATUS_LABELS[turn.status] ? turn.status : 'waiting';
-  const overdue = status === 'overdue';
-  return '<section class="card hero' + (overdue ? ' is-overdue' : '') + '" aria-labelledby="current-title">' +
-    '<div class="hero-top"><h2 class="eyebrow" id="current-title">Current turn</h2>' + renderBadge(turn.status) + '</div>' +
-    '<div class="hero-person">' + avatar(turn.assignee, 'lg') +
-    '<div class="person-text"><p class="name">' + escapeHtml(displayName(turn.assignee)) + '</p>' +
-    '<p class="task">' + escapeHtml(TASK_NAME) + '</p></div></div>' +
-    '<p class="message">' + escapeHtml(STATUS_MESSAGES[status]) + '</p>' +
-    '<dl class="facts">' +
-    '<div><dt>Cleaning weekend</dt><dd>' + escapeHtml(formatWeekendShort(turn)) + '</dd></div>' +
-    '<div><dt>' + (overdue ? 'Was due' : 'Due') + '</dt><dd>' + escapeHtml('End of ' + formatDueDay(turn)) + '</dd></div></dl>' +
-    turnNotes(turn) +
+// The day a turn opens: Monday 00:00 Berlin of its week, or when the previous turn was resolved if that is later.
+// '' when the server sent no usable time, so the wording falls back instead of failing the page.
+function formatOpenDay(turn) {
+  if (isNaN(Date.parse(turn.opens_at))) return '';
+  const day = berlinParts(Date.parse(turn.opens_at), SHORT_DAY);
+  return day.weekday + ' ' + day.day + ' ' + day.month;
+}
+
+function dueText(turn) {
+  return (turn.status === 'overdue' ? 'was due end of ' : 'due end of ') + formatDueDay(turn);
+}
+
+// The signed-in roommate's open turn: the one yellow card on the page (coral when overdue), with the action.
+function renderOwnTurn(turn, canMark) {
+  const overdue = turn.status === 'overdue';
+  return '<section class="card hero' + (overdue ? ' is-overdue' : '') + '" id="current-turn" aria-labelledby="current-title">' +
+    '<div class="hero-top"><h2 class="eyebrow" id="current-title">' + (overdue ? 'Your turn is overdue' : 'Your turn') + '</h2>' + renderBadge(turn.status) + '</div>' +
+    '<p class="turn-date">' + escapeHtml(formatWeekendShort(turn)) + '</p>' +
+    '<p class="turn-task">' + escapeHtml(TASK_NAME + ' · ' + dueText(turn)) + '</p>' +
+    '<p class="message">' + escapeHtml(STATUS_MESSAGES[turn.status]) + '</p>' + turnNotes(turn) +
     '<div id="mark-action">' + renderMarkAction(canMark) + '</div></section>';
 }
 
 /**
- * "Coming up": one compact card per upcoming turn, each opening that roommate's profile. The same roommate may appear
- * again on a later weekend. Only the assignee's ID goes in the card; the profile is asked from the server on tap.
+ * The signed-in roommate's next turn when it is not open. `current` is true for the current turn that has not opened yet:
+ * it is assigned. Otherwise it comes from Coming up, which is a forecast, and the card says so.
  */
-function renderUpcomingTurns(turns) {
+function renderOwnLater(turn, current) {
+  const opens = current ? formatOpenDay(turn) : '';
+  return '<section class="card mine-card"' + (current ? ' id="current-turn" aria-labelledby="current-title"' : ' aria-labelledby="mine-title"') + '>' +
+    '<div class="hero-top"><h2 class="eyebrow section-title" id="' + (current ? 'current-title' : 'mine-title') + '">' + icon('calendar') + 'Your next turn</h2>' +
+    (current ? renderBadge(turn.status) : '<span class="badge badge-forecast">Forecast</span>') + '</div>' +
+    '<p class="turn-date">' + escapeHtml(formatWeekend(turn)) + '</p>' +
+    '<p class="turn-task">' + escapeHtml(TASK_NAME + ' · ' + dueText(turn)) + '</p>' +
+    '<p class="turn-qualify">' + (current
+      ? (opens ? 'It opens ' + escapeHtml(opens) + '.' : 'It hasn’t opened yet.')
+      : 'This date can move if an earlier turn runs late, or with a new vacation or swap.') + '</p>' +
+    turnNotes(turn) + '</section>';
+}
+
+// Coming up only holds a few turns, which need not be consecutive weekends, so the card counts turns, not weeks.
+// `awaySkip`: a forecast turn is yours but will be skipped for your vacation, so no date is given.
+function renderOwnBeyond(shown, awaySkip) {
+  return '<section class="card mine-card is-quiet" aria-labelledby="mine-title"><h2 class="eyebrow section-title" id="mine-title">' + icon('calendar') + 'Your next turn</h2>' +
+    '<p class="turn-date turn-none">Not in the forecast yet</p>' +
+    '<p class="turn-qualify">' + (shown ? 'The schedule forecasts the current turn and the next ' + shown + '.' : 'The schedule shows only the current turn.') +
+    (awaySkip ? ' Yours among them will be skipped while you’re away.' : ' Yours isn’t among them.') + '</p></section>';
+}
+
+// Someone else's current turn, worded for its status. An overdue one keeps a coral edge, so it is not lost.
+function renderCurrentTurn(turn) {
+  const status = STATUS_LABELS[turn.status] ? turn.status : 'waiting';
+  const owner = displayName(turn.assignee) + '’s turn';
+  const opens = formatOpenDay(turn);
+  const heading = status === 'overdue' ? owner + ' is overdue'
+    : status === 'waiting' ? owner + (opens ? ' opens ' + opens : ' hasn’t opened yet')
+    : owner;
+  return '<section class="card current-card' + (status === 'overdue' ? ' is-overdue' : '') + '" id="current-turn" aria-labelledby="current-title">' +
+    '<div class="hero-top"><h2 class="eyebrow" id="current-title">Current turn</h2>' + renderBadge(turn.status) + '</div>' +
+    '<div class="current-person">' + avatar(turn.assignee, 'md') + '<div class="person-text"><p class="name">' + escapeHtml(heading) + '</p>' +
+    '<p class="when">' + escapeHtml(TASK_NAME + ' · ' + formatWeekend(turn) + ' · ' + dueText(turn)) + '</p></div></div>' +
+    turnNotes(turn) + '</section>';
+}
+
+/**
+ * "Coming up": one compact card per upcoming turn, each opening that roommate's profile. The same roommate may appear
+ * again on a later weekend, and the signed-in roommate's turns carry a "You" tag. Only the assignee's ID goes in the
+ * card; the profile is asked from the server on tap.
+ */
+function renderUpcomingTurns(turns, viewerId) {
   if (!turns.length) return '';
   const items = turns.map(function (turn, index) {
+    const mine = Boolean(viewerId) && turn.assignee.roommate_id === viewerId;
     return '<li><button class="member-card" type="button" data-action="open-member" data-roommate-id="' + escapeHtml(turn.assignee.roommate_id) + '">' +
       avatar(turn.assignee, 'xl') +
       '<span class="member-card-body"><span class="member-card-top"><span class="name">' + escapeHtml(displayName(turn.assignee)) + '</span>' +
-      '<span class="step' + (index === 0 ? ' is-next' : '') + '">' + escapeHtml(STEP_LABELS[index] || 'Later') + '</span></span>' +
+      (mine ? '<span class="step is-you">You</span>' : '') +
+      '<span class="step">' + escapeHtml(STEP_LABELS[index] || 'Later') + '</span></span>' +
       '<span class="when">' + escapeHtml(formatWeekend(turn)) + '</span>' + turnNotes(turn, true) + '</span></button></li>';
   }).join('');
   return '<section class="card upcoming" aria-labelledby="upcoming-title">' +
     '<h2 class="eyebrow section-title" id="upcoming-title">' + icon('calendar') + 'Coming up</h2><ol class="member-grid">' + items + '</ol></section>';
 }
 
-// One current-turn card, then the turns after it, then "Who's away" (filled in by the page when vacations arrive).
+/**
+ * The signed-in roommate's responsibility first, then the household. Their open turn is the yellow card with the action;
+ * otherwise their next turn leads, then the current turn. Someone else's overdue turn blocks the household, so it leads
+ * instead. A roommate missing from the roster sees only the household cards.
+ */
+function renderTurns(schedule, viewerId, later) {
+  const current = schedule.current;
+  if (!viewerId) return renderCurrentTurn(current);
+  if (current.assignee.roommate_id === viewerId) {
+    return current.status === 'pending' || current.status === 'overdue'
+      ? renderOwnTurn(current, markableTurn(schedule, viewerId) !== null)
+      : renderOwnLater(current, true);
+  }
+  // A turn with a vacation conflict will be skipped (BUSINESS_RULES.md, Vacations), so it is not the viewer's next turn.
+  const mine = later.filter(function (turn) { return turn.assignee.roommate_id === viewerId; });
+  const next = mine.filter(function (turn) { return !turn.vacation_conflict_id; })[0];
+  const card = next ? renderOwnLater(next, false) : renderOwnBeyond(later.length, mine.length > 0);
+  return current.status === 'overdue' ? renderCurrentTurn(current) + card : card + renderCurrentTurn(current);
+}
+
 function renderSchedule(schedule, selectedId, notice, away, prompt) {
+  const viewerId = validSelection(schedule, selectedId);
+  const later = subsequentTurns(schedule);
   return '<div class="layout">' + SCHEDULE_HEADING + (notice ? renderNotice(notice) : '') +
-    renderCurrentTurn(schedule.current, markableTurn(schedule, selectedId) !== null) +
+    renderTurns(schedule, viewerId, later) +
     '<div class="slot" id="photo-prompt-slot">' + (prompt || '') + '</div>' +
-    renderUpcomingTurns(subsequentTurns(schedule)) +
+    renderUpcomingTurns(later, viewerId) +
     '<div id="away-slot">' + renderAwaySummary(away || { status: 'loading', vacations: [], nowMs: Date.now() }) + '</div>' +
-    '<p class="footnote">Updated ' + escapeHtml(formatTimestamp(schedule.generated_at)) + ' · Times in Berlin</p></div>';
+    '<p class="footnote">Coming up is a forecast. Updated ' + escapeHtml(formatTimestamp(schedule.generated_at)) + ' · Times in Berlin</p></div>';
 }
 
 function renderLoading() {

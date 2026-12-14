@@ -259,7 +259,7 @@
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 var(--gutter) 148px; /* room for the fixed bar on phones, and the feedback button above it */
+    padding: 0 var(--gutter) calc(76px + env(safe-area-inset-bottom));
   }
 
   /* Header */
@@ -616,52 +616,100 @@
     gap: var(--space-2);
   }
 
-  .hero-person {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    margin: var(--space-3) 0 var(--space-2);
-  }
-
   .person-text {
     flex: 1 1 auto;
     min-width: 0;
   }
 
-  .hero .name {
+  /* The signed-in roommate's turn: the date is the biggest thing on the page */
+  .turn-date {
+    margin: var(--space-3) 0 var(--space-1);
     font-size: var(--fs-hero);
-    line-height: 1.05;
-    letter-spacing: -0.035em;
+    font-weight: var(--weight-bold);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
   }
 
-  .task {
-    margin: 2px 0 0;
-    color: var(--on-hero-soft);
+  .turn-task {
+    margin: 0 0 var(--space-3);
     font-size: var(--fs-md);
     font-weight: var(--weight-medium);
+  }
+
+  .hero .turn-task {
+    color: var(--on-hero-soft);
+  }
+
+  .turn-qualify {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+
+  /* A next turn that is not open: a yellow edge and label, never the full yellow card */
+  .mine-card {
+    border-color: var(--accent);
+    box-shadow: inset 4px 0 0 var(--accent);
+  }
+
+  .mine-card .eyebrow {
+    color: var(--accent-text);
+  }
+
+  .mine-card .turn-date {
+    margin-top: var(--space-2);
+    font-size: var(--fs-xl);
+  }
+
+  .mine-card.is-quiet {
+    border-color: var(--border);
+    box-shadow: none;
+  }
+
+  .mine-card.is-quiet .eyebrow {
+    color: var(--muted);
+  }
+
+  .mine-card .turn-none {
+    font-size: var(--fs-lg);
+  }
+
+  /* Someone else's current turn */
+  .current-person {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+  }
+
+  .current-card .name {
+    font-size: var(--fs-lg);
+    font-weight: var(--weight-bold);
+  }
+
+  .current-card .when {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+
+  /* Overdue blocks the household: the soft danger pair with the coral edge of the overdue card */
+  .current-card.is-overdue {
+    border-color: var(--overdue-border);
+    background: var(--danger-bg);
+  }
+
+  .current-card.is-overdue .name,
+  .current-card.is-overdue .when {
+    color: var(--danger-text);
   }
 
   .message {
     margin: 0 0 var(--space-3);
     font-size: var(--fs-base);
-    font-weight: var(--weight-bold);
+    font-weight: var(--weight-medium);
     text-wrap: balance;
-  }
-
-  /* Weekend and deadline: plain label/value columns under a hairline, no boxes inside the card */
-  .hero .facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-4);
-    padding-top: var(--space-3);
-    border-top: var(--border-width) solid var(--hero-ring);
-  }
-
-  .hero .facts dt {
-    color: var(--on-hero-soft);
-  }
-
-  .hero .facts dd {
-    color: var(--on-hero);
   }
 
   .hero .badge,
@@ -802,7 +850,24 @@
     white-space: nowrap;
   }
 
-  /* The position in "Coming up" is quiet text, not a pill; only the next turn takes the accent. */
+  /* Status badges outside the yellow card carry their own fill, so they read as labels on a plain card */
+  .card:not(.hero) .badge-pending,
+  .badge-forecast {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+
+  .card:not(.hero) .badge-overdue {
+    background: var(--overdue-bg);
+    color: var(--on-hero);
+  }
+
+  .card:not(.hero) .badge-waiting {
+    background: var(--neutral-bg);
+    color: var(--neutral-text);
+  }
+
+  /* The position in "Coming up" is quiet text, not a pill. The yellow "You" tag marks the signed-in roommate. */
   .step {
     color: var(--muted);
     font-size: var(--fs-xs);
@@ -810,28 +875,15 @@
     white-space: nowrap;
   }
 
-  .step.is-next {
+  .step.is-you {
+    padding: 1px var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
     color: var(--accent-text);
-  }
-
-  /* Facts and notes */
-  .facts {
-    display: grid;
-    gap: var(--space-2);
-    margin: 0;
-  }
-
-  .facts dt {
-    font-size: var(--fs-xs);
-    font-weight: var(--weight-medium);
-  }
-
-  .facts dd {
-    margin: 1px 0 0;
-    font-size: var(--fs-md);
     font-weight: var(--weight-bold);
   }
 
+  /* Notes */
   .note {
     display: flex;
     align-items: flex-start;
@@ -1153,8 +1205,7 @@
     cursor: pointer;
   }
 
-  html[data-keyboard="open"] .tabs,
-  html[data-keyboard="open"] .feedback-fab {
+  html[data-keyboard="open"] .tabs {
     display: none;
   }
 
@@ -2599,32 +2650,7 @@
     color: var(--on-solid);
   }
 
-  /* Feedback: a round button over the page (above the section bar on phones), its dialog and the admin list.
-     In Chat the button is part of the page head instead, so it never covers the composer. */
-  .feedback-fab {
-    position: fixed;
-    right: var(--space-4);
-    bottom: calc(76px + env(safe-area-inset-bottom));
-    z-index: 4;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--tap);
-    height: var(--tap);
-    padding: 0;
-    border: var(--border-width) solid transparent;
-    border-radius: var(--radius-pill);
-    background: var(--solid);
-    color: var(--on-solid);
-    box-shadow: var(--shadow-raised);
-    cursor: pointer;
-  }
-
-  .feedback-fab[hidden],
-  html[data-view="chat"] .feedback-fab {
-    display: none;
-  }
-
+  /* Feedback in the Chat heading and the report dialog. */
   .chat-head {
     display: flex;
     align-items: center;
@@ -2988,7 +3014,6 @@
   .chat-delete:focus-visible,
   .photo-tile:focus-visible,
   .segment:focus-visible,
-  .feedback-fab:focus-visible,
   .podium-card:focus-visible,
   .league-row:focus-visible,
   .avatar-choice:focus-visible,
@@ -3209,15 +3234,7 @@
       padding: calc(36px + env(safe-area-inset-top)) var(--gutter) var(--space-3);
     }
 
-    .scroll {
-      padding-bottom: 112px; /* room for the feedback button */
-    }
-
-    .feedback-fab {
-      right: var(--space-6);
-      bottom: var(--space-6);
-    }
-
+    .scroll,
     .scroll[data-view="chat"] {
       padding-bottom: var(--space-4);
     }
@@ -3281,10 +3298,6 @@
       width: 64px;
       height: 64px;
       font-size: var(--fs-xl);
-    }
-
-    .hero .facts {
-      grid-template-columns: repeat(2, minmax(0, 14rem));
     }
 
     .mark-button {
