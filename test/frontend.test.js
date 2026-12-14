@@ -120,7 +120,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   feedbackDialog.close = function () {
     this.open = false;
   };
-  const feedbackButton = Object.assign(element(), { hidden: true });
   const feedbackText = Object.assign(element(), { value: '' });
   const pageElement = element();
   pageElement.attributes['data-app-version'] = '1.1.0-test';
@@ -179,6 +178,12 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   };
   const tabs = element();
   const plansSections = element();
+  const sectionButtons = ['vacation', 'swaps'].map((name) => {
+    const button = element();
+    button.setAttribute('data-section', name);
+    return button;
+  });
+  plansSections.querySelectorAll = () => sectionButtons;
   const tabButtons = ['schedule', 'plans', 'history', 'chat'].map((name) => {
     const button = element();
     button.attributes['data-tab'] = name;
@@ -274,7 +279,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'admin-dialog': adminDialog,
     'swap-dialog': swapDialog,
     'feedback-dialog': feedbackDialog,
-    'feedback-button': feedbackButton,
     'feedback-text': feedbackText,
     page: pageElement,
     'member-dialog': memberDialog,
@@ -384,11 +388,13 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     adminInputs,
     swapDialog,
     feedbackDialog,
-    feedbackButton,
     feedbackText,
     feedbackClick: (action, attributes = {}) => feedbackDialog.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
     feedbackEscape: () => feedbackDialog.listeners.cancel({ preventDefault() {} }),
-    openFeedback: () => feedbackButton.listeners.click({ target: feedbackButton }),
+    openFeedback() {
+      this.openProfile();
+      this.profileClick('open-feedback');
+    },
     swapInputs,
     memberDialog,
     photoDialog,
@@ -503,7 +509,7 @@ function turn(name, weekend = 0, extra = {}) {
     swap_id: null,
     skipped: [],
     vacation_conflict_id: null,
-    opens_at: new Date(Date.UTC(2026, 0, 12 + 7 * weekend, 23)).toISOString(),
+    opens_at: new Date(Date.UTC(2026, 0, 11 + 7 * weekend, 23)).toISOString(), // Monday 00:00 Berlin
     weekend_starts_at: new Date(Date.UTC(2026, 0, 16 + 7 * weekend, 23)).toISOString(),
     due_at: new Date(Date.UTC(2026, 0, 18 + 7 * weekend, 23)).toISOString(),
     ...extra,
@@ -540,17 +546,66 @@ test('shows a loading state while waiting, then the schedule', () => {
 });
 
 test('shows the current cleaner, task, weekend, due date and status', () => {
-  const page = loadFrontend();
+  const page = loadFrontend(); // Jijo: someone else's turn is a plain card
   page.succeed(schedule());
   const html = page.app.innerHTML;
-  const text = textOf(html);
-
-  assert.match(text, /Current turn Pending Hari Entire Home Time to give the nest some love\./);
-  assert.match(text, /Cleaning weekend 17–18 Jan/);
-  assert.match(text, /Due End of Sun 18 Jan/);
-  assert.match(html, /<section class="card hero"/);
+  assert.match(textOf(html), /Current turn Pending Hari’s turn Entire Home · Sat 17 – Sun 18 Jan · due end of Sun 18 Jan/);
+  assert.match(html, /<section class="card current-card" id="current-turn"/);
   assert.match(html, /badge-pending/);
-  assert.doesNotMatch(html, /is-overdue/);
+  assert.doesNotMatch(html, /is-overdue|class="card hero/, 'the yellow card is only for your own open turn');
+
+  const own = loadFrontend({ as: 'Hari' });
+  own.succeed(schedule());
+  assert.match(textOf(own.app.innerHTML), /Your turn Pending 17–18 Jan Entire Home · due end of Sun 18 Jan Time to give the nest some love\. Mark as cleaned/);
+  assert.match(own.app.innerHTML, /<section class="card hero" id="current-turn"/);
+  assert.equal((own.app.innerHTML.match(/id="current-turn"/g) || []).length, 1, 'one current-turn card');
+});
+
+test('your next turn leads with explicit forecast dates and says they can move; a roommate off the roster gets none', () => {
+  const page = loadFrontend(); // Jijo is next
+  page.succeed(schedule());
+  const html = page.app.innerHTML;
+  assert.match(textOf(html), /^Schedule Your next turn Forecast Sat 24 – Sun 25 Jan Entire Home · due end of Sun 25 Jan This date can move if an earlier turn runs late, or with a new vacation or swap\. Current turn/);
+  assert.ok(html.indexOf('class="card mine-card"') < html.indexOf('id="current-turn"'), 'your turn first');
+  assert.doesNotMatch(textOf(html), /Next weekend|In \d+ weekends|is cleaning/);
+
+  const later = loadFrontend({ as: 'Kim' });
+  later.succeed(schedule({ roommates: [person('Arun'), person('Hari'), person('Jijo'), person('Kim')] }));
+  assert.match(textOf(later.app.innerHTML), /Your next turn Not in the forecast yet The schedule forecasts the current turn and the next 3\. Yours isn’t among them\./);
+  assert.match(later.app.innerHTML, /class="card mine-card is-quiet"/);
+
+  const stranger = loadFrontend({ as: 'Zed' });
+  stranger.succeed(schedule());
+  assert.doesNotMatch(stranger.app.innerHTML, /mine-card|class="step is-you"|mark-cleaned/);
+  assert.match(textOf(stranger.app.innerHTML), /Current turn Pending Hari’s turn/);
+});
+
+test('your next turn passes over a forecast turn your vacation will skip; Coming up still lists it with the reason', () => {
+  const as = (upcoming) => {
+    const page = loadFrontend(); // Jijo; the current turn is Hari's
+    page.succeed(schedule({ upcoming }));
+    const text = textOf(page.app.innerHTML);
+    return { mine: text.match(/Your next turn (.*?) Current turn/)[1], comingUp: text.slice(text.indexOf('Coming up')) };
+  };
+  const SKIP_NOTE = 'Jijo is away, so this turn will be skipped.';
+
+  // No conflict: the first of your turns is the forecast.
+  assert.match(as([turn('Jijo', 1), turn('Arun', 2), turn('Jijo', 3)]).mine, /^Forecast Sat 24 – Sun 25 Jan/);
+
+  // A conflicted turn, then an eligible one: the eligible one is the forecast, and both stay in Coming up.
+  const later = as([turn('Jijo', 1, { vacation_conflict_id: 'v-jijo' }), turn('Arun', 2), turn('Jijo', 3)]);
+  assert.match(later.mine, /^Forecast Sat 7 – Sun 8 Feb/);
+  assert.ok(later.comingUp.includes('Sat 24 – Sun 25 Jan') && later.comingUp.includes(SKIP_NOTE));
+
+  // A conflicted turn and nothing after it: no date is predicted.
+  const none = as([turn('Jijo', 1, { vacation_conflict_id: 'v-jijo' }), turn('Arun', 2), turn('Hari', 3)]);
+  assert.equal(none.mine, 'Not in the forecast yet The schedule forecasts the current turn and the next 3. Yours among them will be skipped while you’re away.');
+  assert.ok(none.comingUp.includes(SKIP_NOTE));
+
+  // An accepted swap: covering Arun's turn is eligible (a swap carries no conflict), right after your own skipped turn.
+  const swapped = as([turn('Jijo', 1, { vacation_conflict_id: 'v-jijo' }), turn('Arun', 2, { assignee: person('Jijo'), swap_id: 'swap-1' }), turn('Hari', 3)]);
+  assert.match(swapped.mine, /^Forecast Sat 31 Jan – Sun 1 Feb .* Covering for Arun \(swap\)\.$/);
+  assert.ok(swapped.comingUp.includes(SKIP_NOTE));
 });
 
 /** The names listed under "Coming up", in order. */
@@ -560,10 +615,10 @@ test('Coming up shows the next three distinct turns; the same roommate may come 
   const page = loadFrontend();
   page.succeed(schedule());
   const items = page.app.innerHTML.match(/<li><button class="member-card"[\s\S]*?<\/li>/g).map(textOf);
-  assert.deepEqual(items, ['Jijo Up next Sat 24 – Sun 25 Jan', 'Arun Then Sat 31 Jan – Sun 1 Feb', 'Hari After that Sat 7 – Sun 8 Feb'], 'Hari cleans now and again in three weeks');
+  assert.deepEqual(items, ['Jijo You Up next Sat 24 – Sun 25 Jan', 'Arun Then Sat 31 Jan – Sun 1 Feb', 'Hari After that Sat 7 – Sun 8 Feb'], 'Hari cleans now and again in three weeks; Jijo is signed in');
   assert.deepEqual([...page.app.innerHTML.matchAll(/class="avatar avatar-\w+ tone-\d" aria-hidden="true">([^<]*)</g)].map((m) => m[1]), ['H', 'J', 'A', 'H']);
-  assert.equal((textOf(page.app.innerHTML).match(/17–18 Jan/g) || []).length, 1, 'the current weekend appears once, in the card');
-  assert.doesNotMatch(textOf(page.app.innerHTML), /Your next turn|your turn at a glance/);
+  assert.equal((textOf(page.app.innerHTML).match(/Sat 17 – Sun 18 Jan/g) || []).length, 1, 'the current weekend appears once, in the card');
+  assert.equal((page.app.innerHTML.match(/class="step is-you"/g) || []).length, 1, 'only the signed-in roommate is tagged');
 
   const four = loadFrontend();
   four.succeed(schedule({ upcoming: [turn('Jijo', 1), turn('Arun', 2), turn('Kim', 3), turn('Hari', 4)], roommates: [person('Arun'), person('Hari'), person('Jijo'), person('Kim')] }));
@@ -575,8 +630,8 @@ test('Schedule starts with the same page heading as the other sections, before t
   page.succeed(schedule());
   const html = page.app.innerHTML;
   assert.equal((html.match(/<h2 class="panel-title">Schedule<\/h2>/g) || []).length, 1);
-  assert.ok(html.indexOf('panel-title') < html.indexOf('class="card hero'));
-  assert.match(html, /<dl class="facts"><div><dt>Cleaning weekend<\/dt>/, 'weekend and due stay as label/value pairs');
+  assert.ok(html.indexOf('panel-title') < html.indexOf('class="card mine-card'));
+  assert.ok(html.indexOf('class="card mine-card') < html.indexOf('id="current-turn"'));
 });
 
 test('only the exact current assignment is left out, and each weekend is listed once', () => {
@@ -585,7 +640,7 @@ test('only the exact current assignment is left out, and each weekend is listed 
   page.succeed(schedule({ current, upcoming: [turn('Hari', 0), turn('Arun', -1), turn('Jijo', 1), turn('Jijo', 1), turn('Hari', 2)] }));
   const html = page.app.innerHTML;
   assert.deepEqual(comingUpNames(html), ['Jijo', 'Hari']);
-  assert.equal((textOf(html).match(/17–18 Jan/g) || []).length, 1, 'the current weekend appears once, in the card');
+  assert.equal((textOf(html).match(/Sat 17 – Sun 18 Jan/g) || []).length, 1, 'the current weekend appears once, in the card');
 
   const alone = loadFrontend();
   alone.succeed(schedule({ upcoming: [turn('Hari', 1), turn('Hari', 2), turn('Hari', 3)], roommates: [person('Hari')] }));
@@ -593,19 +648,35 @@ test('only the exact current assignment is left out, and each weekend is listed 
 });
 
 test('marks an overdue turn, and labels one that has not opened yet', () => {
-  const overdue = loadFrontend();
+  const overdue = loadFrontend(); // Jijo: Hari's overdue turn blocks the household, so it comes before Jijo's own card
   overdue.succeed(schedule({ current: { status: 'overdue' } }));
-  assert.match(overdue.app.innerHTML, /is-overdue/);
-  assert.match(overdue.app.innerHTML, /badge-overdue/);
-  assert.match(textOf(overdue.app.innerHTML), /Overdue/);
-  assert.match(textOf(overdue.app.innerHTML), /Was due End of Sun 18 Jan/);
-  assert.match(textOf(overdue.app.innerHTML), /Overdue: the nest is waiting for this one\./);
+  const html = overdue.app.innerHTML;
+  assert.match(html, /<section class="card current-card is-overdue" id="current-turn"/);
+  assert.match(html, /badge-overdue/);
+  assert.match(textOf(html), /Current turn Overdue Hari’s turn is overdue Entire Home · Sat 17 – Sun 18 Jan · was due end of Sun 18 Jan/);
+  assert.ok(html.indexOf('id="current-turn"') < html.indexOf('class="card mine-card"'));
+
+  const own = loadFrontend({ as: 'Hari' });
+  own.succeed(schedule({ current: { status: 'overdue' } }));
+  assert.match(own.app.innerHTML, /<section class="card hero is-overdue" id="current-turn"/);
+  assert.match(textOf(own.app.innerHTML), /Your turn is overdue Overdue 17–18 Jan Entire Home · was due end of Sun 18 Jan Overdue: the nest is waiting for this one\. Mark as cleaned/);
 
   const waiting = loadFrontend();
   waiting.succeed(schedule({ current: { status: 'waiting' } }));
   assert.match(waiting.app.innerHTML, /badge-waiting/);
-  assert.match(textOf(waiting.app.innerHTML), /Upcoming/);
-  assert.match(textOf(waiting.app.innerHTML), /Not open yet\./);
+  assert.match(textOf(waiting.app.innerHTML), /Current turn Upcoming Hari’s turn opens Mon 12 Jan/);
+
+  // Your own turn that has not opened: it is assigned, so no Forecast label, and no action or promise of one.
+  const ownWaiting = loadFrontend({ as: 'Hari' });
+  ownWaiting.succeed(schedule({ current: { status: 'waiting' } }));
+  const text = textOf(ownWaiting.app.innerHTML);
+  assert.match(text, /Your next turn Upcoming Sat 17 – Sun 18 Jan Entire Home · due end of Sun 18 Jan It opens Mon 12 Jan\./);
+  assert.doesNotMatch(text, /Forecast Sat|Mark as cleaned|appears/);
+  assert.match(ownWaiting.app.innerHTML, /<section class="card mine-card" id="current-turn"/);
+
+  const noOpening = loadFrontend({ as: 'Hari' });
+  noOpening.succeed(schedule({ current: { status: 'waiting', opens_at: 'not a date' } }));
+  assert.match(textOf(noOpening.app.innerHTML), /It hasn’t opened yet\./, 'a bad opening time falls back to words, not an error');
 });
 
 test('explains swapped turns and roommates who are away, in one short note each', () => {
@@ -616,11 +687,32 @@ test('explains swapped turns and roommates who are away, in one short note each'
       upcoming: [turn('Arun', 1, { skipped: [person('Jijo'), person('Kim')] }), turn('Hari', 2), turn('Jijo', 3)],
     })
   );
-  const hero = textOf(page.app.innerHTML.match(/<section class="card hero[\s\S]*?<\/section>/)[0]);
+  const hero = textOf(page.app.innerHTML.match(/<section class="card current-card[\s\S]*?<\/section>/)[0]);
   assert.match(hero, /Covering for Jijo \(swap\)\. Hari is away, so this turn will be skipped\./);
   assert.equal((page.app.innerHTML.match(/class="note">/g) || []).length, 3, 'two in the card, one in Coming up');
   assert.match(textOf(page.app.innerHTML), /Jijo and Kim are away\./);
   assert.doesNotMatch(textOf(page.app.innerHTML), /has been recorded/);
+});
+
+test('your card follows accepted swaps and vacations: the assignee cleans, not the slot owner', () => {
+  // Hari covers Jijo's weekend after an accepted swap, so it is Hari's turn and Jijo's card shows his later turn.
+  const swapped = { owner: person('Jijo'), assignee: person('Hari'), swap_id: 'swap-1' };
+  const hari = loadFrontend({ as: 'Hari' });
+  hari.succeed(schedule({ current: swapped }));
+  assert.match(textOf(hari.app.innerHTML), /Your turn Pending 17–18 Jan .* Covering for Jijo \(swap\)\. Mark as cleaned/);
+
+  const jijo = loadFrontend();
+  jijo.succeed(schedule({ current: swapped, upcoming: [turn('Arun', 1), turn('Jijo', 2, { owner: person('Hari'), swap_id: 'swap-1' })] }));
+  const mine = textOf(jijo.app.innerHTML.match(/<section class="card mine-card"[\s\S]*?<\/section>/)[0]);
+  assert.match(mine, /Sat 31 Jan – Sun 1 Feb .* Covering for Hari \(swap\)\./);
+  assert.doesNotMatch(jijo.app.innerHTML, /mark-cleaned/);
+
+  // A vacation over your forecast turn: the turn will be skipped, so your card gives no date and says why.
+  const away = loadFrontend();
+  away.succeed(schedule({ upcoming: [turn('Jijo', 1, { vacation_conflict_id: 'v-jijo' }), turn('Arun', 2), turn('Hari', 3)] }));
+  const card = textOf(away.app.innerHTML.match(/<section class="card mine-card[^"]*"[\s\S]*?<\/section>/)[0]);
+  assert.match(card, /Not in the forecast yet .* Yours among them will be skipped while you’re away\./);
+  assert.doesNotMatch(card, /Sat 24 – Sun 25 Jan/);
 });
 
 // Berlin time
@@ -634,9 +726,14 @@ test('formats dates in Berlin time, including across a month end and the clock c
   spring.succeed(
     schedule({ current: { weekend_starts_at: '2026-03-27T23:00:00.000Z', due_at: '2026-03-29T22:00:00.000Z' } })
   );
-  const text = textOf(spring.app.innerHTML);
-  assert.match(text, /Cleaning weekend 28–29 Mar/);
-  assert.match(text, /Due End of Sun 29 Mar/);
+  assert.match(textOf(spring.app.innerHTML), /Sat 28 – Sun 29 Mar · due end of Sun 29 Mar/, 'Monday 00:00 in summer time is 22:00 UTC on Sunday');
+  const springOwn = loadFrontend({ as: 'Hari' });
+  springOwn.succeed(schedule({ current: { weekend_starts_at: '2026-03-27T23:00:00.000Z', due_at: '2026-03-29T22:00:00.000Z' } }));
+  assert.match(textOf(springOwn.app.innerHTML), /Your turn Pending 28–29 Mar Entire Home · due end of Sun 29 Mar/);
+  // A turn that opens on the Monday the clock changes back still opens on Monday in Berlin.
+  const autumn = loadFrontend();
+  autumn.succeed(schedule({ current: { status: 'waiting', opens_at: '2026-10-25T23:00:00.000Z', weekend_starts_at: '2026-10-30T23:00:00.000Z', due_at: '2026-11-01T23:00:00.000Z' } }));
+  assert.match(textOf(autumn.app.innerHTML), /Hari’s turn opens Mon 26 Oct Entire Home · Sat 31 Oct – Sun 1 Nov · due end of Sun 1 Nov/);
 });
 
 test('shows the update time in Berlin time', () => {
@@ -665,8 +762,8 @@ test('escapes roommate names from the spreadsheet', () => {
 test('shows a placeholder for a roommate without a name', () => {
   const page = loadFrontend();
   page.succeed(schedule({ current: { owner: person(null, 'x'), assignee: person(null, 'x') } }));
-  assert.match(textOf(page.app.innerHTML), /Current turn Pending Unknown roommate Entire Home/);
-  assert.match(page.app.innerHTML, /class="avatar avatar-lg tone-\d" aria-hidden="true">U</);
+  assert.match(textOf(page.app.innerHTML), /Current turn Pending Unknown roommate’s turn Entire Home/);
+  assert.match(page.app.innerHTML, /class="avatar avatar-md tone-\d" aria-hidden="true">U</);
 });
 
 test('is read-only: no picker or form on the schedule, and only the two read calls are made', () => {
@@ -768,9 +865,8 @@ test('renders the real getRotationSchedule() response built from the fixtures', 
   const page = loadFrontend();
   page.succeed(plain(server.get('getRotationSchedule')(asSignedIn(server))));
   const text = textOf(page.app.innerHTML);
-  assert.match(text, /Current turn Pending Alex Example Entire Home/);
+  assert.match(text, /Your turn Pending 17–18 Jan Entire Home · due end of Sun 18 Jan/, 'the signed-in roommate holds the current turn');
   assert.match(text, /Covering for Sam Example \(swap\)\./);
-  assert.match(text, /Cleaning weekend 17–18 Jan/);
   assert.match(text, /Updated Tue 13 Jan, 13:00 · Times in Berlin/);
   const upcoming = page.app.innerHTML.match(/<li><button class="member-card"[\s\S]*?<\/li>/g).map((item) => item.match(/class="name">([^<]*)</)[1]);
   assert.deepEqual(upcoming, ['Kim Example', 'Alex Example', 'Sam Example'], 'three later turns; Alex comes round again');
@@ -997,7 +1093,7 @@ test('each roommate keeps one avatar colour, from a fixed set', () => {
   assert.ok(tones.size >= 5, `only ${tones.size} tones used`);
 
   page.succeed(schedule());
-  const inHero = page.app.innerHTML.match(/avatar avatar-lg tone-(\d)/)[1];
+  const inHero = page.app.innerHTML.match(/avatar avatar-md tone-(\d)/)[1]; // Hari in the current-turn card
   const later = loadFrontend();
   later.succeed(schedule({ current: { ...turn('Jijo', 0), status: 'pending' }, upcoming: [turn('Hari', 1)] }));
   assert.equal(later.app.innerHTML.match(/avatar avatar-xl tone-(\d)" aria-hidden="true">H/)[1], inHero, 'Hari has the same colour in the hero and in the cards');
@@ -1011,11 +1107,11 @@ test('the hero never hides overdue or vacation information', () => {
       upcoming: [turn('Arun', 1, { skipped: [person('Kim')] })],
     })
   );
-  const hero = page.app.innerHTML.match(/<section class="card hero[\s\S]*?<\/section>/)[0];
+  const hero = page.app.innerHTML.match(/<section class="card current-card[\s\S]*?<\/section>/)[0];
   const text = textOf(hero);
   assert.match(hero, /is-overdue/);
   assert.match(text, /Overdue/);
-  assert.match(text, /Was due End of Sun 18 Jan/);
+  assert.match(text, /was due end of Sun 18 Jan/);
   assert.match(text, /Hari is away, so this turn will be skipped\./);
   assert.match(textOf(page.app.innerHTML), /Kim is away\./);
 
@@ -1666,7 +1762,7 @@ test('loading, empty, server problem, malformed answer and network failure each 
     assert.match(panelText(page), pattern);
     assert.match(textOf(page.awaySlot.innerHTML), /Couldn’t load vacations\. Try again/, 'the schedule says so too');
     assert.doesNotMatch(page.panels.vacation.innerHTML + page.awaySlot.innerHTML, /secret|DATABASE/);
-    assert.match(textOf(page.app.innerHTML), /Current turn Pending Hari/, 'the schedule still works');
+    assert.match(textOf(page.app.innerHTML), /Your turn Pending 17–18 Jan/, 'the schedule still works');
 
     page.panelClick('retry-vacations');
     assert.deepEqual(page.calls, [...LOADED, 'listVacations']);
@@ -2127,6 +2223,23 @@ test('tabs switch sections, mark the current one, and never ask the server for a
   assert.deepEqual(page.calls, [...LOADED, 'listCleaningHistory']);
 });
 
+test('only changing primary tabs resets the shared scroll position', () => {
+  const page = withHari();
+  page.scrollEl.scrollTop = 90;
+  page.advance(6 * 60 * 1000);
+  page.tabClick('schedule');
+  assert.equal(page.calls.at(-1), 'getRotationSchedule');
+  page.succeed(schedule());
+  assert.equal(page.scrollEl.scrollTop, 90);
+  page.tabClick('plans');
+  assert.equal(page.scrollEl.scrollTop, 0);
+  page.scrollEl.scrollTop = 60;
+  page.sectionClick('swaps');
+  assert.equal(page.scrollEl.scrollTop, 60);
+  page.tabClick('schedule');
+  assert.equal(page.scrollEl.scrollTop, 0);
+});
+
 test('Plans holds Swaps and Vacation as two sections: one shown at a time, remembered, fetched on the same terms as before', () => {
   const page = withHari();
   assert.deepEqual(page.plansShown(), [], 'nothing of Plans is shown on another tab');
@@ -2138,7 +2251,7 @@ test('Plans holds Swaps and Vacation as two sections: one shown at a time, remem
 
   page.sectionClick('swaps');
   assert.deepEqual(page.plansShown(), ['swaps']);
-  assert.match(page.plansSections.innerHTML, /data-section="swaps" aria-pressed="true"/);
+  assert.deepEqual(page.plansSections.querySelectorAll('[data-section]').map((b) => b.getAttribute('aria-pressed')), ['false', 'true']);
   assert.deepEqual(page.calls, [...LOADED, 'listSwaps'], 'Swaps load on first use');
   page.sectionClick('swaps');
   page.sectionClick('nonsense');
@@ -2250,7 +2363,7 @@ test('the profile menu shows who is signed in, the theme choice with System, and
   page.succeed(schedule());
   page.openProfile();
   assert.equal(page.profileDialog.open, true);
-  assert.equal(textOf(page.profileDialog.innerHTML), 'Hari Admin · Signed in Theme Light Dark System My profile and avatar Help & Guide Manage household Sign out Signing out ends your session on all your devices.');
+  assert.equal(textOf(page.profileDialog.innerHTML), 'Hari Admin · Signed in Theme Light Dark System My profile and avatar Help & Guide Send feedback Manage household Sign out Signing out ends your session on all your devices.');
   assert.match(page.profileDialog.innerHTML, /data-choice="system" aria-pressed="false">System</, 'System lives in the menu');
   assert.match(page.profileDialog.innerHTML, /data-choice="dark" aria-pressed="true">Dark</, 'the current choice is marked');
   const roommate = loadFrontend({ as: 'Jijo' });
@@ -2292,7 +2405,7 @@ test('the navigation is a bottom bar on phones and a row on wide screens, and hi
   const wide = blockAt(css, css.indexOf('@media (min-width: 760px)'));
   assert.match(blockAt(wide, wide.indexOf('.tabs {')), /position: static;/);
   assert.match(css, /\[hidden\]\s*{\s*display: none !important;/);
-  assert.match(blockAt(css, css.indexOf('  .scroll {')), /padding: 0 var\(--gutter\) 148px;/, 'the bar and the feedback button never cover the end of the content');
+  assert.match(blockAt(css, css.indexOf('  .scroll {')), /padding: 0 var\(--gutter\) calc\(76px \+ env\(safe-area-inset-bottom\)\);/, 'space for the mobile bar and safe area');
   assert.match(blockAt(css, css.indexOf('  html {')), /overflow: hidden;[\s\S]*background: var\(--bg\);/, 'the document does not scroll and the root has the page colour');
   assert.match(blockAt(css, css.indexOf('  body {')), /height: 100vh;\s*height: var\(--app-height, 100dvh\);[^\n]*\s*overflow: hidden;/, 'the shell fits the visible viewport');
   assert.match(css, /env\(safe-area-inset-bottom\)/);
@@ -3051,7 +3164,7 @@ test('only your own profile offers the avatar picker; a pick sends just the avat
   page.succeedCall(3, { ok: true, avatar: 'flame' });
   assert.match(memberText(page), /^Hari You Avatar updated\./);
   assert.match(page.memberDialog.innerHTML, /avatar avatar-lg tone-5" aria-hidden="true"><svg/, 'the profile shows it');
-  assert.match(page.app.innerHTML, /avatar avatar-lg tone-5" aria-hidden="true"><svg/, 'and so does the current-turn card');
+  assert.match(page.app.innerHTML, /avatar avatar-xl tone-5" aria-hidden="true"><svg/, 'and so does Hari’s card in Coming up');
   assert.match(page.profileButton.innerHTML, /avatar avatar-sm tone-5" aria-hidden="true"><svg/, 'and the profile entry');
   assert.deepEqual(page.calls, [...LOADED, 'getMemberProfile', 'setMyAvatar'], 'redrawing asks the server nothing');
 
@@ -3060,7 +3173,7 @@ test('only your own profile offers the avatar picker; a pick sends just the avat
   page.memberDialog.listeners.click({ target: { getAttribute: (name) => ({ 'data-action': 'pick-avatar', 'data-avatar': '' })[name] ?? null } }); // a real attribute value of ''
   assert.deepEqual(plain(page.callArguments[4]), [{ token: 'token-Hari', avatar: null }], 'Initial clears it');
   page.succeedCall(4, { ok: true, avatar: null });
-  assert.match(page.app.innerHTML, /avatar avatar-lg tone-\d" aria-hidden="true">H</);
+  assert.match(page.app.innerHTML, /avatar avatar-xl tone-\d" aria-hidden="true">H</);
 });
 
 test('nobody can pick an avatar from someone else’s profile, and a failed save changes nothing', () => {
@@ -3083,7 +3196,7 @@ test('nobody can pick an avatar from someone else’s profile, and a failed save
     assert.match(textOf(mine.memberDialog.innerHTML), pattern);
     assert.match(mine.memberDialog.innerHTML, /role="alert"/);
     assert.doesNotMatch(mine.memberDialog.innerHTML, /Server detail/);
-    assert.doesNotMatch(mine.app.innerHTML, /avatar avatar-lg tone-\d" aria-hidden="true"><svg/, 'nothing changed on the page');
+    assert.doesNotMatch(mine.app.innerHTML, /avatar avatar-xl tone-\d" aria-hidden="true"><svg/, 'nothing changed on the page');
     assert.doesNotMatch(mine.memberDialog.innerHTML, / disabled/, 'the picker is usable again');
   }
 });
@@ -3094,7 +3207,7 @@ test('avatars from the schedule are drawn everywhere a person shows, and an unkn
   const cards = page.app.innerHTML.match(/<li><button class="member-card"[\s\S]*?<\/li>/g);
   assert.match(cards[0], /avatar-xl tone-\d" aria-hidden="true">J</, 'an unknown avatar shows the initial');
   assert.match(cards[1], /avatar-xl tone-4" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9c3-3/, 'Arun’s wave');
-  assert.match(page.app.innerHTML, /avatar avatar-lg tone-1" aria-hidden="true"><svg/, 'Hari in the current-turn card');
+  assert.match(cards[2], /avatar-xl tone-1" aria-hidden="true"><svg/, 'Hari’s sun in Coming up');
   assert.match(textOf(page.app.innerHTML), /Jijo Up next/, 'the text never depends on the picture');
   assert.doesNotMatch(page.app.innerHTML, /\p{Extended_Pictographic}/u);
 
@@ -3723,7 +3836,7 @@ test('a network or server problem at start-up never clears a valid session; only
 
     page.clickRetry();
     page.succeedCall(page.calls.lastIndexOf('getRotationSchedule'), schedule());
-    assert.match(textOf(page.app.innerHTML), /Current turn/, `${label}: a retry works with the same session`);
+    assert.match(page.app.innerHTML, /id="current-turn"/, `${label}: a retry works with the same session`);
     assert.equal(page.storage.get(SESSION_KEY), stored);
 
     const relaunch = loadFrontend({ storage: page.storage });
@@ -4168,7 +4281,7 @@ test('when a phone keyboard opens, the shell follows the visible area and the co
   const html = page.panels.chat.innerHTML;
   assert.ok(html.indexOf('chat-composer') > html.indexOf('</ul>'), 'the composer sits below the list, outside the part that scrolls');
   const css = read('Styles.html');
-  assert.match(css, /html\[data-keyboard="open"\] \.tabs,\s*html\[data-keyboard="open"\] \.feedback-fab \{\s*display: none;/, 'the section bar and the feedback button make room for the keyboard');
+  assert.match(css, /html\[data-keyboard="open"\] \.tabs \{\s*display: none;/, 'the section bar makes room for the keyboard');
   assert.match(css, /html\[data-keyboard="open"\]\[data-view="chat"\] \.top,[\s\S]*?display: none;/, 'so do the header and heading, on Chat only');
   assert.match(blockAt(css, css.indexOf('  .scroll[data-view="chat"] {')), /overflow: hidden;/, 'only the list scrolls on Chat');
   assert.match(blockAt(css, css.indexOf('  .chat-list {')), /overflow-y: auto;/);
@@ -4583,7 +4696,7 @@ test('Send a new code waits a minute between requests, then asks again for the s
   assert.match(authText(page), /a new code is on its way\. Only the newest code works\./);
 });
 
-// Feedback: the floating button, its form, and the list in Manage household
+// Feedback: the profile action, its form, and the list in Manage household
 
 const feedbackItem = (id, extra = {}) => ({
   feedback_id: id, category: 'bug', message: 'The list is empty', page: 'plans', app_version: '1.1.0-dev', status: 'open',
@@ -4601,11 +4714,12 @@ test('the chat and feedback text limits on the page are the server limit both ar
 
 test('the feedback button shows only when signed in, opens the form for the current page, and shows what is sent with it', () => {
   const signedOut = loadFrontend({ as: null });
-  assert.equal(signedOut.feedbackButton.hidden, true, 'not on the sign-in screen');
+  assert.equal(signedOut.profileButton.hidden, true, 'not on the sign-in screen');
 
   const page = withHari();
-  assert.equal(page.feedbackButton.hidden, false);
+  assert.equal(page.profileButton.hidden, false);
   page.openFeedback();
+  assert.equal(page.profileDialog.open, false);
   assert.equal(page.feedbackDialog.open, true);
   const text = feedbackText(page);
   assert.match(text, /Send feedback What is it about\? Bug Performance Suggestion Other/);
@@ -4680,13 +4794,10 @@ test('mistakes and refusals keep the text and say why; a lost answer says sendin
   page.feedbackClick('feedback-send');
   page.succeed({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'x' } });
   assert.equal(page.signedIn(), false, 'a session that ended goes to sign-in');
-  assert.deepEqual([page.feedbackDialog.open, page.feedbackButton.hidden], [false, true], 'and takes the form and the button with it');
+  assert.deepEqual([page.feedbackDialog.open, page.profileButton.hidden], [false, true], 'and takes the form and the button with it');
 });
 
-test('feedback is not shown over the chat composer: the button moves into the page head, and hides with the keyboard', () => {
-  const css = read('Styles.html');
-  assert.match(css, /html\[data-view="chat"\] \.feedback-fab \{\s*display: none;/);
-  assert.match(css, /html\[data-keyboard="open"\] \.feedback-fab/);
+test('Chat keeps its inline feedback action', () => {
   const page = withHari();
   page.tabClick('chat');
   assert.match(page.panels.chat.innerHTML, /<div class="chat-head"><h2 class="panel-title">House Talk<\/h2><button class="button button-quiet" type="button" data-action="open-feedback">/);
@@ -4694,16 +4805,17 @@ test('feedback is not shown over the chat composer: the button moves into the pa
   assert.match(feedbackText(page), /the page \(Chat\)/);
 });
 
-test('the feedback button is 44px, clear of the section bar and the end of every page, and works in both themes', () => {
+test('feedback is a profile menu action for members and admins, with no floating button', () => {
   const css = read('Styles.html');
-  const fab = blockAt(css, css.indexOf('  .feedback-fab {'));
-  assert.match(fab, /position: fixed;/);
-  assert.match(fab, /width: var\(--tap\);\s*height: var\(--tap\);/, 'a 44px target');
-  assert.match(fab, /bottom: calc\(76px \+ env\(safe-area-inset-bottom\)\);/, 'above the section bar');
-  assert.match(fab, /background: var\(--solid\);\s*color: var\(--on-solid\);/, 'black in Light, yellow in Dark, like every main button');
+  for (const as of ['Jijo', 'Hari']) {
+    const page = loadFrontend({ as });
+    page.succeed(schedule());
+    page.openProfile();
+    assert.match(page.profileDialog.innerHTML, /data-action="open-feedback".*Send feedback/);
+  }
+  assert.doesNotMatch(read('Index.html'), /feedback-fab|feedback-button/);
   assert.match(blockAt(css, css.indexOf('  .feedback-categories .segment {')), /min-height: var\(--tap\);/);
   assert.match(blockAt(css, css.indexOf('  .feedback-filter .chip {')), /min-height: var\(--tap\);/);
-  assert.match(read('Index.html'), /<button class="feedback-fab" id="feedback-button" type="button" data-action="open-feedback" aria-label="Send feedback"[^>]* hidden>/);
 });
 
 test('Manage household has a Feedback section: it loads once, filters Open and Resolved, and changes a status from the server answer', () => {

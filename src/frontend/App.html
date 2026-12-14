@@ -8,7 +8,6 @@ const profileDialog = document.getElementById('profile-dialog');
 const adminDialog = document.getElementById('admin-dialog');
 const swapDialog = document.getElementById('swap-dialog');
 const feedbackDialog = document.getElementById('feedback-dialog');
-const feedbackButton = document.getElementById('feedback-button');
 const pageElement = document.getElementById('page');
 const helpDialog = document.getElementById('help-dialog');
 const welcomeCard = document.getElementById('welcome-card');
@@ -93,7 +92,7 @@ let adminSection = 'household'; // household | feedback | monitoring
 let monitor = newMonitor();
 let monitorRequestId = 0; // an older answer never replaces a newer one
 let healthRequestId = 0;
-// Feedback: the form behind the floating button while its dialog is open (the draft is dropped when it closes), and the
+// Feedback: the report form while its dialog is open (the draft is dropped when it closes), and the
 // list the admins see in Manage household.
 let feedback = null; // { status: 'editing' | 'sending' | 'sent', category, text, page, error }
 let feedbackAdmin = newFeedbackAdmin();
@@ -133,7 +132,6 @@ function setSignedIn(signedIn) {
   tabsElement.hidden = !signedIn;
   mainElement.hidden = !signedIn;
   profileButton.hidden = !signedIn;
-  feedbackButton.hidden = !signedIn;
   if (!signedIn) welcomeCard.hidden = true;
   betaNotice.hidden = !signedIn || readStored(BETA_STORAGE_KEY) === 'dismissed' || !betaNotice.innerHTML;
 }
@@ -497,6 +495,7 @@ function selectTab(tab) {
     panels[name].hidden = name !== tab;
   });
   panels.admin.hidden = true;
+  if (scrollElement.getAttribute('data-view') !== tab) scrollElement.scrollTop = 0;
   scrollElement.setAttribute('data-view', tab); // Chat fills the region and scrolls its own list; the others scroll the region
   document.documentElement.setAttribute('data-view', tab);
   Array.from(tabsElement.querySelectorAll('[data-tab]')).forEach(function (button) {
@@ -514,7 +513,12 @@ function selectTab(tab) {
 // Swaps on first use or once stale, Vacation only once stale (it normally arrives with the schedule).
 function showPlansSection(section) {
   plansSection = section;
-  plansSectionsElement.innerHTML = renderPlansSections(section);
+  if (!plansSectionsElement.innerHTML) plansSectionsElement.innerHTML = renderPlansSections(section);
+  else {
+    Array.from(plansSectionsElement.querySelectorAll('[data-section]')).forEach(function (button) {
+      button.setAttribute('aria-pressed', button.getAttribute('data-section') === section ? 'true' : 'false');
+    });
+  }
   panels.swaps.hidden = section !== 'swaps';
   panels.vacation.hidden = section !== 'vacation';
   if (section === 'vacation' && vacationStatus === 'ready' && !vacationBusy && Date.now() - vacationsLoadedAt > STALE_AFTER_MS) loadVacations();
@@ -2025,6 +2029,7 @@ function showFeedbackDialog() {
 
 function openFeedback() {
   if (!viewer || (feedback && feedback.status === 'sending')) return;
+  if (profileDialog.open) profileDialog.close();
   feedback = { status: 'editing', category: 'bug', text: '', page: feedbackPage(), error: '' };
   showFeedbackDialog();
 }
@@ -2514,7 +2519,6 @@ panels.swaps.addEventListener('click', function (event) {
   if (action === 'swap-cancel') askSwap('cancel', swapId);
 });
 
-feedbackButton.addEventListener('click', openFeedback);
 
 feedbackDialog.addEventListener('click', function (event) {
   const action = actionOf(event);
@@ -2626,6 +2630,7 @@ profileDialog.addEventListener('click', function (event) {
   if (action === 'close-profile') profileDialog.close();
   if (action === 'open-admin') openAdmin();
   if (action === 'open-help') openHelp();
+  if (action === 'open-feedback') openFeedback();
   if (action === 'open-member') openMember(carrier(event, '[data-action]').getAttribute('data-roommate-id'));
   if (action === 'sign-out') signOut();
 });
