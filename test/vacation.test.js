@@ -85,6 +85,17 @@ test('a vacation entered during the open turn is skipped automatically on the ne
   assert.equal(skips(spreadsheet).length, 1, 'more page loads add nothing');
 });
 
+test('the schedule carries the vacation list read after its own skip, the same list listVacations gives', () => {
+  const spreadsheet = database([vacation()]);
+  const project = server(spreadsheet);
+  const result = schedule(project);
+  assert.equal(skips(spreadsheet).length, 1, 'this load recorded the skip');
+  const [away] = result.vacations;
+  assert.equal(away.vacation_id, 'v1');
+  assert.equal(away.weekends[0].status, 'skipped', 'Who is away already shows the skip this same load recorded');
+  assert.deepEqual(result.vacations, plain(project.get('listVacations')(asSignedIn(project))).vacations);
+});
+
 test('ordinary page loads never take the lock or write', () => {
   const spreadsheet = database();
   const before = spreadsheet.snapshot();

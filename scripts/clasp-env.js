@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
-const { authFor, checkPersonalAuth } = require('./clasp-auth');
+const { authFor, checkPersonalAuth, claspBin, readClaspConfigs } = require('./clasp-auth');
 const { activeMaintenance, onlyMaintenanceChanges } = require('./maintenance');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -30,29 +30,6 @@ function fail(message) {
 
 function configFile(env) {
   return path.join(ROOT, `.clasp.${env}.json`);
-}
-
-function readConfig(env) {
-  const file = configFile(env);
-  const name = path.basename(file);
-  if (!fs.existsSync(file)) return null;
-
-  let config;
-  try {
-    config = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (error) {
-    fail(`${name} is not valid JSON.`);
-  }
-  if (config.environment !== env.toUpperCase()) {
-    fail(`${name} must contain "environment": "${env.toUpperCase()}".`);
-  }
-  if (typeof config.scriptId !== 'string' || !config.scriptId.trim()) {
-    fail(`${name} has no scriptId.`);
-  }
-  if (config.rootDir !== 'src') {
-    fail(`${name} must use "rootDir": "src" so all environments share one source tree.`);
-  }
-  return config;
 }
 
 // The temporary editor-only wrappers are browser-callable, so they may only ship while the web app is owner-only,
@@ -81,10 +58,8 @@ function git(args) {
 }
 
 function runClasp(env, args) {
-  const pkgDir = path.join(ROOT, 'node_modules', '@google', 'clasp');
-  const pkgFile = path.join(pkgDir, 'package.json');
-  if (!fs.existsSync(pkgFile)) fail('clasp is not installed. Run "npm install".');
-  const bin = path.join(pkgDir, JSON.parse(fs.readFileSync(pkgFile, 'utf8')).bin.clasp);
+  const bin = claspBin(ROOT);
+  if (!bin) fail('clasp is not installed. Run "npm install".');
 
   // --auth always names the environment's own credential file, so clasp can never fall back to ~/.clasprc.json.
   const result = spawnSync(process.execPath, [bin, '--auth', authFor(env).authFile, '--project', configFile(env), ...args], {
@@ -120,18 +95,11 @@ async function main() {
     fail('Usage: node scripts/clasp-env.js <dev|prod> <push|deploy>');
   }
 
-  const config = readConfig(env);
-  if (!config) {
-    fail(`${path.basename(configFile(env))} not found. Copy .clasp.example.json and fill it in.`);
-  }
-
-  // Catch a DEV config that was copied from PROD (or vice versa).
-  const other = readConfig(env === 'dev' ? 'prod' : 'dev');
-  if (other && other.scriptId === config.scriptId) {
-    fail('.clasp.dev.json and .clasp.prod.json point at the same scriptId.');
-  }
-  if (other && config.deploymentId && other.deploymentId === config.deploymentId) {
-    fail('.clasp.dev.json and .clasp.prod.json share the same deploymentId.');
+  let config;
+  try {
+    config = readClaspConfigs(ROOT, env);
+  } catch (error) {
+    fail(error.message);
   }
 
   assertWrappersAreSafe(env, action);

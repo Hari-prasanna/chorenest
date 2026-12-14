@@ -1,17 +1,18 @@
 # Project status
 
-Checked on 2026-12-11 on branch `dev`. Replace this file after each relevant slice. Requirements are in [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md) and procedures in [README.md](README.md).
+Checked on 2026-12-14 on branch `dev`. Replace this file after each relevant slice. Requirements are in [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md) and procedures in [README.md](README.md).
 
 ## State
 
-The V1 feature set is complete and frozen: only defects and launch work remain. Email password recovery and chat notifications are opt-in and off.
+V1 is complete and, as reported by the owner, deployed and working in PROD. V1.1 exists only in the local working copy on the `dev` branch. It has not been pushed to the live DEV project or deployed anywhere. Email password recovery and chat notifications are opt-in and off.
 
 Tests: `npm test` and `npm run test:e2e` (four viewports, mocked backend) passed on the last frontend change. Run both before release. They use fakes for Google services, so they show what the source does, not what Google does.
 
-Local config: `.clasp.dev.json` has a script ID and a deployment ID. `.clasp.prod.json` has a script ID and no deployment ID. Only the DEV credential file exists in `.clasp-auth/`, so `npm run login:status` reports PROD as not set up. Every `deploy:*` refuses a dirty tree, so commit first.
+Local config: `.clasp.dev.json` has a script ID and a deployment ID. `.clasp.prod.json` has both too, and `.clasp-auth/` has a credential file for each environment. Every `deploy:*` refuses a dirty tree, so commit first.
 
 ## Verified live (reported by the owner, not rechecked)
 
+- PROD runs V1 (owner's report, no details checked here).
 - DEV chat works after the `MESSAGES` sheet was created.
 - Structured execution logs appear in DEV: one record per API call with request ID, operation, outcome, error code, duration and member ID. Tokens, passwords, message text and request bodies are never logged.
 - Photo upload worked in DEV on 2026-12-03 after the app created the folder.
@@ -35,19 +36,44 @@ Local config: `.clasp.dev.json` has a script ID and a deployment ID. `.clasp.pro
 - Chat polling reads every message row each time, so it slows as the Sheet grows. Deferred until it is noticeable.
 - Deleted chat text stays in the Sheet.
 
-## Release readiness
+## Open investigation
 
-Not ready for a PROD launch. Blockers confirmed from the repository:
+- Clean League "This month" shows "Couldn’t load the league" live while All time works (reported 2026-12-14, not reproduced). In the local source the real backend answer for a month without points (with or without earlier history) passes the page check and shows "A fresh month, a clean slate", zero rows and no podium; `leaderboard.test.js` now feeds the backend answer through the page code to prove it. The page shows this error only for an `ok: false` answer or one its check refuses. The error card now quotes the request Reference when the server sends one (V1.1, not yet pushed). Next evidence: that Reference, or the execution log record for `getLeaderboard` at the time of the error, and which deployment the live URL serves.
 
-1. The PROD clasp credentials do not exist (`npm run login:prod`) and no PROD deployment exists.
-2. Password recovery stays disabled until the recovery limits above are improved.
+## V1.1 in local code, not yet in live DEV
 
-Blockers that cannot be checked from the repository: whether the exposed credentials were rotated, and whether recovery mail and Telegram delivery work.
+Automated checks for everything below: `npm test` (751 tests) and the full Playwright suite (332 runs on four viewports) passed locally against fakes and a mocked backend. None of it has run in a real Google deployment. `APP_VERSION` is `1.1.0`.
+
+- Plans: Swaps and Vacation are now one Plans tab with a switch. Vacation is shown first, and the chosen section is kept while you use other tabs. Loading is unchanged: Vacation refreshes once stale, and Swaps loads on first use and once stale.
+- Feedback: any signed-in member can send a report from the floating button (in Chat, from the button in the heading). The report carries the page and `APP_VERSION` (`Config.js`). Admins list, resolve and reopen reports under Manage household, then Feedback. Rules: [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md#feedback).
+- **Migration:** before deploying, run `setupDatabaseLogged` in each environment through maintenance mode (see README). It adds only the `FEEDBACK` sheet and leaves every other sheet unchanged. Until it has run, feedback calls return the setup message.
+- Help & Guide: opens from the profile menu, with eight folded topics. A first-time member sees a welcome card. Dismissing it is remembered in the browser for that environment and member.
+- Faster loading:
+  - `getRotationSchedule` returns the vacation list, so the page sends one request at startup instead of two.
+  - SheetDb opens and checks the spreadsheet once per execution.
+  - The hourly monitoring flush writes in batches.
+  - In the test fakes, the number of Sheet reads and writes dropped.
+  - Real latency has not been measured: after the next DEV push, compare `duration_ms` in the execution logs.
+- Polish:
+  - 44px targets for the Plans switch and the profile button.
+  - Active controls no longer turn bold.
+  - A readable active tab in dark mode.
+  - On phones, the Monitoring operations table shows labelled blocks instead of scrolling sideways.
+  - The league error now quotes the request Reference.
+  - None of this has been checked on a real phone.
+- No behaviour change:
+  - Vacations cleanup: shared lock wrapper and `vacationSkipNote_`. The stored note format is unchanged.
+  - A test keeps the chat and feedback text limits on the page equal to the server's `MESSAGE_MAX_CHARS`.
+- Local scripts: `push`, `deploy` and `maintenance:start` share one config check (`readClaspConfigs`). `maintenance:start` now refuses what a push would refuse, before writing anything. Not yet tried with a real `clasp` run.
+- The vacation cancellation rule in `docs/BUSINESS_RULES.md` was updated, with approval, to match the code.
+
+## Pending maintainability (not started)
+
+- One browser-API lock helper: `withVacationLock_` (Vacations.js) is the shared "check, lock, session, fixed error" wrapper, but Messages and Feedback call it, `withMessageLock_` only forwards to it, and `withPhotoLock_` is a copy. Move it beside `apiError_` under a neutral name and remove both wrappers. Touches `Feedback.js`, so wait until that work is finished.
+- Identical helpers under two names: `isHistoryDate_` = `isDate_`, and `rosterNames_` = `historyNames_`. Keep one of each.
 
 ## Next actions
 
-1. Set up the dedicated PROD Google account and project, Sheets, photo folder, secrets, admin account and roster (README, Setup).
-2. Authorize MailApp in PROD, set the Telegram group ID and token, configure monitoring and install the Friday trigger.
-3. Keep password recovery and chat notifications off until delivery is confirmed and the owner accepts the limits above.
-4. Deploy with no maintenance tools, then run the minimal live checks: sign in, one reminder preview, one recovery email to the owner, monitoring health checks.
-5. After launch, collect real feedback before adding anything.
+1. Keep password recovery and chat notifications off until delivery is confirmed and the owner accepts the limits above.
+2. Confirm the live items under "Not verified live" in PROD: reminder preview, monitoring health checks, Telegram delivery, credential rotation.
+3. Collect real feedback before adding V1.1 features.

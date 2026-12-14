@@ -189,6 +189,7 @@ test('setupDatabase creates all sheets with headers and marks the environment', 
     'VACATIONS: created',
     'MESSAGES: created',
     'PASSWORD_RESETS: created',
+    'FEEDBACK: created',
   ]);
   assert.deepEqual(spreadsheet.getSheetByName('ROOMMATES').values, [ROOMMATE_HEADERS]);
   assert.equal(spreadsheet.getSheetByName('SWAPS').frozenRows, 1);
@@ -216,6 +217,25 @@ test('setupDatabase appends missing columns without moving existing data', () =>
     ['name', 'roommate_id', 'member_code', 'email', 'telegram_username', 'active', 'welcome_sent_at', 'created_at', 'username', 'role', 'password_hash', 'must_change_password', 'session_version', 'failed_logins', 'locked_until', 'password_expires_at', 'avatar'],
     ['Alex', 'm1'],
   ]);
+});
+
+test('setupDatabase adds only the FEEDBACK sheet to a database that predates it, and keeps every other cell', () => {
+  const spreadsheet = setUpSpreadsheet(DEV_SPREADSHEET_ID, 'DEV');
+  const project = devProject([spreadsheet]);
+  project.get('SheetDb').insert('ROOMMATES', { member_code: 'ALX-001', name: 'Alex', email: 'alex@example.com', active: true });
+  spreadsheet.sheets.delete('FEEDBACK'); // the state of a database set up before feedback existed
+  const before = spreadsheet.snapshot();
+
+  const summary = plain(project.get('setupDatabase_')());
+  assert.deepEqual(summary.filter((line) => !line.endsWith('unchanged')), ['FEEDBACK: created']);
+  const feedback = spreadsheet.getSheetByName('FEEDBACK');
+  assert.deepEqual(feedback.values, [['feedback_id', 'roommate_id', 'category', 'message', 'page', 'app_version', 'status', 'created_at', 'resolved_at']]);
+  assert.equal(feedback.frozenRows, 1);
+  spreadsheet.sheets.delete('FEEDBACK');
+  assert.equal(spreadsheet.snapshot(), before, 'nothing else changed');
+
+  assert.deepEqual(plain(project.get('setupDatabase_')()).filter((line) => !line.endsWith('unchanged')), ['FEEDBACK: created'], 'and it is created again if missing');
+  assert.ok(plain(project.get('setupDatabase_')()).every((line) => line.endsWith('unchanged')), 'a repeat changes nothing');
 });
 
 test('setupDatabase changes nothing if any sheet has an unfixable problem', () => {
@@ -276,6 +296,43 @@ test('list skips blank rows and rejects sheets with schema problems', () => {
 
   spreadsheet.getSheetByName('SWAPS').values[0].push('notes');
   assert.throws(() => SheetDb.list('SWAPS'), /unknown column: notes/);
+});
+
+test('one execution opens and checks the spreadsheet once; insert reads the header row only, update reads the table once', () => {
+  const spreadsheet = setUpSpreadsheet(DEV_SPREADSHEET_ID, 'DEV');
+  const sheet = spreadsheet.getSheetByName('VACATIONS');
+  const reads = [];
+  const { getDataRange, getRange } = Object.getPrototypeOf(sheet);
+  sheet.getDataRange = function () {
+    reads.push('table');
+    return getDataRange.call(this);
+  };
+  sheet.getRange = function (row, column, rows, columns) {
+    const range = getRange.call(this, row, column, rows, columns);
+    return { setValues: range.setValues, getValues: () => (reads.push(`rows ${row}-${row + rows - 1}`), range.getValues()) };
+  };
+  const project = devProject([spreadsheet]);
+  const SheetDb = project.get('SheetDb');
+
+  const stored = SheetDb.insert('VACATIONS', writableFixture('VACATIONS'));
+  assert.deepEqual(reads, ['rows 1-1']);
+  SheetDb.update('VACATIONS', stored.vacation_id, { cancelled_at: 'gone' });
+  assert.deepEqual(reads, ['rows 1-1', 'table']);
+  assert.equal(SheetDb.list('VACATIONS').find((v) => v.vacation_id === stored.vacation_id).cancelled_at, 'gone', 'later reads see the write');
+  assert.deepEqual(project.opened, [DEV_SPREADSHEET_ID]);
+
+  project.get('SheetDb').list('VACATIONS');
+  assert.deepEqual(project.opened, [DEV_SPREADSHEET_ID, DEV_SPREADSHEET_ID], 'a new execution opens and checks again');
+
+  // A failed check keeps nothing, so the next call in the same execution checks again.
+  const fresh = devProject([spreadsheet]);
+  const db = fresh.get('SheetDb');
+  const timeZone = spreadsheet.timeZone;
+  spreadsheet.timeZone = 'UTC';
+  assert.throws(() => db.list('VACATIONS'), /time zone/);
+  spreadsheet.timeZone = timeZone;
+  db.list('VACATIONS');
+  assert.deepEqual(fresh.opened, [DEV_SPREADSHEET_ID, DEV_SPREADSHEET_ID]);
 });
 
 test('update rejects a value that starts like a formula, before touching the spreadsheet', () => {

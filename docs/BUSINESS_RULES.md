@@ -33,7 +33,7 @@ Roster, rotation order and dates come from the household Sheet, never from code.
 - A turn that falls in a vacation is skipped and logged `vacation_skipped`. There is no make-up turn and no priority on return. The member keeps their normal place in the cycle. A skip does not use up its weekend: the next roommate can still clean it if it lies ahead.
 - A vacation added after a turn was assigned does not hand that turn to someone else, but the turn is skipped when it comes up. An overdue turn whose assignee is away is skipped too, so the household is not blocked.
 - Limits: at most 120 days, at most 366 days ahead, at most 10 active vacations per roommate, no overlap with the roommate's other vacations.
-- You can plan, edit, end or cancel your own vacation. A started vacation keeps its start. Cancelling is a soft delete (`cancelled_at`). It is refused if the vacation already caused a skip or if removing it would change the current turn. An edit is refused if a recorded skip would fall outside the new dates.
+- You can plan, edit, end or cancel your own vacation. A started vacation keeps its start. Cancelling is a soft delete (`cancelled_at`). It is refused if the vacation already caused a skip, or if it has started and removing it would change the current turn. An upcoming vacation can still be cancelled when that changes who cleans the open turn; the page says who would clean instead before you confirm. An edit is refused if a recorded skip would fall outside the new dates.
 - Opening the schedule can write a skip log, so reading the schedule is not always a pure read.
 - Code: `Vacations.js`, `VacationSkips.js`. Tests: `vacation.test.js`, `vacationApi.test.js`, `vacationEdit.test.js`.
 
@@ -79,6 +79,14 @@ Roster, rotation order and dates come from the household Sheet, never from code.
 - Stored text carries an invisible prefix so Sheets does not treat it as a number or formula. It is removed on read, and the UI escapes it.
 - There is no private chat and no two-way Telegram sync.
 - Code: `Messages.js`, `ChatView.html`. Tests: `messages.test.js`.
+
+## Feedback
+
+- Any signed-in member can send feedback: a category (Bug, Performance, Suggestion or Other) and plain text of 1 to 1,000 characters. The page name and the app version are attached automatically. Nothing else is collected: no token, password or diagnostics. There are no attachments and no notifications.
+- A report starts `open`. Only admins can list reports and mark them `resolved` or reopen them. The author is the signed-in member, never a value from the browser.
+- The same member, text, category and page within 60 seconds is stored once. Each member can send 5 reports per 10 minutes.
+- Stored text carries the same invisible prefix as House Talk and is escaped when shown.
+- Code: `Feedback.js`, `FeedbackView.html`. Tests: `feedback.test.js`.
 
 ## Telegram
 

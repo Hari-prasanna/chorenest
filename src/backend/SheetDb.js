@@ -56,10 +56,9 @@ function updateRecord_(sheetName, id, changes) {
     if (typeof value === 'string' && FORMULA_START_PATTERN.test(value)) throw new Error(sheetName + ': ' + field + ' must not start with = + - @ or a tab.');
   });
   const table = readTable_(openDatabase_(), sheetName);
-  // Blank rows are skipped when reading, so find the real row number in the raw values.
-  const raw = table.sheet.getDataRange().getValues();
+  // Blank rows are skipped when reading, so find the real row number in the raw values of the same read.
   const idColumn = table.headers.indexOf(schema.idColumn);
-  const index = raw.findIndex(function (row, i) {
+  const index = table.values.findIndex(function (row, i) {
     return i > 0 && row[idColumn] === id;
   });
   if (index === -1) throw appError_('RECORD_NOT_FOUND', sheetName + ': no row with that ID.');
@@ -71,7 +70,8 @@ function updateRecord_(sheetName, id, changes) {
 /** Validates and appends a record (see SheetDb.insert). */
 function insertRecord_(sheetName, record) {
   validateRecord_(sheetName, record);
-  const table = readTable_(openDatabase_(), sheetName);
+  // Appending needs only the header order; every read of this sheet still checks its rows.
+  const table = readTable_(openDatabase_(), sheetName, true);
   const stored = Object.assign({}, record);
   stored[getSchema_(sheetName).idColumn] = Utilities.getUuid();
   stored[CREATED_AT_COLUMN] = new Date();
@@ -103,9 +103,14 @@ function getEnvironmentMarker_(spreadsheet) {
   return entry ? entry.getValue() : null;
 }
 
+// The spreadsheet that passed the checks below, reused for the rest of this execution only: Apps Script starts every
+// execution with fresh globals. Only the handle is kept, never row data, and a failed check keeps nothing.
+let openedDatabase_ = null;
+
 // The marker written by setupDatabase() stops one environment using another's spreadsheet
 // if SPREADSHEET_ID is copied between projects by mistake.
 function openDatabase_() {
+  if (openedDatabase_) return openedDatabase_;
   const db = openSpreadsheet_();
   const marker = getEnvironmentMarker_(db.spreadsheet);
   if (marker === null) {
@@ -120,6 +125,7 @@ function openDatabase_() {
   if (!timeZonesMatch_(spreadsheetTimeZone, scriptTimeZone)) {
     throw appError_('TIMEZONE_MISMATCH', 'Spreadsheet time zone ' + spreadsheetTimeZone + ' does not match script time zone ' + scriptTimeZone + '.');
   }
+  openedDatabase_ = db.spreadsheet;
   return db.spreadsheet;
 }
 
@@ -130,17 +136,17 @@ function timeZonesMatch_(first, second) {
   return canonical(first) === canonical(second);
 }
 
-function readTable_(spreadsheet, sheetName) {
+function readTable_(spreadsheet, sheetName, headerOnly) {
   getSchema_(sheetName);
   const sheet = spreadsheet.getSheetByName(sheetName);
   if (!sheet) throw appError_('DATABASE_NOT_SET_UP', 'Missing sheet: ' + sheetName + '. Run setupDatabase().');
-  const inspection = inspectSheet_(sheet, sheetName);
+  const inspection = inspectSheet_(sheet, sheetName, headerOnly);
   const problems = inspection.errors.concat(inspection.missing.map(function (column) {
     return 'missing column: ' + column;
   }));
   // Missing columns are fixed by re-running setupDatabase(); other header problems need manual repair.
   if (problems.length) throw appError_(inspection.errors.length ? 'SCHEMA_INVALID' : 'DATABASE_NOT_SET_UP', sheetName + ': ' + problems.join('; '));
-  return { sheet: sheet, headers: inspection.headers, rows: inspection.rows };
+  return { sheet: sheet, headers: inspection.headers, rows: inspection.rows, values: inspection.values };
 }
 
 function readRecords_(spreadsheet, sheetName) {
@@ -150,9 +156,11 @@ function readRecords_(spreadsheet, sheetName) {
   });
 }
 
-/** Reads a sheet's header row and non-blank data rows, and reports schema problems. */
-function inspectSheet_(sheet, sheetName) {
-  const values = sheet.getLastRow() === 0 ? [] : sheet.getDataRange().getValues();
+/** Reads a sheet's header row and non-blank data rows (or only the header row), and reports schema problems. */
+function inspectSheet_(sheet, sheetName, headerOnly) {
+  const values = sheet.getLastRow() === 0 ? []
+    : headerOnly ? sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()
+    : sheet.getDataRange().getValues();
   const headers = (values[0] || []).map(String);
   while (headers.length && headers[headers.length - 1] === '') headers.pop();
 
@@ -165,5 +173,5 @@ function inspectSheet_(sheet, sheetName) {
   });
   if (hasUnlabelledData) result.errors.push('data in a column without a header');
 
-  return { headers: headers, rows: rows, missing: result.missing, errors: result.errors };
+  return { headers: headers, rows: rows, values: values, missing: result.missing, errors: result.errors };
 }

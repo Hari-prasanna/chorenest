@@ -121,6 +121,41 @@ test('start refuses a project that is not plainly the requested environment', ()
   }
 });
 
+test('start applies the push checks to both configs, and a refusal leaves the manifest and EditorTools untouched', () => {
+  const dev = { environment: 'DEV', scriptId: 'FAKEDEV', rootDir: 'src' };
+  const prod = { environment: 'PROD', scriptId: 'FAKEPROD', rootDir: 'src' };
+  for (const [env, files, expected] of [
+    ['dev', { 'dev': { ...dev, deploymentId: 'D1' }, 'prod': { ...prod, deploymentId: 'D1' } }, /share the same deploymentId/],
+    ['prod', { 'dev': { ...dev, scriptId: 'FAKEPROD' } }, /same scriptId/],
+    ['prod', { 'dev': { ...dev, rootDir: 'other' } }, /\.clasp\.dev\.json must use "rootDir": "src"/], // the other config counts too
+    ['dev', { 'prod': { ...prod, environment: 'DEV' } }, /\.clasp\.prod\.json must contain "environment": "PROD"/],
+    ['dev', { 'dev': null }, /\.clasp\.dev\.json must hold a JSON object/],
+    ['dev', { 'dev': [] }, /must hold a JSON object/],
+    ['prod', { 'prod': 'PROD' }, /\.clasp\.prod\.json must hold a JSON object/],
+    ['prod', { 'dev': null }, /\.clasp\.dev\.json must hold a JSON object/],
+    ['dev', { 'dev': { ...dev, scriptId: ' ' } }, /\.clasp\.dev\.json has no scriptId/],
+    ['prod', { 'prod': undefined }, /\.clasp\.prod\.json not found/],
+  ]) {
+    const dir = project();
+    try {
+      for (const [name, value] of Object.entries(files)) {
+        const file = path.join(dir, `.clasp.${name}.json`);
+        if (value === undefined) fs.rmSync(file);
+        else fs.writeFileSync(file, JSON.stringify(value));
+      }
+      assert.throws(() => start(env, dir), expected);
+      assert.equal(read(dir, manifest), MANIFEST, 'manifest unchanged');
+      assert.ok(!fs.existsSync(path.join(dir, tools)) && !fs.existsSync(path.join(dir, MARKER)), 'no EditorTools.js and no marker');
+    } finally { cleanup(dir); }
+  }
+  const dir = project();
+  try {
+    fs.rmSync(path.join(dir, '.clasp.prod.json'));
+    fs.writeFileSync(path.join(dir, '.clasp.dev.json'), JSON.stringify({ ...dev, deploymentId: 'D1' }));
+    assert.ok(start('dev', dir).length, 'a valid config without its counterpart still starts');
+  } finally { cleanup(dir); }
+});
+
 test('while maintenance mode is on, clasp-env allows a push to that environment only: nothing else, and never a deployment', () => {
   const dir = project();
   try {

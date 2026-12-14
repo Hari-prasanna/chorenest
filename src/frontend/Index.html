@@ -7,7 +7,7 @@
     <?!= include_('frontend/Theme') ?>
   </head>
   <body>
-    <div class="page">
+    <div class="page" id="page" data-app-version="<?= appVersion ?>" data-environment="<?= environment ?>">
       <header class="top">
         <div class="brand">
           <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
@@ -27,30 +27,36 @@
       </header>
       <nav class="tabs" id="tabs" aria-label="Sections" hidden>
         <button class="tab" type="button" data-tab="schedule" aria-current="page"><svg class="icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Schedule</span></button>
-        <button class="tab" type="button" data-tab="vacation" aria-current="false"><svg class="icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="7.5" width="16" height="12.5" rx="2.5"/><path d="M9 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5.5v2M9 11.5v5M15 11.5v5"/></svg><span>Vacation</span></button>
-        <button class="tab" type="button" data-tab="swaps" aria-current="false"><svg class="icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4 3.5 7.5 7 11M3.5 7.5H17M17 13l3.5 3.5L17 20M20.5 16.5H7"/></svg><span>Swaps</span></button>
+        <button class="tab" type="button" data-tab="plans" aria-current="false"><svg class="icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="4" width="14" height="16.5" rx="2.5"/><path d="M9 9h6M9 13h6M9 17h3"/></svg><span>Plans</span></button>
         <button class="tab" type="button" data-tab="history" aria-current="false"><svg class="icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 7.5V12l3 2"/></svg><span>History</span></button>
         <button class="tab" type="button" data-tab="chat" aria-current="false"><svg class="icon tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 5.5h14A1.5 1.5 0 0 1 20.5 7v8a1.5 1.5 0 0 1-1.5 1.5h-7L7.5 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z"/></svg><span>Chat</span></button>
       </nav>
       <div class="scroll" id="scroll" data-view="schedule">
       <section class="auth-screen" id="auth-screen" aria-live="polite"></section>
       <aside class="beta-notice" id="beta-notice" aria-label="Beta notice" hidden></aside>
+      <aside class="beta-notice welcome-card" id="welcome-card" aria-label="Welcome" hidden></aside>
       <main id="main-content" hidden>
         <div id="panel-schedule" data-settled="false">
           <div id="app" aria-live="polite" aria-busy="true"></div>
         </div>
-        <div id="panel-vacation" hidden></div>
-        <div id="panel-swaps" hidden></div>
+        <div id="panel-plans" hidden>
+          <div class="plans-sections" id="plans-sections"></div>
+          <div id="panel-swaps" hidden></div>
+          <div id="panel-vacation" hidden></div>
+        </div>
         <div id="panel-history" hidden></div>
         <div id="panel-chat" hidden></div>
         <div id="panel-admin" hidden></div>
       </main>
       </div>
+      <button class="feedback-fab" id="feedback-button" type="button" data-action="open-feedback" aria-label="Send feedback" aria-haspopup="dialog" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 21V4M6 4.5h11l-2.5 4 2.5 4H6"/></svg></button>
     </div>
     <dialog id="profile-dialog" class="dialog dialog-menu" aria-labelledby="profile-title"></dialog>
     <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title"></dialog>
     <dialog id="vacation-dialog" class="dialog dialog-wide" aria-labelledby="vacation-title"></dialog>
     <dialog id="admin-dialog" class="dialog dialog-wide" aria-labelledby="admin-title"></dialog>
+    <dialog id="help-dialog" class="dialog dialog-wide" aria-labelledby="help-title"></dialog>
+    <dialog id="feedback-dialog" class="dialog dialog-wide" aria-labelledby="feedback-title"></dialog>
     <dialog id="swap-dialog" class="dialog dialog-wide" aria-labelledby="swap-title"></dialog>
     <dialog id="member-dialog" class="dialog dialog-wide" aria-labelledby="member-title"></dialog>
     <dialog id="photo-dialog" class="dialog dialog-wide" aria-labelledby="photo-title"></dialog>
@@ -58,6 +64,8 @@
     <input type="file" id="photo-gallery" accept="image/*" hidden>
     <?!= include_('frontend/ScheduleView') ?>
     <?!= include_('frontend/VacationView') ?>
+    <?!= include_('frontend/FeedbackView') ?>
+    <?!= include_('frontend/HelpView') ?>
     <?!= include_('frontend/HistoryView') ?>
     <?!= include_('frontend/LeaderboardView') ?>
     <?!= include_('frontend/SwapView') ?>

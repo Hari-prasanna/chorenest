@@ -91,7 +91,7 @@ function renderHistoryPanel(view) {
     '<button class="button button-quiet" type="button" data-action="download-history"' + (canDownload ? '' : ' disabled') + '>' +
     icon('download') + '<span>' + (view.exporting ? 'Preparing…' : 'Download CSV') + '</span></button></div>' +
     renderHistorySections('log') + renderHistoryFilters(view) +
-    (view.notice ? '<p class="notice notice-' + escapeHtml(view.notice.kind) + '" role="alert">' + escapeHtml(view.notice.text) + '</p>' : '') +
+    (view.notice ? renderNotice(view.notice) : '') +
     body + '</div>';
 }
 

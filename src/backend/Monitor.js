@@ -45,7 +45,7 @@ const monitorState_ = { current: null, writing: false, warned: false };
 const MONITOR_SECURITY_CODES = ['LOGIN_FAILED', 'PASSWORD_CHANGE_FAILED', 'FORBIDDEN', 'RESET_CODE_INVALID', 'RESET_RATE_LIMITED'];
 const MONITOR_IMPORTANT_OPERATIONS = [
   'signIn', 'signOut', 'changePassword', 'runFridayReminder', 'adminAddRoommate', 'adminProvisionAccount',
-  'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole',
+  'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminSetFeedbackStatus',
 ];
 
 // ---------- the request frame ----------

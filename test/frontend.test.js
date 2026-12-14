@@ -25,7 +25,9 @@ const viewerOf = (name, extra = {}) => ({ roommate_id: `id-${name}`, name, role:
  * fake server adds them as `viewer` to good schedule answers. The default is Jijo, who is not the current assignee;
  * `as: null` starts signed out.
  */
-function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked = false, as = 'Jijo' } = {}) {
+function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked = false, as = 'Jijo', welcome = false, environment = 'DEV' } = {}) {
+  // A first-time member sees the welcome card; the other tests start as if it was dismissed.
+  if (as && !storageBlocked && !welcome) storage.set(`chorenest-welcome:${environment}:id-${as}`, 'dismissed');
   if (as && !storageBlocked && !storage.has(SESSION_KEY)) storage.set(SESSION_KEY, JSON.stringify({ token: `token-${as}`, expires_at: FAR_FUTURE }));
   let viewer = as ? viewerOf(as) : null;
   const element = () => ({
@@ -110,6 +112,28 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   swapDialog.close = function () {
     this.open = false;
   };
+  const feedbackDialog = element();
+  feedbackDialog.open = false;
+  feedbackDialog.showModal = function () {
+    this.open = true;
+  };
+  feedbackDialog.close = function () {
+    this.open = false;
+  };
+  const feedbackButton = Object.assign(element(), { hidden: true });
+  const feedbackText = Object.assign(element(), { value: '' });
+  const pageElement = element();
+  pageElement.attributes['data-app-version'] = '1.1.0-test';
+  pageElement.attributes['data-environment'] = environment;
+  const helpDialog = element();
+  helpDialog.open = false;
+  helpDialog.showModal = function () {
+    this.open = true;
+  };
+  helpDialog.close = function () {
+    this.open = false;
+  };
+  const welcomeCard = Object.assign(element(), { hidden: true });
   const memberDialog = element();
   memberDialog.open = false;
   memberDialog.showModal = function () {
@@ -154,7 +178,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'copy-status': Object.assign(element(), { textContent: '' }),
   };
   const tabs = element();
-  const tabButtons = ['schedule', 'vacation', 'swaps', 'history', 'chat'].map((name) => {
+  const plansSections = element();
+  const tabButtons = ['schedule', 'plans', 'history', 'chat'].map((name) => {
     const button = element();
     button.attributes['data-tab'] = name;
     button.attributes['aria-current'] = name === 'schedule' ? 'page' : 'false';
@@ -163,7 +188,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   tabs.querySelectorAll = () => tabButtons;
   const panels = {
     schedule: Object.assign(element(), { hidden: false }),
-    vacation: Object.assign(element(), { hidden: true }),
+    plans: Object.assign(element(), { hidden: true }),
+    vacation: Object.assign(element(), { hidden: true }), // sections of Plans
     swaps: Object.assign(element(), { hidden: true }),
     history: Object.assign(element(), { hidden: true }),
     chat: Object.assign(element(), { hidden: true }),
@@ -221,7 +247,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     },
   };
   for (const name of ['getRotationSchedule', 'sendMessage', 'listMessages', 'deleteMessage', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
-    'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminMonitoringSummary', 'adminHealthCheck']) {
+    'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminMonitoringSummary', 'adminHealthCheck', 'submitFeedback', 'adminListFeedback', 'adminSetFeedbackStatus']) {
     run[name] = function (...args) {
       calls.push(name);
       callArguments.push(JSON.parse(JSON.stringify(args))); // plain data, as google.script.run would send it
@@ -242,9 +268,15 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'profile-dialog': profileDialog,
     'profile-button': profileButton,
     'beta-notice': betaNotice,
+    'welcome-card': welcomeCard,
+    'help-dialog': helpDialog,
     'auth-screen': authScreen,
     'admin-dialog': adminDialog,
     'swap-dialog': swapDialog,
+    'feedback-dialog': feedbackDialog,
+    'feedback-button': feedbackButton,
+    'feedback-text': feedbackText,
+    page: pageElement,
     'member-dialog': memberDialog,
     'photo-dialog': photoDialog,
     'photo-camera': photoCamera,
@@ -265,6 +297,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     ...authInputs,
     tabs,
     'panel-schedule': panels.schedule,
+    'panel-plans': panels.plans,
+    'plans-sections': plansSections,
     'panel-vacation': panels.vacation,
     'panel-swaps': panels.swaps,
     'panel-history': panels.history,
@@ -314,6 +348,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   const themeAtLoad = root.attributes['data-theme'];
   vm.runInContext(scriptOf('ScheduleView.html'), context);
   vm.runInContext(scriptOf('VacationView.html'), context);
+  vm.runInContext(scriptOf('FeedbackView.html'), context);
+  vm.runInContext(scriptOf('HelpView.html'), context);
   vm.runInContext(scriptOf('HistoryView.html'), context);
   vm.runInContext(scriptOf('LeaderboardView.html'), context);
   vm.runInContext(scriptOf('SwapView.html'), context);
@@ -337,12 +373,22 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     profileDialog,
     profileButton,
     betaNotice,
+    welcomeCard,
+    helpDialog,
+    welcomeClick: (action) => welcomeCard.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) } }),
+    helpClick: (action) => helpDialog.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) } }),
     authScreen,
     mainContent,
     authInputs,
     adminDialog,
     adminInputs,
     swapDialog,
+    feedbackDialog,
+    feedbackButton,
+    feedbackText,
+    feedbackClick: (action, attributes = {}) => feedbackDialog.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
+    feedbackEscape: () => feedbackDialog.listeners.cancel({ preventDefault() {} }),
+    openFeedback: () => feedbackButton.listeners.click({ target: feedbackButton }),
     swapInputs,
     memberDialog,
     photoDialog,
@@ -391,7 +437,14 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     tabs,
     tabClick: (tab) => tabs.listeners.click({ target: tabButtons.find((b) => b.attributes['data-tab'] === tab) || { getAttribute: () => null } }),
     tabsClickElsewhere: () => tabs.listeners.click({ target: { getAttribute: () => null } }),
-    shown: () => Object.keys(panels).filter((name) => !panels[name].hidden),
+    shown: () => Object.keys(panels).filter((name) => !panels[name].hidden && name !== 'vacation' && name !== 'swaps'), // sections of Plans are in plansShown
+    plansShown: () => ['vacation', 'swaps'].filter((name) => !panels[name].hidden),
+    plansSections,
+    sectionClick: (section) => plansSections.listeners.click({ target: { getAttribute: (name) => (name === 'data-section' ? section : null) } }),
+    openPlans: (section) => {
+      tabs.listeners.click({ target: tabButtons.find((b) => b.attributes['data-tab'] === 'plans') });
+      if (section) plansSections.listeners.click({ target: { getAttribute: (name) => (name === 'data-section' ? section : null) } });
+    },
     current: () => tabButtons.filter((b) => b.attributes['aria-current'] === 'page').map((b) => b.attributes['data-tab']),
     betaClick: (action) => betaNotice.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) } }),
     openProfile: () => profileButton.listeners.click({ target: profileButton }),
@@ -778,6 +831,8 @@ test('the page includes only frontend files that exist', () => {
     'frontend/Theme',
     'frontend/ScheduleView',
     'frontend/VacationView',
+    'frontend/FeedbackView',
+    'frontend/HelpView',
     'frontend/HistoryView',
     'frontend/LeaderboardView',
     'frontend/SwapView',
@@ -981,7 +1036,7 @@ test('statuses use a shape as well as a colour', () => {
 
 const frontendSources = () => fs.readdirSync(FRONTEND_DIR).map((file) => [file, read(file)]);
 
-test('the only buttons are the known ones, and the only navigation is the five-section bar', () => {
+test('the only buttons are the known ones, and the only navigation is the four-section bar', () => {
   // The theme choice: the header's sun/moon button, and Light / Dark / System in the profile menu.
   const group = read('Shell.html').match(/<div class="theme-toggle" role="group"[^>]*>/);
   assert.ok(group, 'the profile menu offers the three choices');
@@ -991,12 +1046,12 @@ test('the only buttons are the known ones, and the only navigation is the five-s
     for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
       assert.match(
         button,
-        /data-choice="|id="theme-toggle"|data-tab="(schedule|vacation|swaps|history|chat)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|chat-send|chat-emoji-toggle|chat-emoji|chat-older|chat-retry|chat-delete|chat-delete-confirm|chat-delete-cancel|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
+        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|chat)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|chat-send|chat-emoji-toggle|chat-emoji|chat-older|chat-retry|chat-delete|chat-delete-confirm|chat-delete-cancel|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
         `${file}: ${button}`
       );
     }
     // Forms exist only on the sign-in screens, so Enter submits and password managers recognise them; they never navigate.
-    assert.doesNotMatch(source, file === 'LoginView.html' ? /<(a|textarea)\b|href=|\saction=/ : file === 'ChatView.html' ? /<(a|form)\b|href=/ : /<(a|form|textarea)\b|href=/, file);
+    assert.doesNotMatch(source, file === 'LoginView.html' ? /<(a|textarea)\b|href=|\saction=/ : file === 'ChatView.html' || file === 'FeedbackView.html' ? /<(a|form)\b|href=/ : /<(a|form|textarea)\b|href=/, file); // textareas: chat and feedback only
     assert.equal((source.match(/<nav\b/g) || []).length, file === 'Index.html' ? 1 : 0, file);
     // The only text controls are the vacation dates and the sign-in fields.
     for (const [input] of source.matchAll(/<input\b[^>]*>/g)) {
@@ -1084,6 +1139,8 @@ test('text meets WCAG AA contrast (4.5:1) on its background in both themes', () 
       assert.ok(ratio >= 4.5, `${name}: ${foreground} on ${background} is ${ratio.toFixed(2)}:1`);
     }
   }
+  // The active tab's pill is a state marker, so on the dark bar it needs the non-text contrast of 3:1.
+  assert.ok(contrast(dark['tab-active-bg'], dark.surface) >= 3, `dark: tab-active-bg on surface is ${contrast(dark['tab-active-bg'], dark.surface).toFixed(2)}:1`);
 });
 
 test('one brand in both themes: yellow primary actions with black text, and no green, blue or purple outside "success"', () => {
@@ -1528,8 +1585,18 @@ test('vacations load once, right after the first schedule answer, for the Vacati
   assert.match(textOf(page.awaySlot.innerHTML), /^Who’s away Arun Away · back Mon 12 Jan$/);
   assert.equal(page.app.innerHTML, schedulePage, 'only the "Who’s away" slot changes: the picker keeps focus and the turns stay as they are');
 
-  for (const tab of ['vacation', 'schedule', 'vacation']) page.tabClick(tab);
+  for (const tab of ['plans', 'schedule', 'plans']) page.tabClick(tab);
   assert.deepEqual(page.calls, LOADED, 'a recent list is kept');
+});
+
+test('vacations that come with the schedule answer are used without a second request', () => {
+  const page = withHari({ ...schedule(), vacations: [vacationItem('Arun', { state: 'away' })] });
+  assert.deepEqual(page.calls, ['getRotationSchedule'], 'no listVacations request');
+  assert.match(panelText(page), /Away now Arun Away now/);
+  assert.match(textOf(page.app.innerHTML), /Who’s away Arun Away · back Mon 12 Jan/, 'rendered with the schedule, no loading step');
+
+  const malformed = withHari({ ...schedule(), vacations: [{ name: 'x' }] });
+  assert.deepEqual(malformed.calls, LOADED, 'a list that does not check out is asked for as before');
 });
 
 test('compact cards show name, status and Berlin dates; the cleaning impact is folded away', () => {
@@ -1623,7 +1690,7 @@ test('Plan vacation is offered to every signed-in roommate', () => {
   for (const as of ['Hari', 'Jijo']) {
     const page = loadedVacations(vacationList(), as);
     assert.deepEqual(page.panels.vacation.innerHTML.match(/<button[^>]*>/g), ['<button class="button" type="button" data-action="plan-vacation">']);
-    page.tabClick('vacation');
+    page.openPlans('vacation');
     page.panelClick('plan-vacation');
     assert.equal(page.vacationDialog.open, true);
     assert.match(dialogText(page), new RegExp('Plan a vacation for ' + as));
@@ -2034,12 +2101,12 @@ test('closing the dialog drops drafts and pending confirmations', () => {
 
 const BETA_KEY = 'chorenest-beta-notice';
 
-test('the page has a five-section navigation, with Schedule showing first', () => {
+test('the page has a four-section navigation, with Schedule showing first', () => {
   const nav = read('Index.html').match(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/);
   assert.match(nav[0], /aria-label="Sections"/);
   assert.deepEqual(
     [...nav[1].matchAll(/<button class="tab" type="button" data-tab="(\w+)" aria-current="(\w+)">.*?<span>(\w+)<\/span><\/button>/g)].map((m) => m.slice(1)),
-    [['schedule', 'page', 'Schedule'], ['vacation', 'false', 'Vacation'], ['swaps', 'false', 'Swaps'], ['history', 'false', 'History'], ['chat', 'false', 'Chat']]
+    [['schedule', 'page', 'Schedule'], ['plans', 'false', 'Plans'], ['history', 'false', 'History'], ['chat', 'false', 'Chat']]
   );
   const page = loadFrontend();
   assert.deepEqual(page.shown(), ['schedule']);
@@ -2048,16 +2115,41 @@ test('the page has a five-section navigation, with Schedule showing first', () =
 
 test('tabs switch sections, mark the current one, and never ask the server for anything', () => {
   const page = withHari();
-  for (const tab of ['vacation', 'swaps', 'history', 'schedule', 'history']) {
+  for (const tab of ['plans', 'history', 'schedule', 'history']) {
     page.tabClick(tab);
     assert.deepEqual(page.shown(), [tab]);
     assert.deepEqual(page.current(), [tab]);
   }
-  assert.deepEqual(page.calls, [...LOADED, 'listSwaps', 'listCleaningHistory'], 'Swaps and History load once, on their first visit; nothing else reloads');
-  page.tabClick('swaps');
+  assert.deepEqual(page.calls, [...LOADED, 'listCleaningHistory'], 'History loads once, on its first visit; Plans opens on the vacations already loaded');
+  page.openPlans();
   page.tabsClickElsewhere();
-  assert.deepEqual(page.shown(), ['swaps'], 'a click that is not on a tab changes nothing');
-  assert.deepEqual(page.calls, [...LOADED, 'listSwaps', 'listCleaningHistory']);
+  assert.deepEqual(page.shown(), ['plans'], 'a click that is not on a tab changes nothing');
+  assert.deepEqual(page.calls, [...LOADED, 'listCleaningHistory']);
+});
+
+test('Plans holds Swaps and Vacation as two sections: one shown at a time, remembered, fetched on the same terms as before', () => {
+  const page = withHari();
+  assert.deepEqual(page.plansShown(), [], 'nothing of Plans is shown on another tab');
+  page.tabClick('plans');
+  assert.deepEqual([page.shown(), page.plansShown()], [['plans'], ['vacation']], 'Vacation first: its list came with the schedule');
+  assert.match(page.plansSections.innerHTML, /data-section="vacation" aria-pressed="true"/);
+  assert.match(page.plansSections.innerHTML, /data-section="swaps" aria-pressed="false"/);
+  assert.deepEqual(page.calls, LOADED);
+
+  page.sectionClick('swaps');
+  assert.deepEqual(page.plansShown(), ['swaps']);
+  assert.match(page.plansSections.innerHTML, /data-section="swaps" aria-pressed="true"/);
+  assert.deepEqual(page.calls, [...LOADED, 'listSwaps'], 'Swaps load on first use');
+  page.sectionClick('swaps');
+  page.sectionClick('nonsense');
+  page.sectionClick('vacation');
+  page.sectionClick('swaps');
+  assert.deepEqual(page.calls, [...LOADED, 'listSwaps'], 'switching sections never asks the server again');
+
+  page.tabClick('history');
+  page.tabClick('plans');
+  assert.deepEqual(page.plansShown(), ['swaps'], 'the section you left is the one you come back to');
+  assert.deepEqual(page.calls.filter((name) => name === 'listSwaps'), ['listSwaps']);
 });
 
 test('the schedule and Mark as cleaned work exactly as before after visiting other tabs', () => {
@@ -2075,16 +2167,16 @@ test('the schedule and Mark as cleaned work exactly as before after visiting oth
 
 test('a schedule that arrives while another tab is open is waiting there, and the tab bar survives errors', () => {
   const page = loadFrontend();
-  page.tabClick('vacation');
+  page.openPlans('vacation');
   page.succeed(schedule());
-  assert.deepEqual(page.shown(), ['vacation']);
+  assert.deepEqual([page.shown(), page.plansShown()], [['plans'], ['vacation']]);
   page.tabClick('schedule');
   assert.match(textOf(page.app.innerHTML), /Current turn/);
 
   const broken = loadFrontend();
   broken.fail();
-  broken.tabClick('vacation');
-  assert.deepEqual(broken.shown(), ['vacation']);
+  broken.openPlans('vacation');
+  assert.deepEqual([broken.shown(), broken.plansShown()], [['plans'], ['vacation']]);
   broken.tabClick('schedule');
   assert.match(textOf(broken.app.innerHTML), /Couldn’t reach the server/);
 });
@@ -2158,7 +2250,7 @@ test('the profile menu shows who is signed in, the theme choice with System, and
   page.succeed(schedule());
   page.openProfile();
   assert.equal(page.profileDialog.open, true);
-  assert.equal(textOf(page.profileDialog.innerHTML), 'Hari Admin · Signed in Theme Light Dark System My profile and avatar Manage household Sign out Signing out ends your session on all your devices.');
+  assert.equal(textOf(page.profileDialog.innerHTML), 'Hari Admin · Signed in Theme Light Dark System My profile and avatar Help & Guide Manage household Sign out Signing out ends your session on all your devices.');
   assert.match(page.profileDialog.innerHTML, /data-choice="system" aria-pressed="false">System</, 'System lives in the menu');
   assert.match(page.profileDialog.innerHTML, /data-choice="dark" aria-pressed="true">Dark</, 'the current choice is marked');
   const roommate = loadFrontend({ as: 'Jijo' });
@@ -2200,7 +2292,7 @@ test('the navigation is a bottom bar on phones and a row on wide screens, and hi
   const wide = blockAt(css, css.indexOf('@media (min-width: 760px)'));
   assert.match(blockAt(wide, wide.indexOf('.tabs {')), /position: static;/);
   assert.match(css, /\[hidden\]\s*{\s*display: none !important;/);
-  assert.match(blockAt(css, css.indexOf('  .scroll {')), /padding: 0 var\(--gutter\) 96px;/, 'the bar never covers the end of the content');
+  assert.match(blockAt(css, css.indexOf('  .scroll {')), /padding: 0 var\(--gutter\) 148px;/, 'the bar and the feedback button never cover the end of the content');
   assert.match(blockAt(css, css.indexOf('  html {')), /overflow: hidden;[\s\S]*background: var\(--bg\);/, 'the document does not scroll and the root has the page colour');
   assert.match(blockAt(css, css.indexOf('  body {')), /height: 100vh;\s*height: var\(--app-height, 100dvh\);[^\n]*\s*overflow: hidden;/, 'the shell fits the visible viewport');
   assert.match(css, /env\(safe-area-inset-bottom\)/);
@@ -2208,12 +2300,14 @@ test('the navigation is a bottom bar on phones and a row on wide screens, and hi
 });
 
 test('a tap on the icon or label inside a button counts as a tap on the button', () => {
-  const inside = (button) => ({ getAttribute: () => null, closest: (selector) => (selector === '[data-tab]' && button.getAttribute('data-tab') ? button : selector === '[data-action]' && button.getAttribute('data-action') ? button : null) });
+  const inside = (button) => ({ getAttribute: () => null, closest: (selector) => (selector === '[data-tab]' && button.getAttribute('data-tab') ? button : selector === '[data-section]' && button.getAttribute('data-section') ? button : selector === '[data-action]' && button.getAttribute('data-action') ? button : null) });
   const button = (attribute, value) => ({ getAttribute: (name) => (name === attribute ? value : null) });
 
   const page = withHari();
-  page.tabs.listeners.click({ target: inside(button('data-tab', 'swaps')) });
-  assert.deepEqual(page.shown(), ['swaps'], 'the label of a tab');
+  page.tabs.listeners.click({ target: inside(button('data-tab', 'plans')) });
+  assert.deepEqual(page.shown(), ['plans'], 'the label of a tab');
+  page.plansSections.listeners.click({ target: inside(button('data-section', 'swaps')) });
+  assert.deepEqual(page.plansShown(), ['swaps'], 'the label of a Plans section');
 
   page.tabClick('schedule');
   page.app.listeners.click({ target: inside(button('data-action', 'mark-cleaned')) });
@@ -2228,26 +2322,26 @@ test('a tap on the icon or label inside a button counts as a tap on the button',
 test('Schedule and vacations are fetched again only after they have gone stale, and never while saving', () => {
   const page = withHari();
   page.succeedCall(1, vacationList());
-  page.tabClick('vacation');
+  page.openPlans('vacation');
   page.tabClick('schedule');
-  page.tabClick('vacation');
+  page.openPlans('vacation');
   assert.deepEqual(page.calls, LOADED, 'recent copies are kept');
 
   page.view('Date.now = (real => () => real() + 6 * 60 * 1000)(Date.now)');
   page.tabClick('schedule');
   assert.deepEqual(page.calls, [...LOADED, 'getRotationSchedule'], 'an old schedule is refreshed');
   page.succeed(schedule());
-  page.tabClick('vacation');
+  page.openPlans('vacation');
   assert.deepEqual(page.calls, [...LOADED, 'getRotationSchedule', 'listVacations'], 'an old vacation list is refreshed');
   page.succeed(vacationList());
   page.tabClick('schedule');
-  page.tabClick('vacation');
+  page.openPlans('vacation');
   assert.equal(page.calls.length, 4, 'and then both are recent again');
 
   const failed = loadFrontend();
   failed.fail();
   failed.view('Date.now = (real => () => real() + 6 * 60 * 1000)(Date.now)');
-  failed.tabClick('vacation');
+  failed.openPlans('vacation');
   failed.tabClick('schedule');
   assert.deepEqual(failed.calls, LOADED, 'a failed load keeps its Try again button instead');
 });
@@ -2292,7 +2386,7 @@ test('only an admin can open the household section; it lists everyone with what 
   const listCall = page.calls.indexOf('adminListAccounts');
   assert.deepEqual(page.callArguments[listCall], [{ token: 'token-Hari' }]);
   const text = adminText(page);
-  assert.match(text, /^Household Add roommate Household Monitoring/);
+  assert.match(text, /^Household Add roommate Household Feedback Monitoring/);
   assert.match(text, /Hari \(you\) HAR-001 · @hari Admin Active New temporary password/);
   assert.match(text, /Jijo JIJ-001 · @jijo Roommate Waiting for first sign-in New temporary password Sign out everywhere Disable sign-in Make admin/);
   assert.match(text, /Arun ARU-001 · no username No account yet Create account/);
@@ -2664,14 +2758,14 @@ const swapDialogText = (page) => textOf(page.swapDialog.innerHTML);
 function openSwaps(list = swapList(), as = HARI) {
   const page = withHari(schedule(), as);
   page.succeed(vacationList());
-  page.tabClick('swaps');
+  page.openPlans('swaps');
   page.succeed(list);
   return page;
 }
 
 test('the Swaps tab loads with the session, explains that pending requests change nothing, and groups requests by status', () => {
   const page = withHari();
-  page.tabClick('swaps');
+  page.openPlans('swaps');
   assert.equal(page.calls[page.calls.length - 1], 'listSwaps');
   assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-Hari' }]);
   assert.match(swapText(page), /Loading swaps…/);
@@ -2693,7 +2787,7 @@ test('the Swaps tab loads with the session, explains that pending requests chang
   assert.equal((html.match(/data-action="swap-decline"/g) || []).length, 1);
   const calls = page.calls.length;
   page.tabClick('schedule');
-  page.tabClick('swaps');
+  page.openPlans('swaps');
   assert.equal(page.calls.length, calls, 'a recent list is kept');
 });
 
@@ -2708,7 +2802,7 @@ test('empty, error and nothing-to-swap states are clear, and a failed load can b
   assert.match(empty.panels.swaps.innerHTML, /data-action="swap-request"/);
 
   const broken = withHari();
-  broken.tabClick('swaps');
+  broken.openPlans('swaps');
   broken.fail();
   assert.match(swapText(broken), /Couldn’t load the swaps Check your connection and try again. Try again/);
   broken.swapPanelClick('swap-retry');
@@ -2716,7 +2810,7 @@ test('empty, error and nothing-to-swap states are clear, and a failed load can b
   broken.succeed({ ok: true, swaps: [{ nonsense: true }], turns: [] });
   assert.match(swapText(broken), /Couldn’t load the swaps Try again in a moment./);
   const ended = withHari();
-  ended.tabClick('swaps');
+  ended.openPlans('swaps');
   ended.succeed(failure('UNAUTHENTICATED'));
   assert.equal(ended.signedIn(), false);
 });
@@ -3215,6 +3309,18 @@ test('the league can fail, makes no sense, or end the session, and Try again rel
   const out = openLeague(failure('UNAUTHENTICATED'));
   assert.equal(out.signedIn(), false);
   assert.equal(out.panels.history.innerHTML, '');
+});
+
+test('a league error quotes the request reference when the server gave one, and only then', () => {
+  const page = openLeague({ ...failure('INTERNAL_ERROR'), error: { ...failure('INTERNAL_ERROR').error, request_id: 'abcdef012345' } });
+  assert.match(historyText(page), /Couldn’t load the league Try again in a moment\. Reference: abcdef012345\. Try again/);
+  page.historyClick('retry-league');
+  page.failCall(leagueCall(page));
+  assert.match(historyText(page), /Check your connection and try again\. Try again/, 'a network failure has no reference');
+  assert.doesNotMatch(historyText(page), /Reference/);
+  const odd = openLeague({ ok: false, error: { code: 'INTERNAL_ERROR', request_id: '<b>not-hex</b>' } });
+  assert.doesNotMatch(historyText(odd), /Reference|not-hex/, 'only a well-formed reference is shown');
+  assert.match(historyText(openLeague(leaderboard([leagueEntry('Hari', 0, 1)]))), /A fresh month, a clean slate/, 'the empty state is not an error');
 });
 
 test('names are escaped, a cleaning refreshes the league on the next visit, and signing out forgets it', () => {
@@ -3898,7 +4004,7 @@ test('a failed send keeps the text and says why; an unconfirmed one says a repea
 test('unsent text survives leaving the tab and coming back, and is forgotten on sign-out', () => {
   const page = openChat();
   page.chatType('draft for later');
-  page.tabClick('swaps');
+  page.openPlans('swaps');
   page.tabClick('chat');
   assert.equal(page.chatInput.value, 'draft for later');
   assert.equal(page.view('chatDraft'), 'draft for later');
@@ -4062,7 +4168,7 @@ test('when a phone keyboard opens, the shell follows the visible area and the co
   const html = page.panels.chat.innerHTML;
   assert.ok(html.indexOf('chat-composer') > html.indexOf('</ul>'), 'the composer sits below the list, outside the part that scrolls');
   const css = read('Styles.html');
-  assert.match(css, /html\[data-keyboard="open"\] \.tabs \{\s*display: none;/, 'the section bar makes room for the keyboard');
+  assert.match(css, /html\[data-keyboard="open"\] \.tabs,\s*html\[data-keyboard="open"\] \.feedback-fab \{\s*display: none;/, 'the section bar and the feedback button make room for the keyboard');
   assert.match(css, /html\[data-keyboard="open"\]\[data-view="chat"\] \.top,[\s\S]*?display: none;/, 'so do the header and heading, on Chat only');
   assert.match(blockAt(css, css.indexOf('  .scroll[data-view="chat"] {')), /overflow: hidden;/, 'only the list scrolls on Chat');
   assert.match(blockAt(css, css.indexOf('  .chat-list {')), /overflow-y: auto;/);
@@ -4122,14 +4228,14 @@ const lastCall = (page) => [page.calls[page.calls.length - 1], page.callArgument
 
 test('Monitoring is a section of Manage household: it asks for the last 24 hours and shows the figures, members and events', () => {
   const page = openAdminPage();
-  assert.match(adminText(page), /Household Monitoring/, 'the switch is part of the household page');
+  assert.match(adminText(page), /Household Feedback Monitoring/, 'the switch is part of the household page');
   assert.equal(page.calls.includes('adminMonitoringSummary'), false, 'nothing is asked until it is opened');
   page.adminPanelClick('admin-section', { 'data-section': 'monitoring' });
   assert.deepEqual(lastCall(page), ['adminMonitoringSummary', { token: 'token-Hari', range: '24h' }]);
   assert.match(adminText(page), /Loading monitoring…/);
   page.succeed(monitoringSummary());
   const text = adminText(page);
-  assert.match(text, /^Monitoring Household Monitoring 24 hours 7 days 30 days Filters Refresh/);
+  assert.match(text, /^Monitoring Household Feedback Monitoring 24 hours 7 days 30 days Filters Refresh/);
   assert.match(text, /Success rate 95% Errors 6 2 server faults API requests 120 Average latency 180 ms Slowest request 2\.4 s/, 'health first, then the quieter figures');
   assert.match(text, /Operation Requests Success Errors Average Slowest listMessages 90 100% 0 90 ms 400 ms markCleaned 30 80% 6 2 server 420 ms 2\.4 s/);
   assert.match(text, /Member Requests Active hours Last seen Hari 80 5 .* Former member 4 1 —/);
@@ -4475,4 +4581,291 @@ test('Send a new code waits a minute between requests, then asks again for the s
   assert.deepEqual(page.callArguments[1], [{ email: 'sam@example.com' }]);
   page.succeed({ ok: true });
   assert.match(authText(page), /a new code is on its way\. Only the newest code works\./);
+});
+
+// Feedback: the floating button, its form, and the list in Manage household
+
+const feedbackItem = (id, extra = {}) => ({
+  feedback_id: id, category: 'bug', message: 'The list is empty', page: 'plans', app_version: '1.1.0-dev', status: 'open',
+  created_at: '2026-01-12T09:00:00.000Z', resolved_at: null, author: { roommate_id: 'id-Jijo', name: 'Jijo', avatar: null }, ...extra,
+});
+const feedbackText = (page) => textOf(page.feedbackDialog.innerHTML);
+
+test('the chat and feedback text limits on the page are the server limit both are checked against', () => {
+  const server = loadProject({ properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID }, spreadsheets: [new FakeSpreadsheet(DEV_SPREADSHEET_ID, { marker: 'DEV' })] });
+  const limit = server.get('MESSAGE_MAX_CHARS');
+  const pageConstant = (file, name) => vm.runInNewContext(scriptOf(file) + `;${name}`);
+  assert.equal(pageConstant('ChatView.html', 'CHAT_MAX_CHARS'), limit);
+  assert.equal(pageConstant('FeedbackView.html', 'FEEDBACK_MAX_CHARS'), limit);
+});
+
+test('the feedback button shows only when signed in, opens the form for the current page, and shows what is sent with it', () => {
+  const signedOut = loadFrontend({ as: null });
+  assert.equal(signedOut.feedbackButton.hidden, true, 'not on the sign-in screen');
+
+  const page = withHari();
+  assert.equal(page.feedbackButton.hidden, false);
+  page.openFeedback();
+  assert.equal(page.feedbackDialog.open, true);
+  const text = feedbackText(page);
+  assert.match(text, /Send feedback What is it about\? Bug Performance Suggestion Other/);
+  assert.match(text, /Sent with the page \(Schedule\) and the app version \(1\.1\.0-test\)\. Please don’t include passwords\./);
+  assert.match(page.feedbackDialog.innerHTML, /data-category="bug" aria-pressed="true"/, 'Bug is the starting choice');
+  assert.match(page.feedbackDialog.innerHTML, /id="feedback-text"[^>]*maxlength="1000"/);
+
+  page.feedbackClick('feedback-close');
+  assert.deepEqual([page.feedbackDialog.open, page.feedbackDialog.innerHTML], [false, '']);
+  page.tabClick('history');
+  page.openFeedback();
+  assert.match(feedbackText(page), /the page \(History\)/, 'the page comes from where you are');
+});
+
+test('a report is sent with the chosen category, the text, the page and the version, and never a person', () => {
+  const page = withHari();
+  page.tabClick('plans');
+  page.openFeedback();
+  page.feedbackText.value = 'Swaps look odd';
+  page.feedbackClick('feedback-category', { 'data-category': 'performance' });
+  assert.match(page.feedbackDialog.innerHTML, /data-category="performance" aria-pressed="true"/);
+  assert.match(page.feedbackDialog.innerHTML, /Swaps look odd/, 'the typed text survives a category change');
+  page.feedbackClick('feedback-category', { 'data-category': 'nonsense' });
+  assert.match(page.feedbackDialog.innerHTML, /data-category="performance" aria-pressed="true"/, 'an unknown category changes nothing');
+
+  const before = page.calls.length;
+  page.feedbackClick('feedback-send');
+  page.feedbackClick('feedback-send');
+  assert.deepEqual(page.calls.slice(before), ['submitFeedback'], 'a double tap sends once');
+  assert.deepEqual(plain(page.callArguments.at(-1)), [{ token: 'token-Hari', category: 'performance', message: 'Swaps look odd', page: 'plans', app_version: '1.1.0-test' }]);
+  assert.match(page.feedbackDialog.innerHTML, /Sending…/);
+  page.feedbackEscape();
+  assert.equal(page.feedbackDialog.open, true, 'Escape does not close the form while it is sending');
+
+  page.succeed({ ok: true, duplicate: false });
+  assert.match(feedbackText(page), /Thank you Your feedback was sent to the admins\. Close/);
+  page.feedbackClick('feedback-close');
+  assert.equal(page.feedbackDialog.open, false);
+  page.openFeedback();
+  assert.equal(page.feedbackText.value, 'Swaps look odd', 'the harness field is not reset by the page');
+  assert.doesNotMatch(page.feedbackDialog.innerHTML, /Swaps look odd/, 'but a new form starts empty');
+});
+
+test('mistakes and refusals keep the text and say why; a lost answer says sending again is safe', () => {
+  const page = withHari();
+  page.openFeedback();
+  page.feedbackText.value = '   ';
+  page.feedbackClick('feedback-send');
+  assert.match(feedbackText(page), /Write something first\./);
+  page.feedbackText.value = 'x'.repeat(1001);
+  const before = page.calls.length;
+  page.feedbackClick('feedback-send');
+  assert.match(feedbackText(page), /That is too long\. Keep it under 1000 characters\./);
+  assert.equal(page.calls.length, before, 'nothing is asked of the server for these');
+
+  page.feedbackText.value = 'It keeps failing';
+  page.feedbackClick('feedback-send');
+  page.succeed({ ok: false, error: { code: 'FEEDBACK_RATE_LIMITED', message: 'Server detail that visitors must not see' } });
+  assert.match(feedbackText(page), /You’ve sent a lot of feedback just now/);
+  assert.doesNotMatch(feedbackText(page), /Server detail/);
+  assert.match(page.feedbackDialog.innerHTML, /It keeps failing/, 'the text is still there');
+  assert.doesNotMatch(page.feedbackDialog.innerHTML, /feedback-send" disabled/, 'and it can be sent again');
+
+  page.feedbackClick('feedback-send');
+  page.fail();
+  assert.match(feedbackText(page), /We couldn’t confirm that it was sent\. Your text is still here, and sending again is safe/);
+
+  page.feedbackClick('feedback-send');
+  page.succeed({ ok: false, error: { code: 'INTERNAL_ERROR', message: 'x', request_id: 'abcdef012345' } });
+  assert.match(feedbackText(page), /Something went wrong\. Your text is still here, so you can try again\. Reference: abcdef012345\./);
+
+  page.feedbackClick('feedback-send');
+  page.succeed({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'x' } });
+  assert.equal(page.signedIn(), false, 'a session that ended goes to sign-in');
+  assert.deepEqual([page.feedbackDialog.open, page.feedbackButton.hidden], [false, true], 'and takes the form and the button with it');
+});
+
+test('feedback is not shown over the chat composer: the button moves into the page head, and hides with the keyboard', () => {
+  const css = read('Styles.html');
+  assert.match(css, /html\[data-view="chat"\] \.feedback-fab \{\s*display: none;/);
+  assert.match(css, /html\[data-keyboard="open"\] \.feedback-fab/);
+  const page = withHari();
+  page.tabClick('chat');
+  assert.match(page.panels.chat.innerHTML, /<div class="chat-head"><h2 class="panel-title">House Talk<\/h2><button class="button button-quiet" type="button" data-action="open-feedback">/);
+  page.panels.chat.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? 'open-feedback' : null) } });
+  assert.match(feedbackText(page), /the page \(Chat\)/);
+});
+
+test('the feedback button is 44px, clear of the section bar and the end of every page, and works in both themes', () => {
+  const css = read('Styles.html');
+  const fab = blockAt(css, css.indexOf('  .feedback-fab {'));
+  assert.match(fab, /position: fixed;/);
+  assert.match(fab, /width: var\(--tap\);\s*height: var\(--tap\);/, 'a 44px target');
+  assert.match(fab, /bottom: calc\(76px \+ env\(safe-area-inset-bottom\)\);/, 'above the section bar');
+  assert.match(fab, /background: var\(--solid\);\s*color: var\(--on-solid\);/, 'black in Light, yellow in Dark, like every main button');
+  assert.match(blockAt(css, css.indexOf('  .feedback-categories .segment {')), /min-height: var\(--tap\);/);
+  assert.match(blockAt(css, css.indexOf('  .feedback-filter .chip {')), /min-height: var\(--tap\);/);
+  assert.match(read('Index.html'), /<button class="feedback-fab" id="feedback-button" type="button" data-action="open-feedback" aria-label="Send feedback"[^>]* hidden>/);
+});
+
+test('Manage household has a Feedback section: it loads once, filters Open and Resolved, and changes a status from the server answer', () => {
+  const page = openAdminPage();
+  const before = page.calls.length;
+  page.adminPanelClick('admin-section', { 'data-section': 'feedback' });
+  assert.deepEqual(page.calls.slice(before), ['adminListFeedback']);
+  assert.deepEqual(plain(page.callArguments.at(-1)), [{ token: 'token-Hari' }]);
+  assert.match(adminText(page), /Feedback Household Feedback Monitoring Loading feedback…/);
+
+  page.succeed({ ok: true, feedback: [feedbackItem('f1'), feedbackItem('f2', { category: 'other', message: 'Nice app', status: 'resolved', resolved_at: '2026-01-13T08:00:00.000Z' }), feedbackItem('f3', { message: '<img src=x onerror=alert(1)>' })] });
+  let text = adminText(page);
+  assert.match(text, /Open \(2\) Resolved \(1\)/);
+  assert.match(text, /Jijo .* Plans · v1\.1\.0-dev Bug Open The list is empty Mark resolved/);
+  assert.doesNotMatch(text, /Nice app/, 'resolved reports are behind their own filter');
+  assert.doesNotMatch(page.panels.admin.innerHTML, /<img/, 'the text is escaped');
+  assert.match(page.panels.admin.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
+
+  page.adminPanelClick('feedback-filter', { 'data-filter': 'resolved' });
+  text = adminText(page);
+  assert.match(text, /Nice app Resolved .* Reopen/);
+  assert.match(text, /Resolved .*13 Jan/);
+  page.adminPanelClick('feedback-filter', { 'data-filter': 'open' });
+
+  page.adminPanelClick('feedback-status', { 'data-feedback-id': 'f1', 'data-status': 'resolved' });
+  page.adminPanelClick('feedback-status', { 'data-feedback-id': 'f3', 'data-status': 'resolved' });
+  assert.deepEqual(page.calls.slice(-1), ['adminSetFeedbackStatus'], 'one change at a time');
+  assert.deepEqual(plain(page.callArguments.at(-1)), [{ token: 'token-Hari', feedback_id: 'f1', status: 'resolved' }]);
+  assert.match(adminText(page), /Saving…/);
+  page.succeed({ ok: true, feedback: feedbackItem('f1', { status: 'resolved', resolved_at: '2026-01-14T10:00:00.000Z' }) });
+  text = adminText(page);
+  assert.match(text, /Marked as resolved\./);
+  assert.match(text, /Open \(1\) Resolved \(2\)/);
+
+  page.adminPanelClick('admin-section', { 'data-section': 'household' });
+  page.adminPanelClick('admin-section', { 'data-section': 'feedback' });
+  assert.deepEqual(page.calls.filter((name) => name === 'adminListFeedback'), ['adminListFeedback'], 'the list is not asked for again');
+});
+
+test('feedback list problems are explained, retried, and a report that is gone reloads the list', () => {
+  const page = openAdminPage();
+  page.adminPanelClick('admin-section', { 'data-section': 'feedback' });
+  page.succeed({ ok: true, feedback: [{ feedback_id: 'x' }] });
+  assert.match(adminText(page), /Couldn’t load the feedback Try again in a moment\./);
+  page.adminPanelClick('feedback-retry');
+  page.fail();
+  assert.match(adminText(page), /Couldn’t load the feedback Check your connection and try again\./);
+  page.adminPanelClick('feedback-retry');
+  page.succeed({ ok: true, feedback: [] });
+  assert.match(adminText(page), /Open \(0\) Resolved \(0\) Nothing open New feedback from the household shows up here\./);
+
+  page.adminPanelClick('feedback-retry');
+  page.succeed({ ok: true, feedback: [feedbackItem('f1')] });
+  page.adminPanelClick('feedback-status', { 'data-feedback-id': 'f1', 'data-status': 'resolved' });
+  page.succeed({ ok: false, error: { code: 'FEEDBACK_NOT_FOUND', message: 'Server detail' } });
+  assert.deepEqual(page.calls.slice(-1), ['adminListFeedback'], 'a vanished report reloads the list');
+  page.succeed({ ok: true, feedback: [] });
+  assert.match(adminText(page), /Open \(0\)/);
+
+  page.adminPanelClick('feedback-retry');
+  page.succeed({ ok: true, feedback: [feedbackItem('f1')] });
+  page.adminPanelClick('feedback-status', { 'data-feedback-id': 'f1', 'data-status': 'resolved' });
+  page.fail();
+  page.succeed({ ok: true, feedback: [feedbackItem('f1')] });
+  assert.match(adminText(page), /We couldn’t confirm that change/);
+  page.adminPanelClick('feedback-status', { 'data-feedback-id': 'f1', 'data-status': 'closed' });
+  page.adminPanelClick('feedback-status', { 'data-feedback-id': 'no-such', 'data-status': 'open' });
+  assert.deepEqual(page.calls.slice(-1), ['adminListFeedback'], 'an unknown status or report asks nothing');
+});
+
+test('an admin who loses the role on the feedback list is sent back to the schedule', () => {
+  const page = openAdminPage();
+  page.adminPanelClick('admin-section', { 'data-section': 'feedback' });
+  page.succeed({ ok: false, error: { code: 'FORBIDDEN', message: 'x' } });
+  assert.deepEqual(page.shown(), ['schedule']);
+});
+
+// Help & Guide and the welcome card
+
+const welcomeKeyFor = (name, environment = 'DEV') => `chorenest-welcome:${environment}:id-${name}`;
+const firstVisit = (as = 'Jijo', extra = {}) => {
+  const page = loadFrontend({ as, welcome: true, ...extra });
+  page.succeed(schedule());
+  return page;
+};
+
+test('the welcome card waits for the password change, names the features and where Help & Guide is', () => {
+  const page = loadFrontend({ as: null });
+  page.authInputs['sign-in-username'].value = 'jijo';
+  page.authInputs['sign-in-password'].value = 'TempPassw0rdXyzK';
+  page.authSubmit('sign-in');
+  page.succeed({ ok: true, session: { token: 'token-temp', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo', { must_change_password: true }) });
+  assert.equal(page.welcomeCard.hidden, true, 'not while the password still has to change');
+  page.authInputs['current-password'].value = 'TempPassw0rdXyzK';
+  page.authInputs['new-password'].value = 'our cosy flat 2026';
+  page.authInputs['repeat-password'].value = 'our cosy flat 2026';
+  page.authSubmit('change-password');
+  page.succeed({ ok: true, session: { token: 'token-new', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo') });
+  assert.equal(page.welcomeCard.hidden, false);
+  const text = textOf(page.welcomeCard.innerHTML);
+  assert.match(text, /^Welcome to ChoreNest, Jijo\./);
+  for (const word of ['Schedule', 'Mark as cleaned', 'Plans', 'History', 'Chat', 'feedback', 'Help & Guide']) assert.ok(text.includes(word), word);
+  assert.deepEqual(page.welcomeCard.innerHTML.match(/data-action="[^"]+"/g), ['data-action="welcome-help"', 'data-action="dismiss-welcome"']);
+});
+
+test('Got it dismisses the welcome card for that member and environment only', () => {
+  const page = firstVisit('Jijo');
+  assert.equal(page.welcomeCard.hidden, false);
+  page.welcomeClick('dismiss-welcome');
+  assert.equal(page.welcomeCard.hidden, true);
+  assert.equal(page.welcomeCard.innerHTML, '');
+  assert.equal(page.storage.get(welcomeKeyFor('Jijo')), 'dismissed');
+  assert.deepEqual([...page.storage.keys()].filter((key) => key.startsWith('chorenest-welcome')), [welcomeKeyFor('Jijo')]);
+
+  const again = firstVisit('Jijo', { storage: page.storage });
+  assert.equal(again.welcomeCard.hidden, true, 'not shown again on a later visit');
+  const other = firstVisit('Arun', { storage: page.storage });
+  assert.equal(other.welcomeCard.hidden, false, 'another member on the same device sees it');
+  const prod = firstVisit('Jijo', { storage: page.storage, environment: 'PROD' });
+  assert.equal(prod.welcomeCard.hidden, false, 'another environment sees it');
+});
+
+test('the welcome card is not on the sign-in screen, does not return after a refresh and goes on sign-out', () => {
+  assert.equal(loadFrontend({ as: null }).welcomeCard.hidden, true, 'nothing before sign-in');
+
+  const visit = firstVisit('Jijo');
+  visit.welcomeClick('dismiss-welcome');
+  visit.succeed(schedule());
+  assert.equal(visit.welcomeCard.hidden, true, 'a refresh does not bring it back');
+  const out = firstVisit('Arun');
+  out.profileClick('sign-out');
+  assert.equal(out.welcomeCard.hidden, true);
+});
+
+test('Open Help & Guide from the welcome card dismisses it and opens the guide', () => {
+  const page = firstVisit('Jijo');
+  page.welcomeClick('welcome-help');
+  assert.equal(page.welcomeCard.hidden, true);
+  assert.equal(page.storage.get(welcomeKeyFor('Jijo')), 'dismissed');
+  assert.equal(page.helpDialog.open, true);
+});
+
+test('Help & Guide opens from the profile menu, folds eight topics and closes', () => {
+  const page = withHari();
+  page.openProfile();
+  assert.match(page.profileDialog.innerHTML, /data-action="open-help"[^>]*>.*Help &amp; Guide/);
+  page.profileClick('open-help');
+  assert.equal(page.profileDialog.open, false, 'the menu steps aside');
+  assert.equal(page.helpDialog.open, true);
+  const html = page.helpDialog.innerHTML;
+  assert.deepEqual([...html.matchAll(/<summary>([^<]+)<\/summary>/g)].map((m) => m[1]), ['Schedule', 'Cleaning', 'Plans', 'History', 'Leaderboard', 'House Talk', 'Profile', 'Feedback']);
+  assert.equal((html.match(/<details/g) || []).length, 8);
+  assert.equal(/<details[^>]* open/.test(html), false, 'every topic starts folded');
+  assert.match(textOf(html), /^Help & Guide /);
+  for (const phrase of ['15 points', '10', 'end of Sunday', 'Download CSV', 'Request a swap', 'Plan a vacation', '1,000 characters', 'Light, Dark or System']) assert.ok(textOf(html).includes(phrase), phrase);
+  assert.doesNotMatch(html, /[—–]/, 'no dashes in the copy');
+  assert.doesNotMatch(html, /<script|on\w+=/i);
+  page.helpClick('help-close');
+  assert.equal(page.helpDialog.open, false);
+});
+
+test('the numbers in Help & Guide are still in the business rules', () => {
+  const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'docs', 'BUSINESS_RULES.md'), 'utf8');
+  for (const rule of [/15 on time, 10 late/, /Sunday 23:59:59 is on time/, /1 to 1,000 characters/, /10 new messages per minute/, /every 30 seconds/, /5 reports per 10 minutes/, /last 14 days, with 30, 90 and all-time/, /session is signed, fixed at 30 days/]) assert.match(rules, rule);
 });

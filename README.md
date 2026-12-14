@@ -2,17 +2,21 @@
 
 A cleaning-rotation web app for one household. It decides whose weekend it is, handles vacations and swaps, scores finished turns and has a house chat. The backend is Google Apps Script with Google Sheets as the database, so there is no server to run. I build it with AI coding agents (Claude Code); the rules they follow are in [AGENTS.md](AGENTS.md).
 
-V1 is feature complete and runs on DEV. PROD launch is pending, see [PROJECT_STATUS.md](PROJECT_STATUS.md) for status, blockers and known limitations.
+V1 runs in production. V1.1 is tested locally but not yet pushed to live DEV or released; see [PROJECT_STATUS.md](PROJECT_STATUS.md) for open items.
 
 ## Features
 
 - Rotation: one roommate per weekend. The queue advances when a turn is logged, not by the calendar.
-- Vacations and swaps: away roommates are skipped, and two roommates can trade specific weekends.
-- Scoring: 15 points on time, 10 late, streaks, a monthly leaderboard and a history with CSV export.
+- Plans (V1.1): vacations and swaps in one tab. Roommates on vacation are skipped, and two roommates can trade weekends.
+- Scoring: 15 points on time, 10 late, streaks, monthly and all-time leaderboards, and a history with CSV export.
 - House Talk chat, a Friday Telegram reminder and optional photos in a private Drive folder.
+- Feedback (V1.1): members send reports from any page for admins to resolve.
+- Help & Guide (V1.1): answers in the profile menu and a welcome card for new members.
 - Admin account management, a monitoring dashboard and health checks.
 
-Rules and edge cases: [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md).
+The tabs are Schedule, Plans, History and Chat. The profile menu holds Help & Guide and, for admins, Manage household.
+
+Rules: [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md).
 
 ## Stack
 
@@ -60,11 +64,12 @@ Setup and repair functions live in `scripts/editor-tools.template.js`, which lis
 ## Deployment
 
 1. Run the tests, check the change on DEV and back up the target Sheet.
-2. If the schema changed, migrate the database through maintenance mode before publishing code that needs it.
-3. If the manifest adds an OAuth scope, push, run any editor function as the deploying account and approve it before deploying.
-4. Release code must not include `EditorTools.js` and must keep `executeAs: USER_DEPLOYING` and `access: ANYONE_ANONYMOUS`. Household APIs still require sign-in.
-5. Commit, then run `deploy:dev` or `deploy:prod`. Both need a clean tree, and PROD needs the typed confirmation.
-6. Check the shared URL, sign-in and the affected features.
+2. If the schema changed, migrate the database through maintenance mode before publishing code that needs it. For V1.1, `setupDatabaseLogged` adds the `FEEDBACK` sheet in each environment.
+3. Set `APP_VERSION` in `Config.js` to the release label; feedback reports record it.
+4. If the manifest adds an OAuth scope, push, run any editor function as the deploying account and approve it before deploying.
+5. Release code must not include `EditorTools.js` and must keep `executeAs: USER_DEPLOYING` and `access: ANYONE_ANONYMOUS`. Household APIs still require sign-in.
+6. Commit, then run `deploy:dev` or `deploy:prod`. Both need a clean tree, and PROD needs the typed confirmation.
+7. Check the shared URL, sign-in and the affected features.
 
 Rollback: check out the last good release commit and deploy it with the same deployment ID. Check database compatibility first, and never delete headers or records blindly.
 

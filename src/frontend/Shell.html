@@ -1,7 +1,9 @@
 <script>
-// App shell: section navigation, the Beta notice, the profile entry and "Work in progress" pages.
+// App shell: section navigation (with the Plans switch), the Beta notice, the profile entry and "Work in progress" pages.
 // Data in, HTML strings out; no DOM access. Nothing here changes data or calls the server.
-const TABS = ['schedule', 'vacation', 'swaps', 'history', 'chat'];
+const TABS = ['schedule', 'plans', 'history', 'chat'];
+// Plans holds two sections, shown one at a time. Vacation comes first and is the one shown: its list arrives with the schedule.
+const PLANS_SECTIONS = [{ id: 'vacation', label: 'Vacation', icon: 'luggage' }, { id: 'swaps', label: 'Swaps', icon: 'swap' }];
 const BETA_STORAGE_KEY = 'chorenest-beta-notice';
 const BETA_NOTICE = 'Some issues may take longer to fix while the admin is away. Thanks for your patience!';
 // How the signed-in roommate's role (from the server) is shown. It is a label only: the server decides what is allowed.
@@ -10,6 +12,14 @@ const ROLE_LABELS = { ADMIN: 'Admin', ROOMMATE: 'Roommate' };
 function renderBetaNotice() {
   return '<div class="beta-notice-body"><p><strong>ChoreNest is in beta.</strong> ' + escapeHtml(BETA_NOTICE) + '</p>' +
     '<button class="button button-quiet" type="button" data-action="dismiss-beta">Got it</button></div>';
+}
+
+// The switch between Swaps and Vacation inside the Plans tab.
+function renderPlansSections(section) {
+  return '<div class="segmented segmented-fill" role="group" aria-label="Plans sections">' + PLANS_SECTIONS.map(function (option) {
+    return '<button class="segment" type="button" data-action="plans-section" data-section="' + option.id + '" aria-pressed="' + (option.id === section ? 'true' : 'false') + '">' +
+      icon(option.icon) + '<span>' + option.label + '</span></button>';
+  }).join('') + '</div>';
 }
 
 function roleLabel(viewer) {
@@ -39,6 +49,7 @@ function renderProfileDialog(viewer, theme) {
     '<p class="menu-label" id="theme-label">Theme</p>' +
     '<div class="theme-toggle" role="group" aria-labelledby="theme-label">' + choice('light', 'Light') + choice('dark', 'Dark') + choice('system', 'System') + '</div>' +
     '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-member" data-roommate-id="' + escapeHtml(viewer.roommate_id) + '" autofocus>' + icon('person') + '<span>My profile and avatar</span></button></p>' +
+    '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-help">' + icon('help') + '<span>Help &amp; Guide</span></button></p>' +
     (viewer.role === 'ADMIN'
       ? '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-admin">' + icon('shield') + '<span>Manage household</span></button></p>'
       : '') +

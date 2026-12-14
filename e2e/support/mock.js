@@ -131,7 +131,7 @@ const vacations = () => ({
 /** Installs the mock before the page's own scripts run. `config` is plain data, so it can cross into the browser. */
 async function installMock(page, config = {}) {
   await page.addInitScript((settings) => {
-    window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, chat: { messages: [] }, viewer: null, accounts: null, history: null, swaps: null, monitoring: null, health: null }, settings);
+    window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, chat: { messages: [] }, viewer: null, accounts: null, history: null, swaps: null, monitoring: null, health: null, feedback: [] }, settings);
     window.__calls = [];
     // `hold: true` parks every answer until the test calls window.__mock.release(), so loading states can be
     // asserted without racing a timer.
@@ -257,6 +257,21 @@ async function installMock(page, config = {}) {
           if (name === 'setMyAvatar' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
             window.__mock.avatars[window.__mock.viewer.roommate_id] = args[0].avatar;
             return { ok: true, avatar: args[0].avatar };
+          }
+          // Feedback: a submitted report is stored as the server would (open, with its author); an admin lists and changes them.
+          if (name === 'submitFeedback' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const me = window.__mock.viewer;
+            const { category, message, page, app_version } = args[0];
+            window.__mock.feedback.unshift({ feedback_id: 'fb-' + (window.__mock.feedback.length + 1), category, message, page, app_version, status: 'open', created_at: new Date().toISOString(), resolved_at: null, author: { roommate_id: me.roommate_id, name: me.name, avatar: null } });
+            return { ok: true, duplicate: false };
+          }
+          if (name === 'adminListFeedback' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) return { ok: true, feedback: window.__mock.feedback };
+          if (name === 'adminSetFeedbackStatus' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const item = window.__mock.feedback.find((f) => f.feedback_id === args[0].feedback_id);
+            if (!item) return { ok: false, error: { code: 'FEEDBACK_NOT_FOUND', message: 'x' } };
+            item.status = args[0].status;
+            item.resolved_at = args[0].status === 'resolved' ? new Date().toISOString() : null;
+            return { ok: true, feedback: item };
           }
           if (name === 'adminListAccounts') return window.__mock.accounts;
           if (name === 'listSwaps' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) return window.__mock.swaps;
