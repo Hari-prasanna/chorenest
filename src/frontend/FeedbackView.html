@@ -52,7 +52,7 @@ function renderFeedbackDialog(view) {
   return '<div class="dialog-body dialog-scroll feedback-body"><h2 id="feedback-title">Send feedback</h2>' +
     '<div class="field"><span class="field-label" id="feedback-category-label">What is it about?</span>' +
     '<div class="feedback-categories" role="group" aria-labelledby="feedback-category-label">' + categories + '</div></div>' +
-    '<div class="field"><label for="feedback-text">Tell us what happened</label>' +
+    '<div class="field"><label for="feedback-text">Your message</label>' +
     '<textarea class="text-input feedback-text" id="feedback-text" rows="5" maxlength="' + FEEDBACK_MAX_CHARS + '" autocomplete="off"' + (sending ? ' disabled' : '') + ' autofocus>' + escapeHtml(view.text) + '</textarea>' +
     '<p class="field-hint">Sent with the page (' + escapeHtml(feedbackPageLabel(view.page)) + ') and the app version (' + escapeHtml(view.version) + '). Please don’t include passwords.</p></div>' +
     (view.error ? '<p class="form-error" role="alert">' + escapeHtml(view.error) + '</p>' : '') +
@@ -78,8 +78,7 @@ function renderFeedbackCard(item, busyId) {
   return '<li class="card feedback-card"><div class="account-head">' + avatar(item.author, 'sm') +
     '<div class="account-text"><p class="name">' + escapeHtml(displayName(item.author)) + '</p>' +
     '<p class="account-meta">' + escapeHtml(formatTimestamp(item.created_at)) + ' · ' + escapeHtml(feedbackPageLabel(item.page)) + ' · v' + escapeHtml(item.app_version) + '</p>' +
-    '<p class="account-badges"><span class="badge badge-account tone-' + (item.category === 'bug' ? 'fail' : 'wait') + '">' + escapeHtml(feedbackCategoryLabel(item.category)) + '</span>' +
-    '<span class="badge badge-account tone-' + (open ? 'warn' : 'ok') + '">' + (open ? 'Open' : 'Resolved') + '</span></p></div></div>' +
+    '<p class="account-badges"><span class="badge badge-account tone-' + (item.category === 'bug' ? 'fail' : 'wait') + '">' + escapeHtml(feedbackCategoryLabel(item.category)) + '</span></p></div></div>' + // Open or Resolved is the filter the list is under
     '<p class="feedback-message">' + escapeHtml(item.message) + '</p>' +
     (open ? '' : '<p class="account-meta">Resolved ' + escapeHtml(formatTimestamp(item.resolved_at)) + '</p>') +
     '<div class="account-actions"><button class="button button-quiet" type="button" data-action="feedback-status" data-feedback-id="' + escapeHtml(item.feedback_id) + '" data-status="' + (open ? 'resolved' : 'open') + '"' +

@@ -34,7 +34,7 @@ Shared controls have `:focus-visible` styles. CSS responds to reduced-motion pre
 
 [RentView.html](../src/frontend/RentView.html) is the fourth tab. It reuses the stat cards, badges, segmented control and form styles; the only Rent-specific classes are the month switch and the payment list.
 
-- My rent: a month switch limited to 24 months back and 12 ahead, two total cards (Acknowledged and Pending, your own payments only, cancelled ones left out), the payment form, then the month's payments newest first. A pending payment has Cancel payment.
+- My rent: a month switch limited to 24 months back and 12 ahead, two total cards (Acknowledged and Pending, your own payments only, cancelled ones left out), the payment form, the month's payments newest first, then the status card, because a status is a setting and the payment is the task. Only the form heading names the month; the switch above already does. A pending payment has Cancel payment.
 - Inbox: shown only to the collecting admin, as a second segment with the waiting count. Each payment shows the payer, month, amount and comment. Acknowledge asks "Received … from …?" and needs Confirm receipt, because an acknowledged payment is final.
 - Amounts are whole cents end to end. The field accepts `450`, `450.5` or `450,50`, and a rejected amount keeps the draft. Totals and the list come from one request when the tab is first opened; adding, cancelling and acknowledging update the list from the server's answer.
 - The page flags (`can_cancel`, `can_acknowledge`, `is_collector`) decide which buttons exist. The browser never sends a roommate ID.
@@ -42,3 +42,11 @@ Shared controls have `:focus-visible` styles. CSS responds to reduced-motion pre
 ## Feedback
 
 The schedule shows a loading label and skeletons. Its `renderNotice` helper escapes text, uses `role="alert"` for errors and `role="status"` for other notices, including success.
+
+## History
+
+The range chips use short labels (14 days, 30 days, 90 days, All time) so they share one row on a phone. Download CSV is occasional, so it is a quiet button below the list and appears only when there is something to download. A list that hides its table header on phones also hides the first row's top border, so the card edge is the only top line.
+
+## Choosing button weight
+
+Yellow marks the one action that moves the task on (Send payment, Create account, Mark as cleaned). Repeatable or rare actions, such as New temporary password, are quiet buttons. A badge that repeats the active filter or group heading is left out.

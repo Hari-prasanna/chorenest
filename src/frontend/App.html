@@ -925,8 +925,10 @@ function loadLeague() {
   renderHistoryView();
   const epoch = sessionEpoch;
   const requestId = ++leagueRequestId;
+  diagSent('league'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
+      diagAnswer('league', result, isValidLeaderboard, { requestedPeriod: leaguePeriod, periodMatches: Boolean(result) && result.period === leaguePeriod }); // diag
       if (epoch !== sessionEpoch || requestId !== leagueRequestId || handleSessionRefusal(result)) return;
       leagueData = isValidLeaderboard(result) && result.period === leaguePeriod ? result : null;
       leagueStatus = leagueData ? 'ready' : 'error';
@@ -937,7 +939,8 @@ function loadLeague() {
       });
       renderHistoryView();
     })
-    .withFailureHandler(function () {
+    .withFailureHandler(function (error) {
+      diagFailure('league', error); // diag
       if (epoch !== sessionEpoch || requestId !== leagueRequestId) return;
       leagueData = null;
       leagueStatus = 'network';
@@ -1327,8 +1330,10 @@ function loadRent(withStatus) {
   renderRent();
   const epoch = sessionEpoch;
   const requestId = ++rentRequestId;
+  diagSent('rent.list'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
+      diagAnswer('rent.list', result, isValidRentList); // diag
       if (epoch !== sessionEpoch || requestId !== rentRequestId || handleSessionRefusal(result)) return;
       if (isValidRentList(result)) {
         rent.payments = result.payments;
@@ -1344,7 +1349,8 @@ function loadRent(withStatus) {
       renderRent();
       if (withStatus && rent.status === 'ready') loadRentStatus();
     })
-    .withFailureHandler(function () {
+    .withFailureHandler(function (error) {
+      diagFailure('rent.list', error); // diag
       if (epoch !== sessionEpoch || requestId !== rentRequestId) return;
       if (rent.status === 'ready') rent.notice = { kind: 'error', text: 'Couldn’t refresh rent. What is shown may be out of date.' };
       else rent.status = 'network';
@@ -1363,13 +1369,16 @@ function loadRentStatus() {
   renderRent();
   const epoch = sessionEpoch;
   const requestId = ++rentStatusRequestId;
+  diagSent('rent.status'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
+      diagAnswer('rent.status', result, function (copy) { return isValidRentStatusList(copy, month); }, { month: month }); // diag
       if (epoch !== sessionEpoch || requestId !== rentStatusRequestId || handleSessionRefusal(result)) return;
       rent.statusData = isValidRentStatusList(result, month) ? { month: month, status: 'ready', list: result.statuses } : { month: month, status: 'error', list: [] };
       renderRent();
     })
-    .withFailureHandler(function () {
+    .withFailureHandler(function (error) {
+      diagFailure('rent.status', error); // diag
       if (epoch !== sessionEpoch || requestId !== rentStatusRequestId) return;
       if (rent.statusData.status === 'ready') rent.statusNotice = { kind: 'error', text: 'Couldn’t refresh statuses. What is shown may be out of date.' };
       else rent.statusData = { month: month, status: 'network', list: [] };
@@ -2108,8 +2117,10 @@ function loadFeedbackAdmin(keepNotice) {
   if (!keepNotice) feedbackAdmin.notice = null;
   if (feedbackAdmin.status !== 'ready') feedbackAdmin.status = 'loading';
   renderAdminView();
+  diagSent('feedback.list'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
+      diagAnswer('feedback.list', result, isValidFeedbackList); // diag
       if (epoch !== sessionEpoch || requestId !== feedbackRequestId || handleSessionRefusal(result)) return;
       if (errorCodeOf(result) === 'FORBIDDEN') {
         leaveAdminForbidden();
@@ -2123,7 +2134,8 @@ function loadFeedbackAdmin(keepNotice) {
       }
       renderAdminView();
     })
-    .withFailureHandler(function () {
+    .withFailureHandler(function (error) {
+      diagFailure('feedback.list', error); // diag
       if (epoch !== sessionEpoch || requestId !== feedbackRequestId) return;
       feedbackAdmin.status = 'network';
       renderAdminView();
