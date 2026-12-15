@@ -14,7 +14,7 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const [ALEX, SAM] = FIXTURES.ROOMMATES.map((r) => r.roommate_id); // Alex is the ADMIN, Sam a ROOMMATE
 const SHEETS = Object.keys(FIXTURES);
-const SECRET_TEXT = 'my-private-chat-text-9f3a';
+const SECRET_TEXT = 'my-private-feedback-text-9f3a';
 const PASSWORD = 'correct horse battery';
 
 function database({ without = [], password } = {}) {
@@ -64,7 +64,7 @@ test('successful reads and polling never open the monitoring spreadsheet', () =>
   const { project, monitor } = app();
   const request = asSam(project);
   for (let i = 0; i < 5; i++) {
-    assert.equal(call(project, 'listMessages', request).ok, true);
+    assert.equal(call(project, 'listVacations', request).ok, true);
     assert.equal(call(project, 'getRotationSchedule', request).ok, true);
   }
   assert.ok(!project.opened.includes(DEV_MONITOR_ID));
@@ -72,12 +72,12 @@ test('successful reads and polling never open the monitoring spreadsheet', () =>
 });
 
 test('a server fault is stored in EVENTS with the request ID of its log record, and an empty spreadsheet is claimed for this environment', () => {
-  const { project, monitor } = app({ db: database({ without: ['MESSAGES'] }) });
-  call(project, 'sendMessage', { ...asSam(project), text: SECRET_TEXT });
+  const { project, monitor } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }) });
+  call(project, 'submitFeedback', { ...asSam(project), category: 'bug', page: 'schedule', app_version: '1.1.0', message: SECRET_TEXT });
   const [record] = project.events.filter((event) => event.event === 'api');
   const [row, ...more] = rows(monitor, 'EVENTS');
   assert.equal(more.length, 0);
-  assert.deepEqual([row.request_id, row.environment, row.severity, row.event, row.operation, row.outcome, row.error_code, row.service], [record.request_id, 'DEV', 'error', 'api', 'sendMessage', 'error', 'DATABASE_NOT_SET_UP', 'sheets']);
+  assert.deepEqual([row.request_id, row.environment, row.severity, row.event, row.operation, row.outcome, row.error_code, row.service], [record.request_id, 'DEV', 'error', 'api', 'submitFeedback', 'error', 'DATABASE_NOT_SET_UP', 'sheets']);
   assert.ok(isDate(row.logged_at));
   assert.deepEqual([...monitor.sheets.keys()].sort(), ['ACTIVITY', 'EVENTS', 'HOURLY']);
   assert.deepEqual(monitor.getDeveloperMetadata().map((m) => [m.getKey(), m.getValue()]), [['chorenest_monitoring_environment', 'DEV']]);
@@ -113,16 +113,16 @@ test('admin actions are stored with who did them, a plain refusal is not', () =>
 test('at most 120 EVENTS rows are written per hour, then one marker row, and writing resumes in the next hour', () => {
   const cache = new Map();
   const monitor = monitoringSheet();
-  const broken = () => app({ db: database({ without: ['MESSAGES'] }), monitor, cache });
+  const broken = () => app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), monitor, cache });
   const first = broken();
   const token = sessionToken(first.project, SAM);
-  for (let i = 0; i < 135; i++) first.project.get('listMessages')({ token });
+  for (let i = 0; i < 135; i++) first.project.get('listVacations')({ token });
   const events = rows(monitor, 'EVENTS');
   assert.equal(events.length, 121);
   assert.deepEqual([events[120].event, events[120].error_code], ['monitor_cap_reached', 'MONITOR_HOURLY_CAP']);
   assert.equal(first.project.events.filter((e) => e.event === 'api').length, 135, 'every call is still in the native log');
-  const later = app({ db: database({ without: ['MESSAGES'] }), monitor, cache, now: new Date(NOW.getTime() + HOUR) });
-  later.project.get('listMessages')({ token: sessionToken(later.project, SAM) });
+  const later = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), monitor, cache, now: new Date(NOW.getTime() + HOUR) });
+  later.project.get('listVacations')({ token: sessionToken(later.project, SAM) });
   assert.equal(rows(monitor, 'EVENTS').length, 122);
 });
 
@@ -135,10 +135,10 @@ function busyHour() {
   const monitor = new FakeSpreadsheet(DEV_MONITOR_ID);
   const first = app({ db, monitor, cache, now: at('12:10') });
   const sam = asSam(first.project);
-  for (let i = 0; i < 3; i++) call(first.project, 'listMessages', sam);
+  for (let i = 0; i < 3; i++) call(first.project, 'listVacations', sam);
   call(first.project, 'getRotationSchedule', sam);
   call(first.project, 'getRotationSchedule', { token: 'v1.forged.token' });
-  call(first.project, 'listMessages', { token: sessionToken(first.project, ALEX) });
+  call(first.project, 'listVacations', { token: sessionToken(first.project, ALEX) });
   return { cache, db, monitor, first };
 }
 
@@ -147,7 +147,7 @@ test('counting writes nothing to any Sheet: the counts wait in the cache until t
   assert.ok(!first.project.opened.includes(DEV_MONITOR_ID));
   assert.equal(monitor.sheets.size, 0);
   const bucket = JSON.parse(cache.get('monitor-bucket-2026011312'));
-  assert.deepEqual(bucket.ops.listMessages.slice(0, 3), [4, 0, 0]);
+  assert.deepEqual(bucket.ops.listVacations.slice(0, 3), [4, 0, 0]);
   assert.deepEqual(bucket.ops.getRotationSchedule.slice(0, 3), [2, 1, 0], 'a refusal is an error but not a fault');
   assert.equal(bucket.m[SAM][0], 4);
   assert.equal(bucket.m[ALEX][0], 1);
@@ -156,11 +156,11 @@ test('counting writes nothing to any Sheet: the counts wait in the cache until t
 test('the first call of the next hour writes the finished hour once: HOURLY per operation, ACTIVITY per member', () => {
   const { cache, db, monitor } = busyHour();
   const next = app({ db, monitor, cache, now: at('13:05') });
-  assert.equal(call(next.project, 'listMessages', asSam(next.project)).ok, true);
+  assert.equal(call(next.project, 'listVacations', asSam(next.project)).ok, true);
   const hourly = rows(monitor, 'HOURLY');
   assert.deepEqual(hourly.map((r) => [r.hour, r.environment, r.operation, r.calls, r.errors, r.faults, r.success_rate]), [
     [2026011312, 'DEV', 'getRotationSchedule', 2, 1, 0, 0.5],
-    [2026011312, 'DEV', 'listMessages', 4, 0, 0, 1],
+    [2026011312, 'DEV', 'listVacations', 4, 0, 0, 1],
   ]);
   assert.ok(hourly.every((r) => r.hour_start.getTime() === at('12:00').getTime() && typeof r.avg_ms === 'number' && typeof r.max_ms === 'number' && r.max_ms >= 0));
   const activity = rows(monitor, 'ACTIVITY');
@@ -171,7 +171,7 @@ test('the first call of the next hour writes the finished hour once: HOURLY per 
   assert.equal(rows(monitor, 'EVENTS').length, 0, 'polling and reads add no EVENTS rows');
 
   const again = app({ db, monitor, cache, now: at('13:30') });
-  call(again.project, 'listMessages', asSam(again.project));
+  call(again.project, 'listVacations', asSam(again.project));
   assert.equal(rows(monitor, 'HOURLY').length, 2);
   assert.ok(!again.project.opened.includes(DEV_MONITOR_ID), 'the rest of the hour never opens the Sheet');
 });
@@ -179,9 +179,9 @@ test('the first call of the next hour writes the finished hour once: HOURLY per 
 test('a flush writes all finished hours with one write per sheet, and reads each sheet\'s tail once', () => {
   const { cache, db, monitor } = busyHour();
   const later = app({ db, monitor, cache, now: at('13:05') });
-  call(later.project, 'listMessages', asSam(later.project)); // writes hour 12 and creates the sheets
-  cache.set('monitor-bucket-2026011312', JSON.stringify({ ops: { listMessages: [3, 0, 0, 30, 20] }, m: { [SAM]: [3, at('12:30').getTime()] }, f: 1, a: 0 }));
-  cache.set('monitor-bucket-2026011311', JSON.stringify({ ops: { listMessages: [2, 0, 0, 20, 15], getRotationSchedule: [1, 0, 0, 10, 10] }, m: { [SAM]: [3, at('11:30').getTime()] }, f: 1, a: 0 }));
+  call(later.project, 'listVacations', asSam(later.project)); // writes hour 12 and creates the sheets
+  cache.set('monitor-bucket-2026011312', JSON.stringify({ ops: { listVacations: [3, 0, 0, 30, 20] }, m: { [SAM]: [3, at('12:30').getTime()] }, f: 1, a: 0 }));
+  cache.set('monitor-bucket-2026011311', JSON.stringify({ ops: { listVacations: [2, 0, 0, 20, 15], getRotationSchedule: [1, 0, 0, 10, 10] }, m: { [SAM]: [3, at('11:30').getTime()] }, f: 1, a: 0 }));
   cache.set('monitor-bucket-2026011314', JSON.stringify({ ops: {}, m: {}, f: 1, a: 0 }));
 
   const writes = { appendRow: 0, setValues: 0, reads: 0 };
@@ -196,10 +196,10 @@ test('a flush writes all finished hours with one write per sheet, and reads each
     };
   }
   const flushing = app({ db, monitor, cache, now: at('14:05') });
-  call(flushing.project, 'listMessages', asSam(flushing.project));
+  call(flushing.project, 'listVacations', asSam(flushing.project));
   assert.deepEqual(writes, { appendRow: 0, setValues: 2, reads: 4 }, 'one write each for HOURLY and ACTIVITY, and a header check plus one tail read each');
   const written = (name) => rows(monitor, name).map((r) => [r.hour, r.operation || r.member_id]);
-  assert.deepEqual(written('HOURLY').slice(2), [[2026011311, 'getRotationSchedule'], [2026011311, 'listMessages'], [2026011313, 'listMessages']], 'hours 11 and 13 are added, oldest first; hour 12 was already written and is skipped');
+  assert.deepEqual(written('HOURLY').slice(2), [[2026011311, 'getRotationSchedule'], [2026011311, 'listVacations'], [2026011313, 'listVacations']], 'hours 11 and 13 are added, oldest first; hour 12 was already written and is skipped');
   assert.deepEqual(['11', '12', '13'].map((h) => cache.has('monitor-bucket-20260113' + h)), [false, false, false]);
 });
 
@@ -209,24 +209,24 @@ test('a finished hour is never written twice: another flush holds the lock, or t
 
   const userLock = { held: true, deny: false, calls: 0 }; // another execution is flushing
   const blocked = app({ db, monitor, cache, userLock, now: at('13:05') });
-  call(blocked.project, 'listMessages', asSam(blocked.project));
+  call(blocked.project, 'listVacations', asSam(blocked.project));
   assert.equal(monitor.sheets.size, 0, 'nothing was written while the lock was held');
   assert.equal(cache.has('monitor-bucket-2026011312'), true);
   assert.equal(JSON.parse(cache.get('monitor-bucket-2026011313')).a, at('13:05').getTime() + 10 * 60 * 1000, 'the retry waits ten minutes');
 
   const early = app({ db, monitor, cache, now: at('13:12') });
-  call(early.project, 'listMessages', asSam(early.project));
+  call(early.project, 'listVacations', asSam(early.project));
   assert.equal(monitor.sheets.size, 0, 'too early to retry');
 
   const retry = app({ db, monitor, cache, now: at('13:20') });
-  call(retry.project, 'listMessages', asSam(retry.project));
+  call(retry.project, 'listVacations', asSam(retry.project));
   const before = [rows(monitor, 'HOURLY').length, rows(monitor, 'ACTIVITY').length];
   assert.deepEqual(before, [2, 2]);
 
   cache.set('monitor-bucket-2026011312', saved); // the entry reappears (a lost removal, a retry)
   cache.set('monitor-bucket-2026011314', JSON.stringify({ ops: {}, m: {}, f: 1, a: 0 }));
   const duplicate = app({ db, monitor, cache, now: at('14:05') });
-  call(duplicate.project, 'listMessages', asSam(duplicate.project));
+  call(duplicate.project, 'listVacations', asSam(duplicate.project));
   const hour12 = (name) => rows(monitor, name).filter((r) => r.hour === 2026011312).length;
   assert.deepEqual([hour12('HOURLY'), hour12('ACTIVITY')], before, 'the hour is already written, so it is skipped');
   assert.equal(rows(monitor, 'HOURLY').filter((r) => r.hour === 2026011313).length, 1, 'while the following hour is written normally');
@@ -244,18 +244,18 @@ test('HOURLY and ACTIVITY rows older than 30 days are deleted when a flush write
   } });
   const db = database();
   const first = app({ db, monitor, cache, now: at('12:10') });
-  call(first.project, 'listMessages', asSam(first.project));
+  call(first.project, 'listVacations', asSam(first.project));
   const next = app({ db, monitor, cache, now: at('13:05') });
-  call(next.project, 'listMessages', asSam(next.project));
-  assert.deepEqual(rows(monitor, 'HOURLY').map((r) => r.operation), ['OLD29', 'listMessages']);
+  call(next.project, 'listVacations', asSam(next.project));
+  assert.deepEqual(rows(monitor, 'HOURLY').map((r) => r.operation), ['OLD29', 'listVacations']);
   assert.deepEqual(rows(monitor, 'ACTIVITY').map((r) => r.member_id), ['old-2', SAM]);
   assert.equal(rows(monitor, 'EVENTS').length, 1, 'the newest row of a sheet is never deleted');
   assert.ok(cache.has('monitor-trimmed'), 'the next trim waits');
 });
 
 test('without a usable cache nothing is counted, nothing breaks, and events are still stored', () => {
-  const { project, monitor } = app({ db: database({ without: ['MESSAGES'] }), cache: null });
-  const result = call(project, 'listMessages', asSam(project));
+  const { project, monitor } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), cache: null });
+  const result = call(project, 'listVacations', asSam(project));
   assert.equal(result.error.code, 'DATABASE_NOT_SET_UP');
   assert.deepEqual(rows(monitor, 'HOURLY'), []);
   assert.equal(rows(monitor, 'EVENTS').length, 1);
@@ -263,7 +263,7 @@ test('without a usable cache nothing is counted, nothing breaks, and events are 
 
 test('buckets hold no names, tokens or content: only operation names, member IDs and numbers', () => {
   const { cache, first } = busyHour();
-  call(first.project, 'sendMessage', { ...asSam(first.project), text: SECRET_TEXT });
+  call(first.project, 'submitFeedback', { ...asSam(first.project), category: 'bug', page: 'schedule', app_version: '1.1.0', message: SECRET_TEXT });
   const text = cache.get('monitor-bucket-2026011312');
   assert.doesNotMatch(text, new RegExp(SECRET_TEXT + '|v1\\.|Sam|Alex|@example'));
   assert.ok(text.length < 2000);
@@ -274,32 +274,32 @@ test('buckets hold no names, tokens or content: only operation names, member IDs
 test('a monitoring spreadsheet that belongs to another environment is refused, and nothing is written to it', () => {
   const foreign = monitoringSheet({ environment: 'PROD' });
   const before = foreign.snapshot();
-  const { project } = app({ db: database({ without: ['MESSAGES'] }), monitor: foreign });
-  assert.equal(call(project, 'listMessages', asSam(project)).error.code, 'DATABASE_NOT_SET_UP', 'the API answer is unchanged');
+  const { project } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), monitor: foreign });
+  assert.equal(call(project, 'listVacations', asSam(project)).error.code, 'DATABASE_NOT_SET_UP', 'the API answer is unchanged');
   assert.equal(foreign.snapshot(), before);
   assert.equal(project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_ENVIRONMENT_MISMATCH');
 
   const cache = new Map();
   const quiet = app({ monitor: foreign, cache, now: at('12:10') });
-  call(quiet.project, 'listMessages', asSam(quiet.project));
+  call(quiet.project, 'listVacations', asSam(quiet.project));
   const next = app({ monitor: foreign, cache, now: at('13:05') });
-  call(next.project, 'listMessages', asSam(next.project));
+  call(next.project, 'listVacations', asSam(next.project));
   assert.equal(foreign.snapshot(), before, 'a flush is refused as well');
   assert.equal(next.project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_ENVIRONMENT_MISMATCH');
   assert.equal(cache.has('monitor-bucket-2026011312'), true, 'the counts are kept for a retry');
 });
 
 test('the household database is refused as a monitoring spreadsheet, by ID and by its environment marker', () => {
-  const sameId = app({ db: database({ without: ['MESSAGES'] }), extra: { MONITOR_SPREADSHEET_ID: DEV_SPREADSHEET_ID } });
+  const sameId = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), extra: { MONITOR_SPREADSHEET_ID: DEV_SPREADSHEET_ID } });
   const before = sameId.db.snapshot();
-  call(sameId.project, 'listMessages', asSam(sameId.project));
+  call(sameId.project, 'listVacations', asSam(sameId.project));
   assert.equal(sameId.project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_SAME_AS_DATABASE');
   assert.equal(sameId.db.snapshot(), before);
 
   const otherDatabase = new FakeSpreadsheet(DEV_MONITOR_ID, { marker: 'DEV', sheets: { ROOMMATES: fixtureSheet('ROOMMATES') } });
-  const other = app({ db: database({ without: ['MESSAGES'] }), monitor: otherDatabase });
+  const other = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), monitor: otherDatabase });
   const snapshot = otherDatabase.snapshot();
-  call(other.project, 'listMessages', asSam(other.project));
+  call(other.project, 'listVacations', asSam(other.project));
   assert.equal(other.project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_IS_DATABASE');
   assert.equal(otherDatabase.snapshot(), snapshot);
 });
@@ -310,16 +310,16 @@ test('a spreadsheet with foreign monitoring sheets or a changed header is never 
   changed.getSheetByName('EVENTS').values[0][0] = 'renamed';
   for (const [monitor, expected] of [[unmarked, 'MONITOR_NOT_EMPTY'], [changed, 'MONITOR_SCHEMA_INVALID']]) {
     const before = monitor.snapshot();
-    const { project } = app({ db: database({ without: ['MESSAGES'] }), monitor });
-    call(project, 'listMessages', asSam(project));
+    const { project } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), monitor });
+    call(project, 'listVacations', asSam(project));
     assert.equal(project.events.find((e) => e.event === 'monitor_unavailable').error_code, expected);
     assert.equal(monitor.snapshot(), before);
   }
 });
 
 test('without MONITOR_SPREADSHEET_ID nothing is counted, nothing is opened and the log still has everything', () => {
-  const { project, monitor } = app({ db: database({ without: ['MESSAGES'] }), configure: false });
-  call(project, 'listMessages', asSam(project));
+  const { project, monitor } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), configure: false });
+  call(project, 'listVacations', asSam(project));
   assert.equal(project.events.filter((e) => e.event === 'api')[0].error_code, 'DATABASE_NOT_SET_UP');
   assert.ok(!project.opened.includes(DEV_MONITOR_ID));
   assert.equal(monitor.sheets.size, 0);
@@ -330,8 +330,8 @@ test('without MONITOR_SPREADSHEET_ID nothing is counted, nothing is opened and t
 // ---------- monitoring never interrupts the application ----------
 
 test('a broken monitoring setup never changes what an API returns', () => {
-  const failing = () => ({ db: database({ without: ['MESSAGES'] }) });
-  const request = (project) => noReference(call(project, 'sendMessage', { ...asSam(project), text: 'hi' }));
+  const failing = () => ({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }) });
+  const request = (project) => noReference(call(project, 'submitFeedback', { ...asSam(project), category: 'bug', page: 'schedule', app_version: '1.1.0', message: 'hi' }));
   const reference = request(app({ ...failing(), configure: false }).project);
   assert.equal(reference.ok, false);
 
@@ -356,14 +356,14 @@ test('a broken monitoring setup never changes what an API returns', () => {
 
   const cache = new Map();
   const quiet = app({ cache, now: at('12:10') });
-  call(quiet.project, 'listMessages', asSam(quiet.project));
+  call(quiet.project, 'listVacations', asSam(quiet.project));
   const next = app({ cache, monitor: full, now: at('13:05') });
   const hourly = full.getSheetByName('HOURLY');
   const range = hourly.getRange.bind(hourly);
   hourly.getRange = (...position) => ({ ...range(...position), setValues: () => {
     throw new Error('sheet is full');
   } });
-  assert.equal(call(next.project, 'listMessages', asSam(next.project)).ok, true, 'a failing flush leaves the poll alone');
+  assert.equal(call(next.project, 'listVacations', asSam(next.project)).ok, true, 'a failing flush leaves the poll alone');
   assert.equal(cache.has('monitor-bucket-2026011312'), true);
   assert.equal(next.project.events.filter((e) => e.event === 'monitor_unavailable').length, 1);
 });

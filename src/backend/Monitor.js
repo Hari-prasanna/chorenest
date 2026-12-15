@@ -8,16 +8,14 @@
  *    calls, how many failed and how long they took (sheets, drive, telegram).
  *  - MonitorStore.js adds persistence in a separate monitoring spreadsheet (MONITOR_SPREADSHEET_ID): EVENTS (faults,
  *    authentication events, admin actions), and HOURLY / ACTIVITY (approximate per-hour API and user statistics,
- *    counted in CacheService and written once per hour). A successful poll writes nothing to a Sheet.
+ *    counted in CacheService and written once per hour).
  *  - The request ID is also on the "API error" line, so a failure can be followed from the browser's report to the
- *    log. Successful polling (the chat refresh) is not logged, unless it was slow; a failed poll always is.
+ *    log.
  *  - Never recorded: tokens, passwords, hashes, secrets, message or photo content, request bodies, e-mail addresses.
  *    Only fixed codes, IDs and a short sanitized description of the failure (monitorText_); raw errors are never logged.
  *  - A failure in here is swallowed: it never interrupts or alters an operation.
  */
 const MONITOR_DETAIL_LIMIT = 200;
-const MONITOR_POLLING_OPERATIONS = ['listMessages']; // called by the page on a timer: a success is not worth a log line
-const MONITOR_SLOW_MS = 5000; // ...unless it was slow
 const MONITOR_STACK_LIMIT = 600;
 
 // Refusals that are the caller's doing (not a fault of the server); everything else that fails is a fault.
@@ -44,8 +42,8 @@ const monitorState_ = { current: null, writing: false, warned: false };
 // sign-out, password changes, admin actions, the reminder) whatever their outcome, apart from a malformed request.
 const MONITOR_SECURITY_CODES = ['LOGIN_FAILED', 'PASSWORD_CHANGE_FAILED', 'FORBIDDEN', 'RESET_CODE_INVALID', 'RESET_RATE_LIMITED'];
 const MONITOR_IMPORTANT_OPERATIONS = [
-  'signIn', 'signOut', 'changePassword', 'runFridayReminder', 'adminAddRoommate', 'adminProvisionAccount',
-  'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminSetFeedbackStatus',
+  'signIn', 'signOut', 'changePassword', 'runFridayReminder', 'runRentReminder', 'adminAddRoommate', 'adminProvisionAccount',
+  'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminSetFeedbackStatus', 'adminAcknowledgeRentPayment',
 ];
 
 // ---------- the request frame ----------
@@ -194,8 +192,7 @@ function monitorFinish_(frame, result, thrown) {
       return frame.services[name].errors > 0;
     });
     record.service = failedServices.join(',');
-    const quietPoll = !code && MONITOR_POLLING_OPERATIONS.indexOf(frame.operation) !== -1 && record.duration_ms < MONITOR_SLOW_MS;
-    if (!quietPoll) monitorLog_(record, frame.stack);
+    monitorLog_(record, frame.stack);
     monitorAggregate_(frame, record, Date.now()); // counts every call, polls included, in the cache only
     if (monitorShouldPersist_(record)) monitorPersist_(record, frame.monitorId);
   } catch (error) {

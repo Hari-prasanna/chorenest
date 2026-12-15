@@ -60,6 +60,22 @@ function removeFridayReminderLogged() {
   return removeFridayReminder_();
 }
 
+// Logs counts only: whether rent notifications are on, how many private chats are set and how many reminders a run today would send. Never sends.
+function previewRentReminderLogged() {
+  const result = previewRentReminder_();
+  console.log(JSON.stringify(result));
+  return result;
+}
+
+// Replaces any rent reminder trigger with exactly one (daily, 09:00-10:00 Berlin; it sends only on the 10th, 15th, 20th, 25th and 30th). Sends nothing.
+function installRentReminderLogged() {
+  return installRentReminder_();
+}
+
+function removeRentReminderLogged() {
+  return removeRentReminder_();
+}
+
 // Read-only: authorizes the mail scope and logs the remaining daily quota (a number, no address).
 function mailCheckLogged() {
   assertMaintenanceAllowed_();

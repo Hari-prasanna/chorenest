@@ -980,242 +980,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /*
-   * House Talk. On the Chat tab the scrolling region stops scrolling and the chat fills it: only the message list
-   * scrolls, and the composer stays at the bottom, above the section bar on phones. While a phone keyboard is open
-   * (data-keyboard), the bar and the headings step aside so the composer and the latest messages stay in view.
-   */
-  .scroll[data-view="chat"] {
-    overflow: hidden;
-    padding-bottom: calc(76px + env(safe-area-inset-bottom));
-  }
-
-  .scroll[data-view="chat"] > main,
-  #panel-chat {
-    height: 100%;
-  }
-
-  .chat {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    height: 100%;
-    min-height: 0;
-  }
-
-  .chat-head {
-    flex: none;
-  }
-
-  .chat-list {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 4px;
-    min-height: 0;
-    margin: 0;
-    padding: var(--space-1) 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    list-style: none;
-  }
-
-  .chat-state {
-    margin: auto;
-    width: 100%;
-  }
-
-  .chat-older {
-    align-self: center;
-    margin-bottom: var(--space-2);
-    color: var(--muted);
-    font-size: var(--fs-xs);
-    text-align: center;
-  }
-
-  /* A new conversation: the invitation sits in the middle of the empty space instead of the top edge */
-  .chat-empty {
-    align-self: center;
-    margin: auto;
-    max-width: 16rem;
-    font-size: var(--fs-base);
-    line-height: 1.4;
-  }
-
-  .chat-day {
-    align-self: center;
-    margin: var(--space-2) 0 var(--space-1);
-  }
-
-  .chat-day span {
-    padding: 2px var(--space-3);
-    border-radius: var(--radius-pill);
-    background: var(--neutral-bg);
-    color: var(--neutral-text);
-    font-size: var(--fs-xs);
-    font-weight: var(--weight-medium);
-  }
-
-  .chat-msg {
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-2);
-    max-width: 88%;
-  }
-
-  .chat-msg.has-author {
-    margin-top: var(--space-2);
-  }
-
-  .chat-msg.is-mine {
-    align-self: flex-end;
-    flex-direction: row-reverse;
-  }
-
-  .chat-avatar-gap {
-    flex: none;
-    width: 28px;
-  }
-
-  /* The list has no frame of its own, so a bubble from someone else is a surface with a hairline on the page */
-  .chat-bubble {
-    min-width: 0;
-    padding: 6px var(--space-3);
-    border: var(--border-width) solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    color: var(--text);
-  }
-
-  .is-mine .chat-bubble {
-    border-color: transparent;
-    background: var(--accent-soft);
-  }
-
-  .chat-name {
-    display: block;
-    color: var(--accent-text);
-    font-size: var(--fs-xs);
-    font-weight: var(--weight-bold);
-  }
-
-  .chat-text {
-    margin: 0;
-    font-size: var(--fs-md);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .chat-foot {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-1);
-    color: var(--muted);
-    font-size: var(--fs-xs);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .chat-delete {
-    display: inline-grid;
-    place-items: center;
-    width: var(--tap);
-    height: var(--tap);
-    margin: -13px -14px -13px 0;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: none;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .chat-delete .icon {
-    width: 1rem;
-    height: 1rem;
-  }
-
-  .chat-confirm {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin-top: 4px;
-    font-size: var(--fs-sm);
-    font-weight: var(--weight-medium);
-  }
-
-  .chat-status {
-    flex: none;
-  }
-
-  .chat-status:empty {
-    display: none;
-  }
-
-  .chat-composer {
-    display: flex;
-    flex: none;
-    align-items: flex-end;
-    gap: var(--space-2);
-  }
-
-  .chat-input {
-    flex: 1 1 auto;
-    min-height: var(--tap);
-    max-height: 9rem;
-    padding-block: 10px;
-    resize: none;
-    line-height: 1.4;
-  }
-
-  .chat-send,
-  .emoji-button {
-    flex: none;
-    width: var(--tap);
-    padding: 0;
-  }
-
-  .emoji-panel {
-    display: grid;
-    flex: none;
-    grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
-    gap: 2px;
-    max-height: 8.5rem;
-    overflow-y: auto;
-    padding: var(--space-1);
-    border: var(--border-width) solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-
-  .emoji-panel[hidden] {
-    display: none;
-  }
-
-  .emoji-choice {
-    min-height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    font-size: var(--fs-xl);
-    line-height: 1;
-    cursor: pointer;
-  }
-
   html[data-keyboard="open"] .tabs {
-    display: none;
-  }
-
-  html[data-keyboard="open"] .scroll[data-view="chat"] {
-    padding-bottom: var(--space-2);
-  }
-
-  html[data-keyboard="open"][data-view="chat"] .top,
-  html[data-keyboard="open"][data-view="chat"] .chat-head,
-  html[data-keyboard="open"][data-view="chat"] .beta-notice {
     display: none;
   }
 
@@ -2650,14 +2415,7 @@
     color: var(--on-solid);
   }
 
-  /* Feedback in the Chat heading and the report dialog. */
-  .chat-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-  }
-
+  /* The feedback report dialog. */
   .feedback-categories {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2937,6 +2695,96 @@
     text-align: center;
   }
 
+  /* Rent: the month switch, the payment form and the payment list */
+  .rent-month {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .rent-month .button,
+  .rent-actions .button {
+    min-height: var(--tap);
+  }
+
+  .rent-month .button {
+    min-width: var(--tap);
+  }
+
+  .rent-month-label {
+    flex: 1;
+    margin: 0;
+    font-size: var(--fs-lg);
+    font-weight: var(--weight-bold);
+    text-align: center;
+  }
+
+  .rent-form h3,
+  .rent-status h3,
+  .rent-heading {
+    margin: 0;
+    font-size: var(--fs-base);
+    font-weight: var(--weight-bold);
+  }
+
+  .rent-list {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rent-item-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .rent-amount {
+    margin: 0;
+    font-size: var(--fs-xl);
+    font-weight: var(--weight-heavy);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rent-meta,
+  .rent-comment {
+    margin: var(--space-1) 0 0;
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
+  }
+
+  .rent-meta {
+    color: var(--muted);
+  }
+
+  .rent-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+  }
+
+  .rent-status-form .filter-bar .chip {
+    min-height: 44px;
+  }
+
+  .rent-status-form {
+    display: grid;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  .rent-confirm {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: var(--fs-sm);
+  }
+
   @media (max-width: 639px) {
     .history-table thead {
       position: absolute;
@@ -3004,14 +2852,11 @@
 
   .theme-toggle button:focus-visible,
   .theme-switch:focus-visible,
-  .emoji-button:focus-visible,
-  .emoji-choice:focus-visible,
   .tab:focus-visible,
   .profile:focus-visible,
   .button:focus-visible,
   .chip:focus-visible,
   .member-card:focus-visible,
-  .chat-delete:focus-visible,
   .photo-tile:focus-visible,
   .segment:focus-visible,
   .podium-card:focus-visible,
@@ -3080,10 +2925,6 @@
       border-color: var(--accent);
     }
 
-    .emoji-choice:hover {
-      background: var(--surface-soft);
-    }
-
     .theme-toggle button[aria-pressed="true"]:hover {
       color: var(--on-solid);
     }
@@ -3104,10 +2945,6 @@
 
     .podium-1 button.podium-card:hover {
       border-color: var(--on-hero);
-    }
-
-    .chat-delete:hover {
-      color: var(--danger-text);
     }
 
     .photo-tile:not(.is-missing):hover,
@@ -3234,8 +3071,7 @@
       padding: calc(36px + env(safe-area-inset-top)) var(--gutter) var(--space-3);
     }
 
-    .scroll,
-    .scroll[data-view="chat"] {
+    .scroll {
       padding-bottom: var(--space-4);
     }
 

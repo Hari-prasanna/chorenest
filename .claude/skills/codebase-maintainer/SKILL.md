@@ -2,7 +2,7 @@
 name: codebase-maintainer
 description: Read-only maintainability review of a file, folder or the current diff. Finds genuine readability, duplication, coupling and test-gap problems and proposes the smallest behaviour-preserving fix. Changes code only when explicitly asked.
 argument-hint: "[path | diff | staged] [fix]"
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 # Codebase Maintainer

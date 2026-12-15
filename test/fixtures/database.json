@@ -189,5 +189,53 @@
       "created_at": "2026-01-07T10:00:00.000Z",
       "resolved_at": "2026-01-08T08:00:00.000Z"
     }
+  ],
+  "RENT_PAYMENTS": [
+    {
+      "payment_id": "99999999-9999-4999-8999-999999999991",
+      "roommate_id": "22222222-2222-4222-8222-222222222222",
+      "month": "​2026-01",
+      "amount_cents": 45000,
+      "comment": "​First half",
+      "status": "acknowledged",
+      "created_at": "2026-01-03T10:00:00.000Z",
+      "acknowledged_by": "11111111-1111-4111-8111-111111111111",
+      "acknowledged_at": "2026-01-04T09:00:00.000Z",
+      "cancelled_at": ""
+    },
+    {
+      "payment_id": "99999999-9999-4999-8999-999999999992",
+      "roommate_id": "22222222-2222-4222-8222-222222222222",
+      "month": "​2026-01",
+      "amount_cents": 45000,
+      "comment": "",
+      "status": "pending",
+      "created_at": "2026-01-03T10:00:00.000Z",
+      "acknowledged_by": "",
+      "acknowledged_at": "",
+      "cancelled_at": ""
+    }
+  ],
+  "RENT_STATUS": [
+    {
+      "status_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "roommate_id": "22222222-2222-4222-8222-222222222222",
+      "month": "​2026-02",
+      "status": "later_arrangement",
+      "pause_until": "2026-02-27T23:00:00.000Z",
+      "comment": "​Paying on the 28th",
+      "created_at": "2026-02-02T10:00:00.000Z",
+      "updated_at": "2026-02-02T10:00:00.000Z"
+    },
+    {
+      "status_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      "roommate_id": "77777777-7777-4777-8777-777777777777",
+      "month": "​2026-02",
+      "status": "rent_handled",
+      "pause_until": "",
+      "comment": "",
+      "created_at": "2026-02-03T10:00:00.000Z",
+      "updated_at": "2026-02-03T10:00:00.000Z"
+    }
   ]
 }

@@ -11,6 +11,10 @@ function acceptSwap(request) {
   return observe_('acceptSwap', acceptSwap_, request);
 }
 
+function adminAcknowledgeRentPayment(request) {
+  return observe_('adminAcknowledgeRentPayment', adminAcknowledgeRentPayment_, request);
+}
+
 function adminAddRoommate(request) {
   return observe_('adminAddRoommate', adminAddRoommate_, request);
 }
@@ -59,6 +63,10 @@ function attachCleaningPhoto(request) {
   return observe_('attachCleaningPhoto', attachCleaningPhoto_, request);
 }
 
+function cancelRentPayment(request) {
+  return observe_('cancelRentPayment', cancelRentPayment_, request);
+}
+
 function cancelSwap(request) {
   return observe_('cancelSwap', cancelSwap_, request);
 }
@@ -77,10 +85,6 @@ function declineSwap(request) {
 
 function deleteCleaningPhoto(request) {
   return observe_('deleteCleaningPhoto', deleteCleaningPhoto_, request);
-}
-
-function deleteMessage(request) {
-  return observe_('deleteMessage', deleteMessage_, request);
 }
 
 function doGet(event) {
@@ -115,8 +119,8 @@ function listCleaningHistory(request) {
   return observe_('listCleaningHistory', listCleaningHistory_, request);
 }
 
-function listMessages(request) {
-  return observe_('listMessages', listMessages_, request);
+function listRentPayments(request) {
+  return observe_('listRentPayments', listRentPayments_, request);
 }
 
 function listSwaps(request) {
@@ -139,16 +143,24 @@ function runFridayReminder(event) {
   return observe_('runFridayReminder', runFridayReminder_, event);
 }
 
+function runRentReminder(event) {
+  return observe_('runRentReminder', runRentReminder_, event);
+}
+
 function saveVacation(request) {
   return observe_('saveVacation', saveVacation_, request);
 }
 
-function sendMessage(request) {
-  return observe_('sendMessage', sendMessage_, request);
+function listRentStatuses(request) {
+  return observe_('listRentStatuses', listRentStatuses_, request);
 }
 
 function setMyAvatar(request) {
   return observe_('setMyAvatar', setMyAvatar_, request);
+}
+
+function setRentStatus(request) {
+  return observe_('setRentStatus', setRentStatus_, request);
 }
 
 function signIn(request) {
@@ -173,6 +185,10 @@ function signOut(request) {
 
 function submitFeedback(request) {
   return observe_('submitFeedback', submitFeedback_, request);
+}
+
+function submitRentPayment(request) {
+  return observe_('submitRentPayment', submitRentPayment_, request);
 }
 
 function updateVacation(request) {

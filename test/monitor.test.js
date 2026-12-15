@@ -12,7 +12,7 @@ const { FakeDrive, jpegBase64 } = require('./support/fakeDrive');
 const NOW = new Date('2026-01-13T12:00:00Z');
 const [ALEX, SAM] = FIXTURES.ROOMMATES.map((r) => r.roommate_id); // Alex is the ADMIN, Sam a ROOMMATE
 const SHEETS = Object.keys(FIXTURES);
-const SECRET_TEXT = 'my-private-chat-text-9f3a';
+const SECRET_TEXT = 'my-private-feedback-text-9f3a';
 
 /** The household database; `without` leaves a sheet out, which makes every API that reads it fail as a server fault. */
 function database({ without = [] } = {}) {
@@ -27,8 +27,9 @@ function app({ db = database(), urlFetch, extra = {} } = {}) {
   return project;
 }
 
+const FEEDBACK_REQUEST = { category: 'bug', message: 'hi', page: 'schedule', app_version: '1.1.0' };
 const noReference = (result) => (result && result.error ? { ...result, error: Object.fromEntries(Object.entries(result.error).filter(([key]) => key !== 'request_id')) } : result); // each request has its own reference
-const broken = () => app({ db: database({ without: ['MESSAGES'] }) });
+const broken = () => app({ db: database({ without: ['FEEDBACK'] }) });
 const apiEvents = (project, operation) => project.events.filter((event) => event.event === 'api' && (!operation || event.operation === operation));
 const everything = (project) => JSON.stringify(project.events) + project.logs.join('\n');
 
@@ -49,8 +50,8 @@ test('every call writes one structured record with request ID, operation, outcom
 test('each request gets its own ID, and the ID ties the API error line to the record', () => {
   const project = broken();
   const token = sessionToken(project, SAM);
-  project.get('listMessages')({ token });
-  project.get('listMessages')({ token });
+  project.get('submitFeedback')({ token, ...FEEDBACK_REQUEST });
+  project.get('submitFeedback')({ token, ...FEEDBACK_REQUEST });
   const [first, second] = apiEvents(project);
   assert.notEqual(first.request_id, second.request_id);
   assert.ok(project.logs.some((line) => line.startsWith('API error DATABASE_NOT_SET_UP: request ' + first.request_id + ' ')), project.logs.join('\n'));
@@ -64,33 +65,11 @@ test('a refusal is logged as a warning with its code; a server fault as an error
 
   const project = broken();
   project.get('getRotationSchedule')({ token: sessionToken(project, SAM) });
-  project.get('sendMessage')({ token: sessionToken(project, SAM), text: 'hi' });
-  const [fault] = apiEvents(project, 'sendMessage');
+  project.get('submitFeedback')({ token: sessionToken(project, SAM), ...FEEDBACK_REQUEST });
+  const [fault] = apiEvents(project, 'submitFeedback');
   assert.deepEqual([fault.level, fault.error_code, fault.service], ['error', 'DATABASE_NOT_SET_UP', 'sheets']);
-  assert.match(fault.detail, /Missing sheet: MESSAGES/);
+  assert.match(fault.detail, /Missing sheet: FEEDBACK/);
   assert.equal(fault.services.sheets.last_error, 'DATABASE_NOT_SET_UP');
-});
-
-test('successful polling is not logged, a failed or slow poll is', () => {
-  const project = app();
-  const token = sessionToken(project, SAM);
-  for (let i = 0; i < 5; i++) assert.equal(plain(project.get('listMessages')({ token })).ok, true);
-  assert.equal(apiEvents(project).length, 0, 'five successful polls leave no record');
-  assert.equal(plain(project.get('getRotationSchedule')({ token })).ok, true);
-  assert.equal(apiEvents(project).length, 1, 'other successful calls are still logged');
-
-  project.get('listMessages')({ token: 'v1.forged.token' });
-  const failed = apiEvents(project, 'listMessages');
-  assert.deepEqual(failed.map((r) => [r.level, r.error_code]), [['warn', 'UNAUTHENTICATED']]);
-
-  const slow = project.get('observe_');
-  const clock = project.get('Date');
-  let ticks = 0;
-  const realNow = clock.now;
-  clock.now = () => realNow() + 6000 * (ticks++ % 2); // the second reading is six seconds later
-  slow('listMessages', () => ({ ok: true }), {});
-  clock.now = realNow;
-  assert.equal(apiEvents(project, 'listMessages').length, 2, 'a slow successful poll is logged');
 });
 
 test('an unexpected exception is an UNHANDLED_EXCEPTION record, and observe_ rethrows the very same error', () => {
@@ -180,8 +159,8 @@ test('a locked-out account is logged with its ID but never the username or passw
 test('no token, request body or message text is logged, even when the request fails', () => {
   const project = broken();
   const token = sessionToken(project, SAM);
-  project.get('sendMessage')({ token, text: SECRET_TEXT });
-  project.get('listMessages')({ token, extra: SECRET_TEXT });
+  project.get('submitFeedback')({ token, ...FEEDBACK_REQUEST, message: SECRET_TEXT });
+  project.get('submitFeedback')({ token, ...FEEDBACK_REQUEST, extra: SECRET_TEXT });
   assert.equal(apiEvents(project).length, 2);
   assert.doesNotMatch(everything(project), new RegExp(SECRET_TEXT));
   assert.ok(!everything(project).includes(token.split('.')[1]), 'no part of the token');
@@ -190,8 +169,8 @@ test('no token, request body or message text is logged, even when the request fa
 test('error details are sanitized: no raw error object, stack values, token, ID or address reaches the log', () => {
   const project = app();
   const leaky = new Error('failed for me@example.com with Bearer ya29.abcdefghijklmnopqrstuvwxyz on 1AbCdEfGhIjKlMnOpQrStUvWxYz0123456?x=1');
-  const sendMessage = project.get('observe_');
-  sendMessage('leaky', () => project.get('apiError_')(leaky, 'INTERNAL_ERROR'), {});
+  const observe = project.get('observe_');
+  observe('leaky', () => project.get('apiError_')(leaky, 'INTERNAL_ERROR'), {});
   project.get('logError_')(leaky);
   project.get('logError_')('plain text with token=abc123');
   const text = everything(project);
@@ -213,7 +192,7 @@ test('monitorText_ removes e-mail addresses, tokens, IDs, query strings and secr
 });
 
 test('a failing log or monitor never changes what an API returns', () => {
-  const request = (project) => noReference(plain(project.get('sendMessage')({ token: sessionToken(project, SAM), text: 'hi' })));
+  const request = (project) => noReference(plain(project.get('submitFeedback')({ token: sessionToken(project, SAM), ...FEEDBACK_REQUEST })));
   const reference = request(broken());
   assert.equal(reference.ok, false);
   const project = broken();

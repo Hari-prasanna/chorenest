@@ -38,11 +38,12 @@ function runFridayReminder_(event) {
   return result;
 }
 
-function isReminderTrigger_(event) {
+function isReminderTrigger_(event, handler) {
+  const expected = handler || REMINDER_HANDLER;
   if (!event || typeof event !== 'object' || typeof event.triggerUid !== 'string' || !event.triggerUid) return false;
   try {
     return ScriptApp.getProjectTriggers().some(function (trigger) {
-      return trigger.getUniqueId() === event.triggerUid && trigger.getHandlerFunction() === REMINDER_HANDLER;
+      return trigger.getUniqueId() === event.triggerUid && trigger.getHandlerFunction() === expected;
     });
   } catch (error) {
     return false;

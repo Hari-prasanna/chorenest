@@ -28,10 +28,16 @@ const HELP_TOPICS = [
     ['What is a streak?', 'Cleanings on time in a row. A late cleaning resets it to zero. A vacation skip leaves it as it was.'],
     ['Why do some people share a rank?', 'Equal points share the same place. This month is the default view, and All time counts everything.'],
   ] },
-  { id: 'chat', title: 'House Talk', items: [
-    ['What is House Talk?', 'One chat for the whole household. There are no private messages.'],
-    ['What are the limits?', 'A message can be up to 1,000 characters, and you can send 10 per minute. New messages appear every 30 seconds while the Chat tab is open.'],
-    ['Can I delete a message?', 'Only your own, and only you can. The text may still be readable by whoever owns the Sheet.'],
+  { id: 'rent', title: 'Rent', items: [
+    ['How do I add a rent payment?', 'Open Rent, choose the month, enter what you paid in euros and tap Send payment. A comment is optional. If you pay in parts, add each part as its own payment.'],
+    ['What do Pending and Acknowledged mean?', 'Pending means the collecting admin has not confirmed it yet. Acknowledged means they confirmed they received it. Cancelled payments are left out of the totals.'],
+    ['Can I take a payment back?', 'You can cancel a pending payment. Once it is acknowledged it can’t be changed or cancelled.'],
+    ['What are the limits?', 'A payment can be from 0.01 to 10,000.00 euros, and you can send 10 payments in ten minutes. The month can be up to 24 months back or 12 months ahead.'],
+    ['What is the rent status?', 'It tells the household where your rent stands for a month and whether reminders are on. Tap Update rent status and choose a later arrangement, personal circumstances, settling with the landlord, or rent handled. A comment is optional. It does not record a payment.'],
+    ['How do I pause or resume reminders?', 'A later arrangement or personal circumstances can pause reminders until a date you pick, or until the end of the month. The other two stop them for the month. Tap Resume reminders to turn them on again. Each month starts with reminders on.'],
+    ['Who can see my payments and status?', 'Only you and the collecting admin.'],
+    ['I collect the rent. Where do I confirm payments?', 'Open Rent, then Inbox. Tap Acknowledge on a payment and then Confirm receipt.'],
+    ['I collect the rent. Where do I see everyone’s status?', 'Open Rent, then Status. It lists every active roommate for the month. A status is what they told you, so acknowledge payments in the Inbox.'],
   ] },
   { id: 'profile', title: 'Profile', items: [
     ['Where is my profile?', 'Tap your name at the top right. You can pick Light, Dark or System, choose your avatar and see your stats.'],
@@ -39,7 +45,7 @@ const HELP_TOPICS = [
     ['I forgot my password.', 'Ask an admin to reset your sign-in. You get a temporary password and choose your own at the first sign-in.'],
   ] },
   { id: 'feedback', title: 'Feedback', items: [
-    ['How do I send feedback?', 'Open your profile menu and tap Send feedback. Choose Bug, Performance, Suggestion or Other, and write a few lines. On the Chat tab, use the Feedback button next to the heading.'],
+    ['How do I send feedback?', 'Open your profile menu and tap Send feedback. Choose Bug, Performance, Suggestion or Other, and write a few lines.'],
     ['What is sent?', 'Your text, the page you were on and the app version. Please leave out passwords. Admins read the feedback and mark it resolved.'],
     ['Is there a limit?', 'Up to 1,000 characters, and 5 reports every 10 minutes.'],
   ] },
@@ -64,7 +70,8 @@ function renderWelcomeCard(viewer) {
     '<ul class="welcome-list">' +
     '<li>Schedule shows whose turn it is. When it is yours, tap Mark as cleaned.</li>' +
     '<li>Plans is for vacations and swaps. History lists every cleaning.</li>' +
-    '<li>Chat is the house chat. To send feedback, open your profile menu.</li></ul>' +
+    '<li>Rent is where you add what you paid and see when it is acknowledged.</li>' +
+    '<li>To send feedback, open your profile menu.</li></ul>' +
     '<p>You can find answers any time under your name, then Help &amp; Guide.</p></div>' +
     '<div class="welcome-actions"><button class="button" type="button" data-action="welcome-help">Open Help &amp; Guide</button>' +
     '<button class="button button-quiet" type="button" data-action="dismiss-welcome">Got it</button></div></div>';

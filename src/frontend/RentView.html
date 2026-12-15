@@ -1,0 +1,350 @@
+<script>
+// The Rent tab: a month at a time, what the signed-in roommate paid, a form for a new payment and, for the collecting
+// admin only, an inbox of payments waiting to be acknowledged. Data in, HTML strings out; no DOM access.
+// Amounts are whole euro cents everywhere. They are formatted with integer arithmetic, never with floating point.
+const RENT_MAX_CENTS = 1000000; // the server's limit: EUR 10,000.00 in one payment
+const RENT_MONTHS_BACK = 24;
+const RENT_MONTHS_AHEAD = 12;
+const RENT_COMMENT_MAX_CHARS = 200;
+const RENT_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const RENT_STATUS = {
+  pending: { label: 'Pending', tone: 'warn' },
+  acknowledged: { label: 'Acknowledged', tone: 'ok' },
+  cancelled: { label: 'Cancelled', tone: 'off' },
+};
+const RENT_MESSAGES = {
+  RENT_AMOUNT_INVALID: 'Enter an amount from 0.01 to 10,000.00 euros, like 450 or 450.50.',
+  RENT_MONTH_INVALID: 'Choose a rent month that is not too far in the past or the future.',
+  RENT_RATE_LIMITED: 'You’ve sent a lot of payments just now. Wait a few minutes, then try again.',
+  RENT_NOT_FOUND: 'That payment isn’t there any more. The list was reloaded.',
+  RENT_RECENTLY_CANCELLED: 'You cancelled that exact payment a moment ago. Wait a minute, or change the amount or comment.',
+  WRITE_FAILED: 'We couldn’t confirm that was saved. Check the list before trying again.',
+  RENT_STATUS_INVALID: 'Choose one of the statuses.',
+  RENT_PAUSE_INVALID: 'Choose a date after today and within a year.',
+  RENT_NOT_CONFIGURED: 'Rent collection isn’t set up yet. Ask the app owner.',
+  RENT_ALREADY_ACKNOWLEDGED: 'That payment was already acknowledged, so it can’t be cancelled. The list was reloaded.',
+  RENT_CANCELLED: 'That payment was cancelled, so it can’t be acknowledged. The list was reloaded.',
+  MESSAGE_TOO_LONG: 'That comment is too long.',
+  FORBIDDEN: 'Only the collecting admin can acknowledge a payment.',
+  BUSY: 'Someone else is saving right now. Try again in a moment.',
+  DATABASE_NOT_SET_UP: 'Rent isn’t set up yet. Ask the app owner.',
+};
+const RENT_RELOAD_CODES = ['RENT_NOT_FOUND', 'RENT_ALREADY_ACKNOWLEDGED', 'RENT_CANCELLED', 'WRITE_FAILED']; // the page’s copy is out of date
+const RENT_FALLBACK = 'Something went wrong. Nothing was changed, so you can try again.';
+const RENT_STATUS_PICK = 'Choose a status first.';
+const RENT_STATUS_UNCONFIRMED = 'We couldn’t confirm that was saved. Check the status before trying again.';
+const RENT_UNCONFIRMED = 'We couldn’t confirm that. Check the list before trying again.';
+
+function rentMessage(code) {
+  return Object.prototype.hasOwnProperty.call(RENT_MESSAGES, code) ? RENT_MESSAGES[code] : RENT_FALLBACK;
+}
+
+/** 45050 -> "€450.50", 123456789 -> "€1,234,567.89". Whole cents in, text out. */
+function formatEuro(cents) {
+  const whole = Math.floor(cents / 100);
+  const rest = cents % 100;
+  return '€' + String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + (rest < 10 ? '0' : '') + rest;
+}
+
+/** "450", "450.5", "450,50" or "€ 450.50" -> whole cents. Anything else, zero or above the limit -> null. */
+function parseEuroInput(text) {
+  const match = /^(\d{1,5})(?:[.,](\d{1,2}))?$/.exec(String(text).trim().replace(/^€\s*/, ''));
+  if (!match) return null;
+  const cents = Number(match[1]) * 100 + Number(((match[2] || '') + '00').slice(0, 2));
+  return cents >= 1 && cents <= RENT_MAX_CENTS ? cents : null;
+}
+
+/** The current Berlin month as "YYYY-MM". */
+function currentRentMonth(ms) {
+  const parts = berlinParts(ms, { year: 'numeric', month: '2-digit' });
+  return parts.year + '-' + parts.month;
+}
+
+function rentMonthNumber(month) {
+  return Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
+}
+
+function shiftRentMonth(month, delta) {
+  const number = rentMonthNumber(month) + delta;
+  const rest = number % 12 + 1;
+  return Math.floor(number / 12) + '-' + (rest < 10 ? '0' : '') + rest;
+}
+
+function rentMonthLabel(month) {
+  return RENT_MONTH_NAMES[Number(month.slice(5, 7)) - 1] + ' ' + month.slice(0, 4);
+}
+
+function plural(count, word) {
+  return count + ' ' + word + (count === 1 ? '' : 's');
+}
+
+function isValidRentPayment(payment) {
+  return Boolean(payment) && typeof payment.payment_id === 'string' && payment.payment_id !== '' && /^\d{4}-(0[1-9]|1[0-2])$/.test(payment.month) &&
+    Number.isInteger(payment.amount_cents) && payment.amount_cents >= 1 && payment.amount_cents <= RENT_MAX_CENTS &&
+    Object.prototype.hasOwnProperty.call(RENT_STATUS, payment.status) && typeof payment.comment === 'string' && !isNaN(Date.parse(payment.created_at)) &&
+    (payment.acknowledged_at === null || !isNaN(Date.parse(payment.acknowledged_at))) && (payment.cancelled_at === null || !isNaN(Date.parse(payment.cancelled_at))) &&
+    typeof payment.is_yours === 'boolean' && typeof payment.can_cancel === 'boolean' && typeof payment.can_acknowledge === 'boolean' &&
+    Boolean(payment.payer) && typeof payment.payer.roommate_id === 'string' && (payment.payer.name === null || typeof payment.payer.name === 'string');
+}
+
+function isValidRentList(result) {
+  return Boolean(result) && result.ok === true && typeof result.is_collector === 'boolean' && Array.isArray(result.payments) && result.payments.every(isValidRentPayment);
+}
+
+/** Pending and acknowledged totals of the viewer's own payments in one month. Cancelled payments count for nothing. */
+function rentTotals(payments, month) {
+  const totals = { pending: { cents: 0, count: 0 }, acknowledged: { cents: 0, count: 0 } };
+  payments.forEach(function (payment) {
+    if (payment.is_yours && payment.month === month && totals[payment.status]) {
+      totals[payment.status].cents += payment.amount_cents;
+      totals[payment.status].count += 1;
+    }
+  });
+  return totals;
+}
+
+function renderRentTotals(totals) {
+  const sub = function (part) {
+    return part.count ? plural(part.count, 'payment') : 'None yet';
+  };
+  return '<div class="stat-grid"><div class="stat-primary">' +
+    renderStat('Acknowledged', formatEuro(totals.acknowledged.cents), sub(totals.acknowledged)) +
+    renderStat('Pending', formatEuro(totals.pending.cents), sub(totals.pending)) + '</div></div>';
+}
+
+function renderRentMonthNav(view) {
+  const first = shiftRentMonth(view.nowMonth, -RENT_MONTHS_BACK);
+  const last = shiftRentMonth(view.nowMonth, RENT_MONTHS_AHEAD);
+  return '<div class="rent-month" role="group" aria-label="Rent month">' +
+    '<button class="button button-quiet button-small" type="button" id="rent-prev" data-action="rent-month-prev" aria-label="Previous month"' + (view.month <= first ? ' disabled' : '') + '>' + icon('left') + '</button>' +
+    '<p class="rent-month-label" aria-live="polite">' + escapeHtml(rentMonthLabel(view.month)) + '</p>' +
+    '<button class="button button-quiet button-small" type="button" id="rent-next" data-action="rent-month-next" aria-label="Next month"' + (view.month >= last ? ' disabled' : '') + '>' + icon('right') + '</button></div>';
+}
+
+function renderRentForm(view) {
+  const locked = view.sending ? ' disabled' : '';
+  return '<form class="card rent-form" data-form="rent" novalidate aria-labelledby="rent-form-title"><h3 id="rent-form-title">Add a payment for ' + escapeHtml(rentMonthLabel(view.month)) + '</h3>' +
+    '<div class="field"><label for="rent-amount">Amount in euros</label>' +
+    '<input class="text-input" id="rent-amount" type="text" inputmode="decimal" autocomplete="off" aria-describedby="rent-amount-hint"' + (view.error ? ' aria-invalid="true"' : '') + ' value="' + escapeHtml(view.amount) + '"' + locked + '>' +
+    '<p class="field-hint" id="rent-amount-hint">Whole euros or cents, like 450 or 450.50.</p></div>' +
+    '<div class="field"><label for="rent-comment">Comment (optional)</label>' +
+    '<input class="text-input" id="rent-comment" type="text" autocomplete="off" maxlength="' + RENT_COMMENT_MAX_CHARS + '" value="' + escapeHtml(view.comment) + '"' + locked + '></div>' +
+    (view.error ? '<p class="form-error" role="alert">' + escapeHtml(view.error) + '</p>' : '') +
+    '<div class="rent-actions"><button class="button" type="submit"' + locked + '>' + (view.sending ? 'Sending…' : 'Send payment') + '</button></div>' +
+    '<p class="field-hint">Only you and the collecting admin can see your payments.</p></form>';
+}
+
+function renderRentItem(payment, view, inbox) {
+  const busy = view.busyId === payment.payment_id;
+  const id = escapeHtml(payment.payment_id);
+  const status = RENT_STATUS[payment.status];
+  const amount = formatEuro(payment.amount_cents);
+  let stamp = 'Sent ' + formatTimestamp(payment.created_at);
+  if (payment.status === 'acknowledged' && payment.acknowledged_at) stamp = 'Acknowledged ' + formatTimestamp(payment.acknowledged_at);
+  if (payment.status === 'cancelled' && payment.cancelled_at) stamp = 'Cancelled ' + formatTimestamp(payment.cancelled_at);
+  const who = inbox ? '<p class="rent-meta"><span class="history-person">' + avatar(payment.payer, 'sm') + '<span class="name">' + escapeHtml(displayName(payment.payer)) + '</span></span> · ' +
+    escapeHtml(rentMonthLabel(payment.month)) + '</p>' : '';
+  let actions = '';
+  if (payment.can_cancel) {
+    actions = '<button class="button button-quiet button-small" type="button" id="rent-cancel-' + id + '" data-action="rent-cancel" data-payment-id="' + id + '" aria-label="Cancel payment of ' + escapeHtml(amount) + '"' +
+      (busy ? ' disabled' : '') + '>' + (busy ? 'Cancelling…' : 'Cancel payment') + '</button>';
+  } else if (payment.can_acknowledge && view.confirmId === payment.payment_id) {
+    actions = '<p class="rent-confirm" id="rent-confirm-text-' + id + '">Received ' + escapeHtml(amount) + ' from ' + escapeHtml(displayName(payment.payer)) + '? An acknowledged payment can’t be changed.</p>' +
+      '<button class="button" type="button" id="rent-confirm-' + id + '" data-action="rent-ack-confirm" data-payment-id="' + id + '" aria-describedby="rent-confirm-text-' + id + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Saving…' : 'Confirm receipt') + '</button>' +
+      '<button class="button button-quiet" type="button" id="rent-back-' + id + '" data-action="rent-ack-back"' + (busy ? ' disabled' : '') + '>Not yet</button>';
+  } else if (payment.can_acknowledge) {
+    actions = '<button class="button button-small" type="button" id="rent-ack-' + id + '" data-action="rent-ack-ask" data-payment-id="' + id + '" aria-label="Acknowledge payment of ' + escapeHtml(amount) + ' from ' + escapeHtml(displayName(payment.payer)) + '">Acknowledge</button>';
+  }
+  return '<li class="card rent-item"><div class="rent-item-head"><p class="rent-amount">' + escapeHtml(amount) + '</p>' +
+    '<span class="badge badge-account tone-' + status.tone + '">' + escapeHtml(status.label) + '</span></div>' + who +
+    '<p class="rent-meta">' + escapeHtml(stamp) + '</p>' + (payment.comment ? '<p class="rent-comment">' + escapeHtml(payment.comment) + '</p>' : '') +
+    (actions ? '<div class="rent-actions">' + actions + '</div>' : '') + '</li>';
+}
+
+function renderRentMine(view) {
+  const mine = view.payments.filter(function (payment) {
+    return payment.is_yours && payment.month === view.month;
+  });
+  const label = rentMonthLabel(view.month);
+  const list = mine.length
+    ? '<ul class="rent-list">' + mine.map(function (payment) {
+      return renderRentItem(payment, view, false);
+    }).join('') + '</ul>'
+    : '<section class="card state state-compact"><h3>No payments for ' + escapeHtml(label) + '</h3><p>Payments you send show up here.</p></section>';
+  return renderRentMonthNav(view) + renderRentTotals(rentTotals(view.payments, view.month)) + renderRentStatusCard(view) + renderRentForm(view) +
+    (view.notice ? renderNotice(view.notice) : '') +
+    '<h3 class="rent-heading" id="rent-history-title" tabindex="-1">Payments for ' + escapeHtml(label) + '</h3>' + list;
+}
+
+function renderRentInbox(view) {
+  const waiting = view.payments.filter(function (payment) {
+    return payment.can_acknowledge;
+  });
+  const cents = waiting.reduce(function (sum, payment) {
+    return sum + payment.amount_cents;
+  }, 0);
+  const body = waiting.length
+    ? '<ul class="rent-list">' + waiting.map(function (payment) {
+      return renderRentItem(payment, view, true);
+    }).join('') + '</ul>'
+    : '<section class="card state state-compact"><h3>Nothing is waiting</h3><p>New payments from the household show up here.</p></section>';
+  return '<h3 class="rent-heading" id="rent-inbox-title" tabindex="-1">' + (waiting.length ? plural(waiting.length, 'payment') + ' waiting, ' + escapeHtml(formatEuro(cents)) + ' in total' : 'Inbox') + '</h3>' +
+    (view.notice ? renderNotice(view.notice) : '') + body;
+}
+
+function renderRentSections(section, waitingCount) {
+  const option = function (id, label) {
+    return '<button class="segment" type="button" id="rent-section-' + id + '" data-action="rent-section" data-section="' + id + '" aria-pressed="' + (id === section ? 'true' : 'false') + '"><span>' + label + '</span></button>';
+  };
+  return '<div class="segmented" role="group" aria-label="Rent sections">' + option('mine', 'My rent') + option('inbox', waitingCount ? 'Inbox (' + waitingCount + ')' : 'Inbox') + option('status', 'Status') + '</div>';
+}
+
+// ---------- monthly status: how this month's rent stands and whether reminders are on ----------
+// A status records what a roommate says, never a payment. Payments are sent, cancelled and acknowledged separately.
+const RENT_STATE_LABELS = {
+  update_needed: 'Update needed',
+  later_arrangement: 'Later arrangement',
+  personal_circumstances: 'Personal circumstances',
+  landlord_direct: 'Settling with the landlord',
+  rent_handled: 'Rent handled',
+};
+const RENT_STATE_CHOICES = ['later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled']; // update_needed is "Resume reminders"
+const RENT_PAUSABLE = ['later_arrangement', 'personal_circumstances']; // the others stop reminders for the month
+const RENT_PAUSE_MAX_DAYS = 366; // the server's limit
+
+/** Today in Berlin as "YYYY-MM-DD". */
+function berlinDateText(ms) {
+  const parts = berlinParts(ms, { year: 'numeric', month: '2-digit', day: '2-digit' });
+  return parts.year + '-' + parts.month + '-' + parts.day;
+}
+
+function shiftDay(text, days) {
+  return new Date(Date.UTC(Number(text.slice(0, 4)), Number(text.slice(5, 7)) - 1, Number(text.slice(8, 10)) + days)).toISOString().slice(0, 10);
+}
+
+function rentDayLabel(text) {
+  return Number(text.slice(8, 10)) + ' ' + RENT_MONTH_NAMES[Number(text.slice(5, 7)) - 1].slice(0, 3) + ' ' + text.slice(0, 4);
+}
+
+/** Whether reminders are on for this status today, and the line that says so. A pause that has run out reads as on again. */
+function rentReminder(entry, today) {
+  const month = rentMonthLabel(entry.month);
+  if (entry.status === 'update_needed') return { on: true, text: 'Reminders on' };
+  if (entry.pause_until === null) return { on: false, text: 'Reminders stopped for ' + month };
+  if (entry.pause_until > today) return { on: false, text: 'Reminders paused until ' + rentDayLabel(entry.pause_until) };
+  return { on: true, text: 'Pause ended ' + rentDayLabel(entry.pause_until) + '. Reminders on' };
+}
+
+function isValidRentStatusEntry(entry, month) {
+  return Boolean(entry) && entry.month === month && Object.prototype.hasOwnProperty.call(RENT_STATE_LABELS, entry.status) &&
+    (entry.pause_until === null || /^\d{4}-\d{2}-\d{2}$/.test(entry.pause_until)) && typeof entry.comment === 'string' &&
+    (entry.updated_at === null || !isNaN(Date.parse(entry.updated_at))) && typeof entry.is_yours === 'boolean' &&
+    Boolean(entry.member) && typeof entry.member.roommate_id === 'string' && (entry.member.name === null || typeof entry.member.name === 'string');
+}
+
+function isValidRentStatusList(result, month) {
+  return Boolean(result) && result.ok === true && result.month === month && typeof result.is_collector === 'boolean' && Array.isArray(result.statuses) &&
+    result.statuses.some(function (entry) {
+      return entry.is_yours === true;
+    }) && result.statuses.every(function (entry) {
+      return isValidRentStatusEntry(entry, month);
+    });
+}
+
+function renderRentState(entry) {
+  return '<span class="badge badge-account tone-' + (entry.status === 'update_needed' ? 'warn' : 'wait') + '">' + escapeHtml(RENT_STATE_LABELS[entry.status]) + '</span>';
+}
+
+/** The signed-in roommate's own status card, with the update form open when `view.statusDraft` is set. */
+function renderRentStatusCard(view) {
+  const entry = view.statusEntry;
+  const label = rentMonthLabel(view.month);
+  const title = '<h3 id="rent-status-title">Rent status for ' + escapeHtml(label) + '</h3>';
+  if (!entry || entry.status === 'loading') return '<section class="card rent-status" aria-labelledby="rent-status-title">' + title + '<div class="skeleton skeleton-row" role="status" aria-label="Loading status"></div></section>';
+  if (entry.status !== 'ready') {
+    return '<section class="card rent-status" aria-labelledby="rent-status-title">' + title + '<p class="rent-meta">' + (entry.status === 'network' ? 'Check your connection and try again.' : 'Try again in a moment.') + '</p>' +
+      '<div class="rent-actions"><button class="button button-quiet" type="button" data-action="retry-rent-status">Try again</button></div></section>';
+  }
+  const own = entry.list.filter(function (item) {
+    return item.is_yours;
+  })[0];
+  const reminder = rentReminder(own, view.today);
+  const draft = view.statusDraft;
+  const resume = !reminder.on
+    ? '<button class="button button-quiet" type="button" id="rent-status-resume" data-action="rent-status-resume"' + (view.statusSaving ? ' disabled' : '') + '>Resume reminders</button>' : '';
+  const notice = view.statusNotice ? renderNotice(view.statusNotice) : '';
+  return '<section class="card rent-status" aria-labelledby="rent-status-title"><div class="rent-item-head">' + title + renderRentState(own) + '</div>' +
+    '<p class="rent-meta">' + escapeHtml(reminder.text) + '</p>' + (own.comment ? '<p class="rent-comment">' + escapeHtml(own.comment) + '</p>' : '') + notice +
+    (draft ? renderRentStatusForm(view, draft) : '<div class="rent-actions"><button class="button button-quiet" type="button" id="rent-status-open" data-action="rent-status-open"' + (view.statusSaving ? ' disabled' : '') + '>Update rent status</button>' + resume + '</div>') +
+    '<p class="field-hint">Only you and the collecting admin see this. It does not record a payment.</p></section>';
+}
+
+function renderRentStatusForm(view, draft) {
+  const locked = view.statusSaving ? ' disabled' : '';
+  const chips = RENT_STATE_CHOICES.map(function (state) {
+    return '<button class="chip" type="button" id="rent-state-' + state + '" data-action="rent-status-pick" data-state="' + state + '" aria-pressed="' + (draft.status === state ? 'true' : 'false') + '"' + locked + '>' + escapeHtml(RENT_STATE_LABELS[state]) + '</button>';
+  }).join('');
+  let pause = '';
+  if (RENT_PAUSABLE.indexOf(draft.status) !== -1) {
+    const mode = function (id, text) {
+      return '<button class="segment" type="button" id="rent-pause-' + id + '" data-action="rent-status-pause" data-mode="' + id + '" aria-pressed="' + (draft.pauseMode === id ? 'true' : 'false') + '"' + locked + '><span>' + text + '</span></button>';
+    };
+    pause = '<div class="field"><span class="field-label" id="rent-pause-label">Pause reminders</span><div class="segmented" role="group" aria-labelledby="rent-pause-label">' + mode('date', 'Until a date') + mode('month', 'Until month end') + '</div></div>' +
+      (draft.pauseMode === 'date'
+        ? '<div class="field"><label for="rent-status-date">Reminders resume on</label><input class="date-input" type="date" id="rent-status-date" min="' + shiftDay(view.today, 1) + '" max="' + shiftDay(view.today, RENT_PAUSE_MAX_DAYS) + '" value="' + escapeHtml(draft.date) + '"' + locked + '></div>'
+        : '');
+  } else if (draft.status) {
+    pause = '<p class="field-hint">Reminders stop for ' + escapeHtml(rentMonthLabel(view.month)) + '.</p>';
+  }
+  return '<form class="rent-status-form" data-form="rent-status" novalidate aria-labelledby="rent-status-title">' +
+    '<div class="field"><span class="field-label" id="rent-state-label">Status</span><div class="filter-bar" role="group" aria-labelledby="rent-state-label">' + chips + '</div></div>' + pause +
+    '<div class="field"><label for="rent-status-comment">Comment (optional)</label><input class="text-input" id="rent-status-comment" type="text" autocomplete="off" maxlength="' + RENT_COMMENT_MAX_CHARS + '" value="' + escapeHtml(draft.comment) + '"' + locked + '></div>' +
+    (draft.error ? '<p class="form-error" role="alert">' + escapeHtml(draft.error) + '</p>' : '') +
+    '<div class="rent-actions"><button class="button" type="submit"' + locked + '>' + (view.statusSaving ? 'Saving…' : 'Save status') + '</button>' +
+    '<button class="button button-quiet" type="button" id="rent-status-cancel" data-action="rent-status-cancel"' + locked + '>Cancel</button></div></form>';
+}
+
+/** The collecting admin's board: every active roommate's status for the month. Read only; payments are acknowledged in the Inbox. */
+function renderRentStatusBoard(view) {
+  const entry = view.statusEntry;
+  let body;
+  if (!entry || entry.status === 'loading') {
+    body = '<div role="status"><p class="eyebrow">Loading statuses…</p><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';
+  } else if (entry.status !== 'ready') {
+    body = '<section class="card state state-compact"><h3>Couldn’t load statuses</h3><p>' + (entry.status === 'network' ? 'Check your connection and try again.' : 'Try again in a moment.') + '</p>' +
+      '<button class="button" type="button" data-action="retry-rent-status">Try again</button></section>';
+  } else {
+    body = '<ul class="rent-list">' + entry.list.map(function (item) {
+      const reminder = rentReminder(item, view.today);
+      return '<li class="card rent-item"><div class="rent-item-head"><span class="history-person">' + avatar(item.member, 'sm') + '<span class="name">' + escapeHtml(displayName(item.member)) + '</span></span>' + renderRentState(item) + '</div>' +
+        '<p class="rent-meta">' + escapeHtml(reminder.text) + '</p>' + (item.comment ? '<p class="rent-comment">' + escapeHtml(item.comment) + '</p>' : '') +
+        (item.updated_at ? '<p class="rent-meta">Updated ' + escapeHtml(formatTimestamp(item.updated_at)) + '</p>' : '') + '</li>';
+    }).join('') + '</ul><p class="field-hint">A status is what a roommate says, not a payment. Acknowledge payments in the Inbox.</p>';
+  }
+  return renderRentMonthNav(view) + '<h3 class="rent-heading">Status for ' + escapeHtml(rentMonthLabel(view.month)) + '</h3>' + body;
+}
+
+/**
+ * view: { status: 'loading' | 'ready' | 'error' | 'network', isCollector, section: 'mine' | 'inbox' | 'status', month, nowMonth, today, payments,
+ *         amount, comment, sending, busyId, confirmId, notice: { kind, text } | null, error,
+ *         statusEntry: { status, list } | null (this month's statuses), statusDraft: { status, pauseMode, date, comment, error } | null,
+ *         statusSaving, statusNotice: { kind, text } | null }
+ */
+function renderRentPanel(view) {
+  const head = '<div class="vacation-top"><div><h2 class="panel-title">Rent</h2></div></div>';
+  let body;
+  if (view.status === 'ready') {
+    const waiting = view.payments.filter(function (payment) {
+      return payment.can_acknowledge;
+    }).length;
+    const section = view.isCollector ? view.section : 'mine';
+    body = (view.isCollector ? renderRentSections(section, waiting) : '') + (section === 'inbox' ? renderRentInbox(view) : section === 'status' ? renderRentStatusBoard(view) : renderRentMine(view));
+  } else if (view.status === 'error' || view.status === 'network') {
+    body = '<section class="card state state-compact"><h3>Couldn’t load rent</h3><p>' + (view.status === 'network' ? 'Check your connection and try again.' : 'Try again in a moment.') + '</p>' +
+      '<button class="button" type="button" data-action="retry-rent">Try again</button></section>';
+  } else {
+    body = '<div role="status"><p class="eyebrow">Loading rent…</p><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';
+  }
+  return '<div class="layout">' + head + body + '</div>';
+}
+</script>

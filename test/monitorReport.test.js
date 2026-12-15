@@ -15,7 +15,7 @@ const DAY = 24 * HOUR;
 const [ALEX, SAM] = FIXTURES.ROOMMATES.map((r) => r.roommate_id); // Alex is the ADMIN, Sam a ROOMMATE
 const SHEETS = Object.keys(FIXTURES);
 const TELEGRAM_TOKEN = '123456789:AAHsecretTokenValueForTestingOnly0123456';
-const SECRET_TEXT = 'my-private-chat-text-9f3a';
+const SECRET_TEXT = 'my-private-feedback-text-9f3a';
 
 const database = ({ without = [] } = {}) =>
   new FakeSpreadsheet(DEV_SPREADSHEET_ID, { marker: 'DEV', sheets: Object.fromEntries(SHEETS.filter((n) => !without.includes(n)).map((n) => [n, fixtureSheet(n)])) });
@@ -41,10 +41,10 @@ const rows = (monitor, name) => {
 function afterBusyHour() {
   const state = { cache: new Map(), db: database(), monitor: new FakeSpreadsheet(DEV_MONITOR_ID) };
   const first = app({ ...state, now: at('12:10') });
-  for (let i = 0; i < 3; i++) call(first.project, 'listMessages', sam(first.project));
+  for (let i = 0; i < 3; i++) call(first.project, 'listVacations', sam(first.project));
   call(first.project, 'getRotationSchedule', sam(first.project));
   call(first.project, 'getRotationSchedule', { token: 'v1.forged.token' });
-  call(first.project, 'listMessages', { token: sessionToken(first.project, ALEX) });
+  call(first.project, 'listVacations', { token: sessionToken(first.project, ALEX) });
   return state;
 }
 const figures = (result) => Object.fromEntries(result.operations.map((o) => [o.operation, [o.calls, o.errors, o.faults]]));
@@ -62,13 +62,13 @@ test('without MONITOR_SPREADSHEET_ID the summary says so and has no figures', ()
 test('the summary combines written hours and the hours still counted in the cache, and says what is approximate', () => {
   const state = afterBusyHour();
   const next = app({ ...state, now: at('13:05') });
-  call(next.project, 'listMessages', sam(next.project)); // flushes hour 12
+  call(next.project, 'listVacations', sam(next.project)); // flushes hour 12
   const later = app({ ...state, now: at('13:30') });
   const result = summary(later.project);
   assert.equal(result.ok, true);
   assert.equal(result.monitoring.state, 'ready');
-  // Hour 12 is written (4 listMessages, 2 getRotationSchedule); hour 13 is still in the cache (1 listMessages). This call is not counted yet.
-  assert.deepEqual(figures(result).listMessages, [5, 0, 0]);
+  // Hour 12 is written (4 listVacations, 2 getRotationSchedule); hour 13 is still in the cache (1 listVacations). This call is not counted yet.
+  assert.deepEqual(figures(result).listVacations, [5, 0, 0]);
   assert.deepEqual(figures(result).getRotationSchedule, [2, 1, 0], 'a refusal is an error but not a fault');
   assert.equal(result.totals.calls, 7);
   assert.equal(result.quality.metrics, 'approximate');
@@ -90,22 +90,22 @@ test('the totals add up: calls, errors and the success rate come from the operat
 });
 
 test('recent events are exact, newest first, with names, and can be filtered by operation', () => {
-  const { project, monitor } = app({ db: database({ without: ['MESSAGES'] }) });
+  const { project, monitor } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }) });
   const token = sessionToken(project, SAM);
-  project.get('listMessages')({ token });
-  project.get('sendMessage')({ token, text: SECRET_TEXT });
+  project.get('listVacations')({ token });
+  project.get('submitFeedback')({ token, category: 'bug', page: 'schedule', app_version: '1.1.0', message: SECRET_TEXT });
   project.get('adminHealthCheck')({ token }); // a roommate is refused: a security event with the member
   assert.equal(rows(monitor, 'EVENTS').length, 3);
-  const later = app({ db: database({ without: ['MESSAGES'] }), monitor, cache: project.cache, now: at('12:40') });
+  const later = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), monitor, cache: project.cache, now: at('12:40') });
   const all = summary(later.project);
-  assert.deepEqual(all.events.map((e) => e.operation), ['adminHealthCheck', 'sendMessage', 'listMessages']);
+  assert.deepEqual(all.events.map((e) => e.operation), ['adminHealthCheck', 'submitFeedback', 'listVacations']);
   assert.deepEqual([all.events[0].severity, all.events[0].error_code, all.events[0].member_id, all.events[0].member_name], ['warn', 'FORBIDDEN', SAM, 'Sam Example']);
   assert.deepEqual([all.events[1].severity, all.events[1].error_code, all.events[1].service], ['error', 'DATABASE_NOT_SET_UP', 'sheets']);
   assert.match(all.events[1].request_id, /^[0-9a-f]{12}$/);
-  const filtered = summary(later.project, { operation: 'listMessages' });
-  assert.deepEqual(filtered.events.map((e) => e.operation), ['listMessages']);
-  assert.ok(Object.keys(figures(filtered)).every((name) => name === 'listMessages'));
-  assert.deepEqual(filtered.operations_available, ['adminHealthCheck', 'adminMonitoringSummary', 'listMessages', 'sendMessage'], 'the filter still offers every operation');
+  const filtered = summary(later.project, { operation: 'listVacations' });
+  assert.deepEqual(filtered.events.map((e) => e.operation), ['listVacations']);
+  assert.ok(Object.keys(figures(filtered)).every((name) => name === 'listVacations'));
+  assert.deepEqual(filtered.operations_available, ['adminHealthCheck', 'adminMonitoringSummary', 'listVacations', 'submitFeedback'], 'the filter still offers every operation');
   assert.doesNotMatch(JSON.stringify(all), new RegExp(SECRET_TEXT));
 });
 
@@ -129,7 +129,7 @@ test('range, date and operation filters are validated, and the window never reac
 test('a date filter narrows the summary to those days', () => {
   const state = afterBusyHour();
   const next = app({ ...state, now: at('13:05') });
-  call(next.project, 'listMessages', sam(next.project));
+  call(next.project, 'listVacations', sam(next.project));
   const later = app({ ...state, now: at('14:30') });
   assert.equal(summary(later.project, { from: '2026-01-13', to: '2026-01-13' }).totals.calls > 0, true);
   const other = summary(later.project, { from: '2026-01-10', to: '2026-01-11' });
@@ -160,7 +160,7 @@ test('rows past the 30 days that were not trimmed yet are left out of every wind
 test('hours without any data are reported as missing, and hours before monitoring began are not', () => {
   const state = afterBusyHour(); // hour 12 only
   const next = app({ ...state, now: at('13:05') });
-  call(next.project, 'listMessages', sam(next.project)); // flush hour 12; counts hour 13
+  call(next.project, 'listVacations', sam(next.project)); // flush hour 12; counts hour 13
   const later = app({ ...state, now: at('16:20') }); // hours 14 and 15 had no calls; hour 16 is this call
   const result = summary(later.project, { range: '7d' });
   assert.equal(result.quality.tracking_since, '2026-01-13T12:00:00.000Z');
@@ -170,7 +170,7 @@ test('hours without any data are reported as missing, and hours before monitorin
 // ---------- flush recovery ----------
 
 test('a flush that failed half way is finished later with only the missing rows, and the summary never double counts', () => {
-  const state = afterBusyHour(); // hour 12: 4 listMessages, 2 getRotationSchedule
+  const state = afterBusyHour(); // hour 12: 4 listVacations, 2 getRotationSchedule
   const flushing = app({ ...state, now: at('13:05') });
   flushing.project.get('monitorOpen_')(DEV_MONITOR_ID); // claim the spreadsheet, so its sheets exist
   const sheet = state.monitor.getSheetByName('ACTIVITY');
@@ -180,7 +180,7 @@ test('a flush that failed half way is finished later with only the missing rows,
     const target = range(...position);
     return { ...target, setValues: (data) => { if (!failed) { failed = true; throw new Error('quota exceeded'); } target.setValues(data); } };
   };
-  call(flushing.project, 'listMessages', sam(flushing.project));
+  call(flushing.project, 'listVacations', sam(flushing.project));
   const hour12 = (name = 'HOURLY') => rows(state.monitor, name).filter((r) => Number(r.hour) === 2026011312);
   assert.equal(hour12().length, 2, 'the HOURLY rows were written');
   assert.equal(hour12('ACTIVITY').length, 0, 'the ACTIVITY rows were not');
@@ -189,16 +189,16 @@ test('a flush that failed half way is finished later with only the missing rows,
 
   const midway = summary(app({ ...state, now: at('13:08') }).project);
   assert.deepEqual(figures(midway).getRotationSchedule, [2, 1, 0], 'written and cached rows are merged once, not added twice');
-  assert.deepEqual(figures(midway).listMessages, [5, 0, 0], 'hour 12 (4) plus hour 13 so far (1)');
+  assert.deepEqual(figures(midway).listVacations, [5, 0, 0], 'hour 12 (4) plus hour 13 so far (1)');
 
   const retry = app({ ...state, now: at('13:20') });
-  call(retry.project, 'listMessages', sam(retry.project));
-  assert.deepEqual(hour12().map((r) => r.operation).sort(), ['getRotationSchedule', 'listMessages'], 'one row per operation: nothing lost, nothing twice');
+  call(retry.project, 'listVacations', sam(retry.project));
+  assert.deepEqual(hour12().map((r) => r.operation).sort(), ['getRotationSchedule', 'listVacations'], 'one row per operation: nothing lost, nothing twice');
   assert.equal(hour12('ACTIVITY').length, 2);
   assert.equal(state.cache.has('monitor-bucket-2026011312'), false);
   const done = summary(app({ ...state, now: at('13:25') }).project);
   assert.deepEqual(figures(done).getRotationSchedule, [2, 1, 0]);
-  assert.deepEqual(figures(done).listMessages, [6, 0, 0], 'hour 12 (4) plus hour 13 (2)');
+  assert.deepEqual(figures(done).listVacations, [6, 0, 0], 'hour 12 (4) plus hour 13 (2)');
 });
 
 test('finished hours that are only in the cache still count in the summary, and are marked as not written yet', () => {
@@ -206,7 +206,7 @@ test('finished hours that are only in the cache still count in the summary, and 
   const blocked = app({ ...state, now: at('13:05'), userLock: { held: true, deny: false, calls: 0 } }); // another flush holds the lock
   const result = summary(blocked.project);
   assert.equal(result.quality.unwritten_hours, 1);
-  assert.deepEqual(figures(result).listMessages, [4, 0, 0]);
+  assert.deepEqual(figures(result).listVacations, [4, 0, 0]);
   assert.equal(state.monitor.getSheetByName('HOURLY').values.length, 1, 'nothing was written');
 });
 
@@ -283,7 +283,7 @@ test('a configuration problem and a failing service are different things', () =>
   assert.deepEqual([health.summary.configuration, health.summary.service, health.overall], ['warn', 'ok', 'warn']);
 
   // A configured but broken service: the configuration check passes, the live check fails with a fixed code.
-  const broken = app({ db: database({ without: ['MESSAGES'] }), extra: { PHOTO_FOLDER_ID: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345' }, urlFetch: () => ({ getResponseCode: () => 404, getContentText: () => '{}', getContent: () => [] }) });
+  const broken = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), extra: { PHOTO_FOLDER_ID: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345' }, urlFetch: () => ({ getResponseCode: () => 404, getContentText: () => '{}', getContent: () => [] }) });
   const result = call(broken.project, 'adminHealthCheck', admin(broken.project));
   const found = byId(result);
   assert.deepEqual([found.photo_folder_id.status, found.sheets.status, found.sheets.code, found.drive.status, found.drive.code], ['ok', 'fail', 'DATABASE_NOT_SET_UP', 'fail', 'PHOTO_NOT_CONFIGURED']);
@@ -303,13 +303,13 @@ test('a refused Telegram token and an unreachable Telegram are fixed codes; the 
 test('the pipeline checks see a failed flush being retried, and finished hours that wait', () => {
   const state = afterBusyHour();
   const blocked = app({ ...state, now: at('13:05'), userLock: { held: true, deny: false, calls: 0 } });
-  call(blocked.project, 'listMessages', sam(blocked.project)); // the flush is refused: it will retry
+  call(blocked.project, 'listVacations', sam(blocked.project)); // the flush is refused: it will retry
   const health = call(blocked.project, 'adminHealthCheck', admin(blocked.project));
   const checks = byId(health);
   assert.equal(checks.monitor_flush.status, 'warn');
   assert.match(checks.monitor_flush.detail, /retried|not written/);
   const done = app({ ...state, now: at('13:30') });
-  call(done.project, 'listMessages', sam(done.project));
+  call(done.project, 'listVacations', sam(done.project));
   const after = byId(call(done.project, 'adminHealthCheck', admin(done.project)));
   assert.equal(after.monitor_flush.status, 'ok');
   assert.equal(after.monitor_data.status, 'ok');
@@ -335,18 +335,18 @@ test('only an admin can read either report, and neither writes anything', () => 
 test('neither report contains a token, secret, Sheet or folder ID, message text or an e-mail address', () => {
   const state = healthy();
   const { project, monitor } = state;
-  call(project, 'sendMessage', { ...sam(project), text: SECRET_TEXT });
-  call(project, 'listMessages', { token: sessionToken(project, SAM), extra: SECRET_TEXT });
+  call(project, 'submitFeedback', { ...sam(project), category: 'bug', page: 'schedule', app_version: '1.1.0', message: SECRET_TEXT });
+  call(project, 'listVacations', { token: sessionToken(project, SAM), extra: SECRET_TEXT });
   const token = sessionToken(project, ALEX);
-  const text = JSON.stringify(call(project, 'adminHealthCheck', { token })) + JSON.stringify(summary(project, { range: '30d' })) + JSON.stringify(call(project, 'adminMonitoringSummary', { token, operation: 'sendMessage' }));
+  const text = JSON.stringify(call(project, 'adminHealthCheck', { token })) + JSON.stringify(summary(project, { range: '30d' })) + JSON.stringify(call(project, 'adminMonitoringSummary', { token, operation: 'submitFeedback' }));
   const secrets = [SECRET_TEXT, TELEGRAM_TOKEN, '123456789', 'AAHsecret', 'secret_bot_name', token.split('.')[1], DEV_SPREADSHEET_ID, DEV_MONITOR_ID, state.folder.id, 'test-session-secret', 'test-password-pepper', '-1001234567890', 'example.com', '@example'];
   for (const secret of secrets) assert.ok(!text.includes(secret), 'leaked: ' + secret);
   assert.ok(monitor.snapshot().length > 0);
 });
 
 test('only a server fault carries a request reference, and it is the one in the log', () => {
-  const { project } = app({ db: database({ without: ['MESSAGES'] }) });
-  const fault = call(project, 'listMessages', sam(project));
+  const { project } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }) });
+  const fault = call(project, 'listVacations', sam(project));
   const [record] = project.events.filter((e) => e.event === 'api');
   assert.equal(fault.error.request_id, record.request_id);
   const healthyProject = app().project;

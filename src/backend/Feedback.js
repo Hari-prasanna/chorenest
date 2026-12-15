@@ -4,7 +4,7 @@
  *
  * What is stored: the roommate ID, a category, the message, the page it was sent from, the app version, a status and
  * times. Never a token, a password, a user agent, a URL or any other diagnostic: the page and the version are checked
- * against fixed words and a plain label. The message follows the chat text rules (Messages.js): cleaned, 1-1000
+ * against fixed words and a plain label. The message follows the text rules in TextRules.js: cleaned, 1-1000
  * characters, stored behind MESSAGE_PREFIX so Sheets never reads it as a formula, and always shown as text.
  *
  * Anyone signed in may submit. Only an ADMIN may list feedback or change its status, checked again under the script
