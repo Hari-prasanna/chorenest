@@ -69,31 +69,60 @@ Roster, rotation order and dates come from the household Sheet, never from code.
 - A failed upload never undoes the cleaning. Files live in a private Drive folder that the app created (`drive.file` scope). Never share the folder or use public links.
 - Code: `Photos.js`, `PhotoView.html`. Tests: `photos.test.js`.
 
-## House Talk
+## House Talk (retired)
 
-- One household chat. Plain text of 1 to 1,000 characters. Emoji sequences are kept; control and invisible characters are rejected or removed. The UI itself uses no decorative emoji.
-- The latest 30 messages load, with cursor paging for older ones.
-- Only the author can delete a message, admins included. Deletion is soft: the text stays in the Sheet and the Sheet owner can read it.
-- The same sender and text within 15 seconds is stored once. Each member can post 10 new messages per minute, and deleted messages still count.
-- The page polls every 30 seconds only while Chat is visible, never with overlapping calls, and keeps the draft and the scroll position.
-- Stored text carries an invisible prefix so Sheets does not treat it as a number or formula. It is removed on read, and the UI escapes it.
-- There is no private chat and no two-way Telegram sync.
-- Code: `Messages.js`, `ChatView.html`. Tests: `messages.test.js`.
+- The household chat was removed in V1.2. The Chat tab, its endpoints, polling and Telegram notifications are gone.
+- The `MESSAGES` sheet and its schema stay for compatibility. Nothing reads or writes it, existing rows are kept, and `setupDatabaseLogged` still checks it.
+- Older feedback reports sent from the Chat page keep the page value `chat` and stay readable.
+- Code: none. `TextRules.js` keeps the text rules that Feedback uses.
 
 ## Feedback
 
 - Any signed-in member can send feedback: a category (Bug, Performance, Suggestion or Other) and plain text of 1 to 1,000 characters. The page name and the app version are attached automatically. Nothing else is collected: no token, password or diagnostics. There are no attachments and no notifications.
 - A report starts `open`. Only admins can list reports and mark them `resolved` or reopen them. The author is the signed-in member, never a value from the browser.
 - The same member, text, category and page within 60 seconds is stored once. Each member can send 5 reports per 10 minutes.
-- Stored text carries the same invisible prefix as House Talk and is escaped when shown.
+- Stored text carries the same invisible prefix as other stored text (`TextRules.js`) and is escaped when shown.
 - Code: `Feedback.js`, `FeedbackView.html`. Tests: `feedback.test.js`.
+
+## Rent payments
+
+- A member submits a rent month (YYYY-MM), the amount actually paid in euros and an optional comment. The server stores whole cents (1 to 1,000,000, so at most 10,000.00 EUR per submission). A month may have several partial payments; each is its own record.
+- The month must lie within 24 months before and 12 months after the current Berlin month.
+- Status: `pending`, then `acknowledged` or `cancelled`. Only the payer cancels, and only while pending. Only the collecting admin acknowledges receipt, and only a pending payment. Repeating either action changes nothing. An acknowledged payment is a receipt: it cannot be cancelled, edited or deleted, and the storage layer refuses any change to it. A cancelled payment is final too. A write is flushed before the lock is released, and a failed write or flush is reported as not confirmed, so the payer can safely retry.
+- The collecting admin is the active ADMIN whose member code is the `RENT_COLLECTOR_MEMBER_CODE` Script Property, checked against the Sheet on every call. Another admin gets no extra access. While none is set, submitting is refused, because nobody could acknowledge the payment.
+- A payment is visible only to its payer and to the collecting admin. Someone else's payment looks like one that does not exist.
+- The same payer, month, amount and comment within 60 seconds is stored once. Repeating one that is still pending answers with the existing payment; repeating one that was just cancelled is refused, not stored. Each member can submit 10 new payments in any ten minutes, and cancelled ones still count.
+- Month and comment are stored behind an invisible prefix so Sheets does not read them as a date or a formula; comments follow the Feedback text rules and are escaped when shown.
+- Rows are never deleted. Cancelled payments stay in the Sheet.
+- Code: `RentApi.js`. Tests: `rentApi.test.js`. The Rent tab shows them; there is no Telegram message yet.
+
+## Monthly rent status
+
+- Each roommate has at most one status per month, and each month starts on its own as "update needed" (reminders on). A month without a record is update needed.
+- A member sets only their own status: a later payment arrangement, personal circumstances, a direct settlement with the landlord, or rent handled. Each stops reminders for that month, or pauses them until a chosen date. The date must be after today (Berlin) and at most 366 days ahead. Update needed has no pause date. The month follows the same range as rent payments.
+- A comment is optional, follows the Feedback text rules and is stored as text.
+- Members see only their own status. The collecting admin sees the status of every active roommate. Another admin gets no extra access.
+- A status never creates, acknowledges, cancels or changes a payment, and a payment never changes a status.
+- Rows are never deleted; setting a month back to update needed rewrites its row. A write that changes nothing writes nothing.
+- Code: `RentApi.js`. Tests: `rentApi.test.js`. Reminders read these statuses: see [Rent notifications](#rent-notifications).
 
 ## Telegram
 
 - Friday reminder: one weekly trigger, Friday 09:00 to 10:00 Berlin. The handler acts only on a Berlin Friday between 08:30 and 12:00. It names the current cleaner, overdue context and the next cleaner.
 - One delivery per reminder week. The run claims the week before sending. If Telegram confirms, the week is `sent`. A certain failure is `failed` and the week is released. An uncertain result is `unconfirmed` and is never retried automatically: check the group, and send by hand if nothing arrived.
-- Chat notifications are opt-in. They run after a new unique message is stored and outside the lock, are never retried, and a failure never affects the message. The preview goes to the Telegram group only with the household's consent.
-- Code: `Reminder.js`, `Telegram.js`, `ChatNotify.js`. Tests: `reminder.test.js`, `telegram.test.js`, `chatNotify.test.js`.
+- Code: `Reminder.js`, `Telegram.js`. Tests: `reminder.test.js`, `telegram.test.js`.
+
+## Rent notifications
+
+- Off by default. They send only when `RENT_NOTIFICATIONS_ENABLED` is `true`, and follow the same dry-run setting as the Friday reminder (DEV does not send unless `TELEGRAM_DRY_RUN` is `false`). The Friday reminder is unchanged and still goes to the household chat.
+- Every rent message goes to one person's private chat, listed per member code in `RENT_TELEGRAM_CHATS` and checked by hand. Only a positive chat ID counts. The household chat, a negative ID, a channel name and an ID listed for two people are ignored, and there is no fallback to the group. A person without a chat is not messaged.
+- Monthly reminder: one daily trigger, 09:00 to 10:00 Berlin. The run acts only between 08:30 and 12:00 Berlin, and only on the 10th, 15th, 20th, 25th and 30th of a month that has that day (there is no 30 February). A missed day is not made up.
+- Who gets it: each active roommate with a chat whose status for the current month has reminders on. That means update needed, no record, or a pause whose date has come. A pause date is the first day reminders are back. A status without a pause date stays off for the whole month, and the next month starts on again.
+- The reminder asks for a status update. It never says whether rent is paid. Reported or acknowledged payments are not read, because they do not show that the full rent is covered; only a status turns reminders off.
+- One reminder per person and reminder date. A send that certainly failed can be tried again by running the job again that day. One that may have arrived is not retried.
+- Payment messages: the collecting admin is told when a new payment is reported, and the payer when the collecting admin acknowledges it. A duplicate or repeated request sends nothing, nor does the collecting admin's own report. They name the month and, for a report, the payer; never an amount or a comment.
+- A Telegram problem never changes a payment or a status, and the answer to the person who acted is the same. Logs hold fixed codes and counts, never a token, chat ID, name, amount or comment.
+- Code: `RentNotify.js`. Tests: `rentNotify.test.js`.
 
 ## Accounts and access
 

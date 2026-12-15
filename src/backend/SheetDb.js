@@ -62,9 +62,33 @@ function updateRecord_(sheetName, id, changes) {
     return i > 0 && row[idColumn] === id;
   });
   if (index === -1) throw appError_('RECORD_NOT_FOUND', sheetName + ': no row with that ID.');
-  Object.keys(changes).forEach(function (field) {
-    table.sheet.getRange(index + 1, table.headers.indexOf(field) + 1, 1, 1).setValues([[isBlank_(changes[field]) ? '' : changes[field]]]);
+  const current = table.values[index];
+  const fields = Object.keys(changes);
+  // The row as it will be stored must itself be valid, so a half-applied or inconsistent row never reaches the Sheet.
+  const before = {};
+  const merged = {};
+  table.headers.forEach(function (header, column) {
+    before[header] = current[column];
+    merged[header] = current[column];
   });
+  fields.forEach(function (field) {
+    merged[field] = isBlank_(changes[field]) ? '' : changes[field];
+  });
+  assertRowUpdate_(sheetName, before, merged);
+  if (fields.length === 0) return;
+  // One write for the whole change, so a failure can never leave some columns changed and others not. It covers the columns
+  // from the first to the last changed one, with the unchanged ones in between written back as they are.
+  const columns = fields.map(function (field) {
+    return table.headers.indexOf(field);
+  });
+  const first = Math.min.apply(null, columns);
+  const last = Math.max.apply(null, columns);
+  const row = [];
+  for (let column = first; column <= last; column++) {
+    const field = table.headers[column];
+    row.push(fields.indexOf(field) !== -1 ? (isBlank_(changes[field]) ? '' : changes[field]) : (current[column] === undefined ? '' : current[column]));
+  }
+  table.sheet.getRange(index + 1, first + 1, 1, last - first + 1).setValues([row]);
 }
 
 /** Validates and appends a record (see SheetDb.insert). */

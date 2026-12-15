@@ -80,13 +80,13 @@ const monitoringSummary = () => ({
   environment: 'DEV',
   window: { from: '2026-01-12T13:00:00.000Z', to: '2026-01-13T13:00:00.000Z' },
   filter: { operation: '' },
-  operations_available: ['getRotationSchedule', 'listMessages', 'markCleaned'],
+  operations_available: ['getRotationSchedule', 'listVacations', 'markCleaned'],
   monitoring: { state: 'ready', code: '' },
   quality: { metrics: 'approximate', events: 'exact', events_capped: false, retention_days: 30, tracking_since: '2026-01-12T20:00:00.000Z', hours_expected: 17, hours_with_data: 14, hours_without_data: 3, unwritten_hours: 1, current_hour_partial: true, cache: 'available' },
   totals: { calls: 120, errors: 6, faults: 2, success_rate: 0.95, avg_ms: 180, max_ms: 2400 },
   operations: [
     { operation: 'getRotationSchedule', calls: 40, errors: 0, faults: 0, success_rate: 1, avg_ms: 210, max_ms: 900 },
-    { operation: 'listMessages', calls: 50, errors: 0, faults: 0, success_rate: 1, avg_ms: 90, max_ms: 400 },
+    { operation: 'listVacations', calls: 50, errors: 0, faults: 0, success_rate: 1, avg_ms: 90, max_ms: 400 },
     { operation: 'markCleaned', calls: 30, errors: 6, faults: 2, success_rate: 0.8, avg_ms: 420, max_ms: 2400 },
   ],
   members: [
@@ -131,7 +131,7 @@ const vacations = () => ({
 /** Installs the mock before the page's own scripts run. `config` is plain data, so it can cross into the browser. */
 async function installMock(page, config = {}) {
   await page.addInitScript((settings) => {
-    window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, chat: { messages: [] }, viewer: null, accounts: null, history: null, swaps: null, monitoring: null, health: null, feedback: [] }, settings);
+    window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, viewer: null, accounts: null, history: null, swaps: null, monitoring: null, health: null, feedback: [] }, settings);
     window.__calls = [];
     // `hold: true` parks every answer until the test calls window.__mock.release(), so loading states can be
     // asserted without racing a timer.
@@ -208,29 +208,6 @@ async function installMock(page, config = {}) {
                 row('Kim', 4, 15 * scale, { roommate: { roommate_id: 'id-Kim', name: 'Kim', avatar: null, active: false } })],
             };
           }
-          // House Talk: an in-memory chat. Entries are { message_id, text, created_at, author }, oldest first; the answers
-          // mark is_yours for whoever is signed in, like the server, and page by cursor, 30 at a time.
-          if (name === 'listMessages' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
-            const me = window.__mock.viewer && window.__mock.viewer.roommate_id;
-            const all = window.__mock.chat.messages.filter((m) => !m.deleted);
-            const request = args[0] || {};
-            const end = request.before ? all.findIndex((m) => m.message_id === request.before) : all.length;
-            const older = all.slice(0, end < 0 ? all.length : end);
-            const page = older.slice(-30);
-            const mine = (m) => m.author.roommate_id === me;
-            return { ok: true, messages: page.map((m) => ({ ...m, is_yours: mine(m), can_delete: mine(m) })), next_cursor: older.length > page.length ? page[0].message_id : null };
-          }
-          if (name === 'sendMessage' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
-            const me = window.__mock.viewer;
-            const message = { message_id: 'sent-' + (window.__mock.chat.messages.length + 1), text: String(args[0].text).trim(), created_at: new Date().toISOString(), author: { roommate_id: me.roommate_id, name: me.name, avatar: null, active: true } };
-            window.__mock.chat.messages.push(message);
-            return { ok: true, duplicate: false, message: { ...message, is_yours: true, can_delete: true } };
-          }
-          if (name === 'deleteMessage' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
-            const found = window.__mock.chat.messages.find((m) => m.message_id === args[0].message_id);
-            if (found) found.deleted = true;
-            return { ok: true };
-          }
           // Photos: a stored upload comes back as it was sent; anything else is a small generated JPEG, so images really render.
           if (name === 'attachCleaningPhoto' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
             window.__mock.photos[args[0].log_id] = args[0].photo;
@@ -272,6 +249,64 @@ async function installMock(page, config = {}) {
             item.status = args[0].status;
             item.resolved_at = args[0].status === 'resolved' ? new Date().toISOString() : null;
             return { ok: true, feedback: item };
+          }
+          // Rent: payments are kept per payer; a member sees their own, the collector (window.__mock.rentCollector) sees everyone's.
+          if (/^(listRentPayments|submitRentPayment|cancelRentPayment|adminAcknowledgeRentPayment)$/.test(name) && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const mock = window.__mock;
+            mock.rentPayments = mock.rentPayments || [];
+            const me = mock.viewer.roommate_id;
+            const collector = mock.rentCollector === true;
+            const shape = (row) => ({ payment_id: row.payment_id, month: row.month, amount_cents: row.amount_cents, comment: row.comment, status: row.status, created_at: row.created_at,
+              acknowledged_at: row.acknowledged_at || null, cancelled_at: row.cancelled_at || null, is_yours: row.payer.roommate_id === me,
+              can_cancel: row.payer.roommate_id === me && row.status === 'pending', can_acknowledge: collector && row.status === 'pending', payer: row.payer });
+            const fail = (code) => ({ ok: false, error: { code, message: 'x', reference: 'ref-mock' } });
+            if (name === 'listRentPayments') return { ok: true, is_collector: collector, payments: mock.rentPayments.filter((row) => collector || row.payer.roommate_id === me).map(shape) };
+            if (name === 'submitRentPayment') {
+              const { month, amount_cents, comment } = args[0];
+              const dup = mock.rentPayments.find((row) => row.payer.roommate_id === me && row.month === month && row.amount_cents === amount_cents && row.comment === (comment || '') && Date.now() - Date.parse(row.created_at) < 60000);
+              if (dup) return { ok: true, duplicate: true, payment: shape(dup) };
+              const row = { payment_id: 'pay-' + (mock.rentPayments.length + 1), month, amount_cents, comment: comment || '', status: 'pending', created_at: new Date().toISOString(), payer: { roommate_id: me, name: mock.viewer.name, avatar: null } };
+              mock.rentPayments.unshift(row);
+              return { ok: true, duplicate: false, payment: shape(row) };
+            }
+            const row = mock.rentPayments.find((item) => item.payment_id === args[0].payment_id && (collector || item.payer.roommate_id === me));
+            if (!row) return fail('RENT_NOT_FOUND');
+            if (name === 'cancelRentPayment') {
+              if (row.payer.roommate_id !== me) return fail('RENT_NOT_FOUND');
+              if (row.status === 'acknowledged') return fail('RENT_ALREADY_ACKNOWLEDGED');
+              row.status = 'cancelled';
+              row.cancelled_at = new Date().toISOString();
+              return { ok: true, payment: shape(row) };
+            }
+            if (!collector) return fail('FORBIDDEN');
+            if (row.status === 'cancelled') return fail('RENT_CANCELLED');
+            row.status = 'acknowledged';
+            row.acknowledged_at = new Date().toISOString();
+            return { ok: true, payment: shape(row) };
+          }
+          // Rent status: one per roommate and month; a member gets their own, the collector (window.__mock.rentCollector) every active roommate. "update_needed" is the default.
+          if (/^(listRentStatuses|setRentStatus)$/.test(name) && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const mock = window.__mock;
+            mock.rentStatuses = mock.rentStatuses || {};
+            mock.rentOthers = mock.rentOthers || [{ roommate_id: 'id-Sam', name: 'Sam' }];
+            const request = args[0];
+            const me = mock.viewer.roommate_id;
+            const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+            const shapeStatus = (person, month) => {
+              const row = mock.rentStatuses[person.roommate_id + '|' + month] || { status: 'update_needed', pause_until: null, comment: '', updated_at: null };
+              return { month, status: row.status, pause_until: row.pause_until, comment: row.comment, updated_at: row.updated_at, is_yours: person.roommate_id === me, member: { roommate_id: person.roommate_id, name: person.name, avatar: null } };
+            };
+            const fail = (code) => ({ ok: false, error: { code, message: 'x', reference: 'ref-mock' } });
+            const self = { roommate_id: me, name: mock.viewer.name };
+            if (name === 'listRentStatuses') {
+              const people = mock.rentCollector === true ? [self, ...mock.rentOthers] : [self];
+              return { ok: true, is_collector: mock.rentCollector === true, month: request.month, statuses: people.map((person) => shapeStatus(person, request.month)) };
+            }
+            if (!['later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled', 'update_needed'].includes(request.status)) return fail('RENT_STATUS_INVALID');
+            const limit = new Date(Date.parse(today) + 366 * 86400000).toISOString().slice(0, 10);
+            if (request.pause_until && (request.status === 'update_needed' || request.pause_until <= today || request.pause_until > limit)) return fail('RENT_PAUSE_INVALID');
+            mock.rentStatuses[me + '|' + request.month] = { status: request.status, pause_until: request.pause_until || null, comment: (request.comment || '').trim(), updated_at: new Date().toISOString() };
+            return { ok: true, rent_status: shapeStatus(self, request.month) };
           }
           if (name === 'adminListAccounts') return window.__mock.accounts;
           if (name === 'listSwaps' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) return window.__mock.swaps;

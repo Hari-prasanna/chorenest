@@ -22,7 +22,7 @@ const browserCallable = () => backendFiles().flatMap((file) => declared(fs.readF
 
 // Public on purpose: the page itself, sign-in (its own checks are in authApi.test.js), password recovery (its own checks
 // are in passwordRecovery.test.js) and the trigger entry point.
-const PUBLIC = ['doGet', 'signIn', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'runFridayReminder'];
+const PUBLIC = ['doGet', 'signIn', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'runFridayReminder', 'runRentReminder'];
 
 const HOUSEHOLD = {
   getRotationSchedule: () => ({}),
@@ -33,11 +33,13 @@ const HOUSEHOLD = {
   getLeaderboard: () => ({ period: 'all' }),
   attachCleaningPhoto: () => ({ log_id: ID, photo: '/9j/2Q==' }),
   getCleaningPhoto: () => ({ log_id: ID }),
-  sendMessage: () => ({ text: 'Hello house' }),
-  listMessages: () => ({}),
-  deleteMessage: () => ({ message_id: ID }),
   submitFeedback: () => ({ category: 'bug', message: 'Something is stuck', page: 'schedule', app_version: '1.1.0-dev' }),
   deleteCleaningPhoto: () => ({ log_id: ID }),
+  submitRentPayment: () => ({ month: '2026-01', amount_cents: 45000 }),
+  listRentPayments: () => ({}),
+  cancelRentPayment: () => ({ payment_id: ID }),
+  listRentStatuses: () => ({ month: '2026-01' }),
+  setRentStatus: () => ({ month: '2026-01', status: 'rent_handled' }),
   getMemberProfile: () => ({ roommate_id: SAM }),
   setMyAvatar: () => ({ avatar: 'sun' }),
   markCleaned: () => ({ rotation_id: ID, due_at: '2026-01-18T23:00:00.000Z' }),
@@ -65,6 +67,7 @@ const ADMIN = {
   adminChangeRole: () => ({ roommate_id: SAM, role: 'ADMIN' }),
   adminListFeedback: () => ({}),
   adminSetFeedbackStatus: () => ({ feedback_id: ID, status: 'resolved' }),
+  adminAcknowledgeRentPayment: () => ({ payment_id: ID }),
 };
 
 // Functions that deliberately accept a session that must still change its password, or that only end the caller's own.
@@ -191,6 +194,7 @@ test('the reminder entry point refuses fabricated trigger events without a trigg
   const before = spreadsheet.snapshot();
   for (const event of [undefined, null, {}, { triggerUid: 'guess' }]) {
     assert.deepEqual(plain(project.get('runFridayReminder')(event)), { ok: false, error: 'NOT_A_TRIGGER' });
+    assert.deepEqual(plain(project.get('runRentReminder')(event)), { ok: false, error: 'NOT_A_TRIGGER' });
   }
   assert.equal(spreadsheet.snapshot(), before);
 });

@@ -38,9 +38,14 @@ Google Apps Script backend in `src/backend/`, an HtmlService frontend in `src/fr
 
 ## Testing
 
-- Run the tests for the code you changed, for example `node --test test/<file>.test.js`. Run `npm test` for cross-cutting changes and before a release, and `npm run test:e2e` when the frontend changed.
-- Reuse earlier passing results for unchanged code. Playwright uses a mocked backend and says nothing about Google services. Say which checks were automated and which still need a live check.
-- Frontend rules enforced by tests: no decorative emoji in `src/frontend` and colours only from the theme tokens (`frontend.test.js`).
+- During development, run only targeted tests for the changed code.
+- For frontend changes, run relevant frontend and Playwright tests only.
+- Run the full `npm test` and `npm run test:e2e` suites once at the final release checkpoint, or when explicitly requested.
+- Reuse passing results for unchanged code. Never rerun successful tests without a reason.
+- Run long tests in the background. Avoid repeated status polling.
+- Never weaken or skip tests to hide defects.
+- Playwright uses a mocked backend. Distinguish automated results from live Google service verification.
+- Frontend rules: no decorative emojis and colours only from theme tokens.
 
 ## Documentation
 

@@ -41,10 +41,11 @@ test('the template holds every guarded tool as a one-purpose wrapper and nothing
   assert.deepEqual(TOOLS_SOURCE.match(/^function \w+/gm), [
     'function setupDatabaseLogged', 'function diagnoseDatabaseLogged', 'function setupPhotoFolderLogged', 'function onboardRoommateLogged',
     'function createAccountLogged', 'function resetAccountPasswordLogged', 'function resolveOverdueTurnLogged',
-    'function previewFridayReminderLogged', 'function installFridayReminderLogged', 'function removeFridayReminderLogged', 'function mailCheckLogged',
+    'function previewFridayReminderLogged', 'function installFridayReminderLogged', 'function removeFridayReminderLogged',
+    'function previewRentReminderLogged', 'function installRentReminderLogged', 'function removeRentReminderLogged', 'function mailCheckLogged',
   ]);
   for (const helper of ['setupDatabase_', 'diagnoseDatabase_', 'setupPhotoFolder_', 'onboardRoommate_', 'createAccount_', 'resetAccountPassword_',
-    'resolveOverdueTurn_', 'previewFridayReminder_', 'installFridayReminder_', 'removeFridayReminder_', 'assertMaintenanceAllowed_']) {
+    'resolveOverdueTurn_', 'previewFridayReminder_', 'installFridayReminder_', 'removeFridayReminder_', 'previewRentReminder_', 'installRentReminder_', 'removeRentReminder_', 'assertMaintenanceAllowed_']) {
     assert.match(TOOLS_SOURCE, new RegExp(`\\b${helper}\\(\\)`), helper);
   }
   assert.doesNotMatch(TOOLS_SOURCE, /sendTelegramMessage_|sendFridayReminder_|MailApp\.sendEmail|UrlFetchApp|SpreadsheetApp|PropertiesService/, 'no tool sends anything or reaches a service itself');

@@ -53,7 +53,7 @@ test('every category and page is accepted, and a message that looks like a formu
   let step = 0;
   const later = () => server(spreadsheet, new Date(NOW.getTime() + ++step * 11 * 60 * 1000)); // clear of the rate limit
   for (const category of ['bug', 'performance', 'suggestion', 'other']) assert.equal(submit(later(), SAM, report({ category, message: `Note ${category}` })).ok, true, category);
-  for (const page of ['schedule', 'plans', 'history', 'chat', 'admin']) assert.equal(submit(later(), ALEX, report({ page, message: `On ${page}` })).ok, true, page);
+  for (const page of ['schedule', 'plans', 'history', 'chat', 'rent', 'admin']) assert.equal(submit(later(), ALEX, report({ page, message: `On ${page}` })).ok, true, page);
   assert.equal(submit(later(), ALEX, report({ message: '=HYPERLINK("http://example.com")' })).ok, true);
   assert.equal(rows(spreadsheet).at(-1).message, PREFIX + '=HYPERLINK("http://example.com")');
 });

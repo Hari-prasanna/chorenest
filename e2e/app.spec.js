@@ -4,7 +4,7 @@ const { person } = require('./support/mock');
 
 // Signed in as Hari, whose turn is current in the mocked schedule.
 const HARI = 'Hari';
-const TABS = ['schedule', 'plans', 'history'];
+const TABS = ['schedule', 'plans', 'history', 'rent'];
 // A loaded page has asked for the schedule, then once for the household vacations.
 const LOADED = ['getRotationSchedule', 'listVacations'];
 const callNames = async (page) => (await calls(page)).map((call) => call.name);
@@ -1476,167 +1476,14 @@ test.describe('app shell fits the viewport', () => {
   });
 });
 
-test.describe('House Talk', () => {
-  const author = (name) => ({ roommate_id: 'id-' + name, name, avatar: null, active: true });
-  // 45 messages, oldest first: the first 20 yesterday, the rest today, Jijo and Hari taking turns in pairs.
-  const conversation = () => Array.from({ length: 45 }, (_, i) => ({
-    message_id: 'm-' + String(i + 1).padStart(2, '0'), text: 'message ' + (i + 1), author: author(Math.floor(i / 2) % 2 ? 'Hari' : 'Jijo'),
-    created_at: new Date(Date.now() - (i < 20 ? 24 * 36e5 + (20 - i) * 6e4 : (45 - i) * 6e4)).toISOString(),
-  }));
-  const chatTab = (page) => tab(page, 'chat');
-  const list = (page) => panel(page, 'chat').locator('.chat-list');
-
-  test('Chat loads the latest 30 at the bottom, loads older messages without moving what you read, sends and deletes with confirmation', async ({ page }, testInfo) => {
-    const { problems } = await openApp(page, { as: HARI, chat: { messages: conversation() } });
-    await chatTab(page).click();
-    await expect(panel(page, 'chat').getByRole('heading', { name: 'House Talk' })).toBeVisible();
-    await expect(list(page).locator('.chat-msg')).toHaveCount(30);
-    await expect(list(page).locator('.chat-text').last()).toHaveText('message 45');
-    expect(await list(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight), 'the newest message is in view').toBeLessThanOrEqual(2);
-    await expect(list(page).locator('.chat-day'), 'the latest 30 reach back into yesterday').toHaveText(['Yesterday', 'Today']);
-    expect(await calls(page, 'listMessages')).toHaveLength(1);
-    await expectHealthyLayout(page, 'chat');
-    await shot(page, testInfo, 'chat');
-
-    // Older messages: the message you were looking at stays exactly where it was on the screen.
-    await list(page).evaluate((el) => { el.scrollTop = 0; });
-    const firstLoaded = list(page).locator('li[data-message-id="m-16"]');
-    const before = (await firstLoaded.boundingBox()).y;
-    await list(page).getByRole('button', { name: 'Load older messages' }).click();
-    await expect(list(page).locator('.chat-msg')).toHaveCount(45);
-    await expect(list(page).locator('.chat-day')).toHaveText(['Yesterday', 'Today']);
-    await expect(list(page).getByText('The start of the conversation')).toBeVisible();
-    const after = (await firstLoaded.boundingBox()).y;
-    expect(Math.abs(after - before), 'the position did not jump').toBeLessThanOrEqual(2);
-    expect((await calls(page, 'listMessages')).map((call) => call.args[0].before ?? null)).toEqual([null, 'm-16']);
-
-    // Send: markup is shown as text, the box empties, the message is in view.
-    await list(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    const input = panel(page, 'chat').getByLabel('Message the house');
-    await input.fill('Hi <b>house</b> & co');
-    await panel(page, 'chat').getByRole('button', { name: 'Send message' }).click();
-    await expect(list(page).locator('.chat-text').last()).toHaveText('Hi <b>house</b> & co');
-    await expect(list(page).locator('.chat-text b')).toHaveCount(0);
-    await expect(input).toHaveValue('');
-    expect((await calls(page, 'sendMessage')).map((call) => call.args)).toEqual([[{ token: 'token-Hari', text: 'Hi <b>house</b> & co' }]]);
-
-    // Delete: only your own, after confirmation.
-    const mine = list(page).locator('.chat-msg.is-mine').last();
-    const target = await mine.getByRole('button', { name: 'Delete message' }).boundingBox();
-    expect(target.width, 'the delete target is at least 44 px').toBeGreaterThanOrEqual(44);
-    expect(target.height).toBeGreaterThanOrEqual(44);
-    await mine.getByRole('button', { name: 'Delete message' }).click();
-    await expect(mine.getByRole('button', { name: 'Keep it' })).toBeFocused();
-    await mine.getByRole('button', { name: 'Keep it' }).click();
-    await expect(list(page).locator('.chat-text').last()).toHaveText('Hi <b>house</b> & co');
-    await mine.getByRole('button', { name: 'Delete message' }).click();
-    await mine.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect(list(page).locator('.chat-text').last()).toHaveText('message 45');
-    expect((await calls(page, 'deleteMessage')).map((call) => call.args)).toHaveLength(1);
-    await expect(list(page).locator('.chat-msg:not(.is-mine) [data-action="chat-delete"]')).toHaveCount(0);
-    expect(problems).toEqual([]);
-  });
-
-  test('the composer stays reachable and the page does not scroll when the screen is short, as with a phone keyboard open', async ({ page }, testInfo) => {
-    const { problems } = await openApp(page, { as: HARI, chat: { messages: conversation() } });
-    await chatTab(page).click();
-    await expect(list(page).locator('.chat-msg')).toHaveCount(30);
-    const input = panel(page, 'chat').getByLabel('Message the house');
-    const phone = page.viewportSize().width < 760;
-    if (phone) {
-      // A phone keyboard shrinks the VISUAL viewport and leaves the layout viewport alone: say so to the page, exactly as
-      // the browser would, and let the app's own keyboard handling react.
-      await page.evaluate(() => {
-        Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => window.innerHeight - 300 });
-        window.visualViewport.dispatchEvent(new Event('resize'));
-      });
-      await expect(page.locator('html')).toHaveAttribute('data-keyboard', 'open');
-      await expect(page.locator('#tabs'), 'the section bar makes room').toBeHidden();
-    } else {
-      await page.setViewportSize({ width: page.viewportSize().width, height: 520 }); // a short window stands in for it
-    }
-    await input.focus();
-    await input.fill('line one\nline two\nline three');
-    const report = await page.evaluate(() => {
-      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
-      const doc = document.documentElement;
-      const send = box('#chat-send');
-      const field = box('#chat-input');
-      const scroller = document.getElementById('chat-list');
-      const visible = document.body.getBoundingClientRect().height; // the shell: what the keyboard leaves
-      return {
-        visible,
-        sendInside: send.top >= 0 && send.bottom <= visible + 1, fieldInside: field.top >= 0 && field.bottom <= visible + 1,
-        listHeight: Math.round(scroller.getBoundingClientRect().height), docScrolls: doc.scrollHeight > doc.clientHeight || doc.scrollWidth > doc.clientWidth,
-        fieldHeight: Math.round(field.height),
-      };
-    });
-    expect(report.sendInside, 'Send is on screen').toBe(true);
-    expect(report.fieldInside, 'the text box is on screen').toBe(true);
-    expect(report.docScrolls, 'the document never scrolls').toBe(false);
-    if (phone) expect(report.visible, 'the shell shrank to the visible area').toBeLessThan(page.viewportSize().height - 250);
-    expect(report.listHeight, 'some messages remain visible above it').toBeGreaterThan(40);
-    expect(report.fieldHeight, 'the box grows for several lines, within a limit').toBeLessThanOrEqual(150);
-    await shot(page, testInfo, 'chat-short');
-    await panel(page, 'chat').getByRole('button', { name: 'Send message' }).click();
-    await expect(list(page).locator('.chat-text').last()).toContainText('line three');
-    expect(problems).toEqual([]);
-  });
-
-  test('a failed send keeps the text and says why, and a send can be repeated', async ({ page }) => {
-    const { problems } = await openApp(page, { as: HARI, chat: { messages: conversation().slice(-5) }, responses: { sendMessage: { ok: false, error: { code: 'MESSAGE_RATE_LIMITED', message: 'Secret detail' } } } });
-    await chatTab(page).click();
-    const input = panel(page, 'chat').getByLabel('Message the house');
-    await input.fill('Please keep me');
-    await panel(page, 'chat').getByRole('button', { name: 'Send message' }).click();
-    await expect(panel(page, 'chat').getByRole('alert')).toContainText('very quickly');
-    await expect(page.locator('body')).not.toContainText('Secret detail');
-    await expect(input).toHaveValue('Please keep me');
-    await page.evaluate(() => {
-      delete window.__mock.responses.sendMessage;
-    });
-    await panel(page, 'chat').getByRole('button', { name: 'Send message' }).click();
-    await expect(input).toHaveValue('');
-    await expect(list(page).locator('.chat-text').last()).toHaveText('Please keep me');
-    expect(problems).toEqual([]);
-  });
-
-  test('the chat refreshes every 30 seconds while Chat is in front, and not once you leave it', async ({ page }) => {
-    await page.clock.install({ time: new Date() });
-    const { problems } = await openApp(page, { as: HARI, chat: { messages: conversation().slice(-3) } });
-    await chatTab(page).click();
-    await expect(list(page).locator('.chat-msg')).toHaveCount(3);
-    expect(await calls(page, 'listMessages')).toHaveLength(1);
-
-    await page.evaluate(() => {
-      window.__mock.chat.messages.push({ message_id: 'm-new', text: 'arrived while you looked', created_at: new Date().toISOString(), author: { roommate_id: 'id-Jijo', name: 'Jijo', avatar: null, active: true } });
-    });
-    await page.clock.fastForward(31000);
-    await expect(list(page).locator('.chat-text').last()).toHaveText('arrived while you looked');
-    expect(await calls(page, 'listMessages')).toHaveLength(2);
-
-    await tab(page, 'history').click();
-    const seen = (await calls(page, 'listMessages')).length;
-    await page.clock.fastForward(95000);
-    expect(await calls(page, 'listMessages'), 'no refresh while Chat is not in front').toHaveLength(seen);
-    expect(problems).toEqual([]);
-  });
-});
-
 test.describe('illustrated avatars', () => {
-  const author = (name) => ({ roommate_id: 'id-' + name, name, avatar: null, active: true });
-  const talk = [
-    { message_id: 'a1', text: 'Bins tonight', author: author('Jijo'), created_at: new Date(Date.now() - 5 * 6e4).toISOString() },
-    { message_id: 'a2', text: 'On it', author: author('Hari'), created_at: new Date(Date.now() - 4 * 6e4).toISOString() },
-  ];
-
-  test('a picked person is drawn the same way in Schedule, Profile, Leaderboard and Chat; older picks and initials still work; nothing is requested from outside', async ({ page }, testInfo) => {
+  test('a picked person is drawn the same way in Schedule, Profile and Leaderboard; older picks and initials still work; nothing is requested from outside', async ({ page }, testInfo) => {
     const outside = [];
     page.on('request', (request) => {
       const url = new URL(request.url());
       if (!['127.0.0.1', 'localhost'].includes(url.hostname) && url.protocol.startsWith('http')) outside.push(request.url());
     });
-    const { problems } = await openApp(page, { as: HARI, avatars: { 'id-Hari': 'fatima', 'id-Jijo': 'ben', 'id-Arun': 'sun' }, chat: { messages: talk } });
+    const { problems } = await openApp(page, { as: HARI, avatars: { 'id-Hari': 'fatima', 'id-Jijo': 'ben', 'id-Arun': 'sun' } });
     await expect(page.locator('#profile-button .avatar-art svg')).toHaveCount(1);
     const cards = page.locator('.member-card');
     await expect(cards.locator('.avatar-art svg')).toHaveCount(2); // Jijo and Hari are people; Arun keeps his older symbol
@@ -1649,12 +1496,6 @@ test.describe('illustrated avatars', () => {
     await expect(panel(page, 'history').locator('.avatar-art svg').first()).toBeVisible();
     await expectHealthyLayout(page, 'leaderboard with people');
     await shot(page, testInfo, 'people-leaderboard');
-
-    await tab(page, 'chat').click();
-    await expect(panel(page, 'chat').locator('.chat-msg')).toHaveCount(2);
-    await expect(panel(page, 'chat').locator('.avatar-art svg')).toHaveCount(1); // Jijo's, beside his message
-    await expectHealthyLayout(page, 'chat with people');
-    await shot(page, testInfo, 'people-chat');
 
     // The picker offers fourteen people and the older symbols; one tap sends just the id.
     await tab(page, 'schedule').click();
@@ -1669,58 +1510,6 @@ test.describe('illustrated avatars', () => {
     expect((await calls(page, 'setMyAvatar')).map((call) => call.args)).toEqual([[{ token: 'token-Hari', avatar: 'ana' }]]);
     expect(outside, 'no request leaves the app').toEqual([]);
     expect(await page.locator('img').count(), 'no image elements: everything is inline SVG').toBe(0);
-    expect(problems).toEqual([]);
-  });
-});
-
-test.describe('chat emoji', () => {
-  const author = (name) => ({ roommate_id: 'id-' + name, name, avatar: null, active: true });
-  const talk = [{ message_id: 'e1', text: 'Hello', author: author('Jijo'), created_at: new Date(Date.now() - 5 * 6e4).toISOString() }];
-  const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
-  const heart = '\u2764\uFE0F';
-
-  test('the picker inserts at the cursor without losing focus, a phone keyboard emoji is sent whole, and nothing else on the page has emoji', async ({ page }, testInfo) => {
-    const { problems } = await openApp(page, { as: HARI, chat: { messages: talk } });
-    expect(await page.evaluate(() => /\p{Extended_Pictographic}/u.test(document.body.innerText)), 'no emoji anywhere before the picker is opened').toBe(false);
-    await tab(page, 'chat').click();
-    const chat = panel(page, 'chat');
-    const input = chat.getByLabel('Message the house');
-    const toggle = chat.getByRole('button', { name: 'Emoji' });
-    await expect(chat.locator('#chat-emoji')).toBeHidden();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-
-    await input.fill('Hello world');
-    await input.evaluate((el) => { el.focus(); el.setSelectionRange(5, 5); });
-    await toggle.click();
-    await expect(chat.locator('#chat-emoji')).toBeVisible();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(input, 'the box keeps focus (and a phone keeps its keyboard)').toBeFocused();
-    const choices = chat.locator('.emoji-choice');
-    expect(await choices.count()).toBe(47);
-    await choices.filter({ hasText: '\u{1F44D}' }).first().click();
-    await expect(input).toHaveValue('Hello\u{1F44D} world');
-    await expect(input).toBeFocused();
-    expect(await input.evaluate((el) => el.selectionStart), 'the cursor sits after the emoji').toBe(7);
-    await choices.filter({ hasText: heart }).first().click();
-    await expect(input).toHaveValue('Hello\u{1F44D}' + heart + ' world');
-    await expectHealthyLayout(page, 'chat with the emoji picker');
-    await shot(page, testInfo, 'chat-emoji');
-
-    // The native keyboard types a joined sequence; it is sent exactly as it is.
-    await input.fill('Dinner ' + family);
-    await chat.getByRole('button', { name: 'Send message' }).click();
-    await expect(chat.locator('.chat-text').last()).toHaveText('Dinner ' + family);
-    await expect(chat.locator('#chat-emoji'), 'sending closes the picker').toBeHidden();
-    await expect(input).toHaveValue('');
-    expect((await calls(page, 'sendMessage')).map((call) => call.args[0].text)).toEqual(['Dinner ' + family]);
-
-    // Escape closes it and keeps the text.
-    await input.fill('draft');
-    await toggle.click();
-    await expect(chat.locator('#chat-emoji')).toBeVisible();
-    await input.press('Escape');
-    await expect(chat.locator('#chat-emoji')).toBeHidden();
-    await expect(input).toHaveValue('draft');
     expect(problems).toEqual([]);
   });
 });
@@ -1935,7 +1724,7 @@ test.describe('feedback', () => {
         await tab(page, 'schedule').click();
         await expect(scroll).toHaveJSProperty('scrollTop', offset);
       }
-      for (const name of ['plans', 'history', 'schedule', 'chat']) {
+      for (const name of ['plans', 'history', 'schedule']) {
         await tab(page, name).click();
         await expect(scroll).toHaveJSProperty('scrollTop', 0);
         if (name === 'plans') {
@@ -1960,22 +1749,6 @@ test.describe('feedback', () => {
       expect(problems).toEqual([]);
     });
   }
-
-  test('Chat keeps a quiet feedback action in the heading clear of the composer', async ({ page }) => {
-    const { problems } = await openApp(page, { as: HARI });
-    await expect(page.locator('#current-turn')).toBeVisible();
-    await tab(page, 'chat').click();
-    const inline = page.locator('#panel-chat').getByRole('button', { name: 'Feedback' });
-    await expect(inline).toBeVisible();
-    expect((await inline.boundingBox()).height).toBeGreaterThanOrEqual(44);
-    await expectHealthyLayout(page, 'chat with feedback');
-    await inline.click();
-    await expect(page.locator('#feedback-dialog')).toBeVisible();
-    await expect(page.locator('#feedback-dialog')).toContainText('Sent with the page (Chat)');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#feedback-dialog')).toBeHidden();
-    expect(problems).toEqual([]);
-  });
 
   test('sending: pick a category, write, send; the page and version go with it; empty text is refused; a repeat is safe', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: 'Jijo' });
@@ -2105,7 +1878,7 @@ test.describe('help and welcome', () => {
     for (const theme of ['dark', 'light']) {
       if ((await page.locator('html').getAttribute('data-theme')) !== theme) await page.locator('#theme-toggle').click();
       await openHelp(page);
-      await expect(help(page).locator('summary')).toHaveText(['Schedule', 'Cleaning', 'Plans', 'History', 'Leaderboard', 'House Talk', 'Profile', 'Feedback']);
+      await expect(help(page).locator('summary')).toHaveText(['Schedule', 'Cleaning', 'Plans', 'History', 'Leaderboard', 'Rent', 'Profile', 'Feedback']);
       for (const summary of await help(page).locator('summary').all()) expect((await summary.boundingBox()).height).toBeGreaterThanOrEqual(44);
       await expect(help(page).locator('details[open]')).toHaveCount(0);
       const topic = help(page).locator('details').nth(2);
@@ -2277,5 +2050,202 @@ test.describe('my weekend', () => {
     }));
     expect(report.overflow).toBeLessThanOrEqual(0);
     expect(report.clipped).toBe(0); // the header is tracked separately: its DEV badge overlaps the theme button at 200%
+  });
+});
+
+test.describe('rent', () => {
+  const thisMonth = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit' }).format(new Date());
+  const row = (n, extra = {}) => ({
+    payment_id: `seed-${n}`, month: thisMonth(), amount_cents: 45000, comment: '', status: 'pending', created_at: new Date(Date.now() - 3600000).toISOString(),
+    payer: { roommate_id: 'id-Hari', name: 'Hari', avatar: null }, ...extra,
+  });
+  const sam = { roommate_id: 'id-Sam', name: 'Sam', avatar: null };
+  const rentNames = async (page) => (await callNames(page)).filter((name) => /RentPayment/.test(name));
+
+  test('Rent is the fourth tab, loads once on its first visit and never polls', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: HARI, rentPayments: [row(1, { amount_cents: 45050, comment: 'March share' }), row(2, { amount_cents: 12000, status: 'acknowledged', acknowledged_at: new Date().toISOString() })] });
+    await expect(page.locator('.tab')).toHaveText(['Schedule', 'Plans', 'History', 'Rent']);
+    await tab(page, 'rent').click();
+    await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€120.00', '€450.50']);
+    await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(2);
+    await expect(panel(page, 'rent')).toContainText('March share');
+    await expect(panel(page, 'rent').locator('.segmented')).toHaveCount(0);
+    expect((await calls(page, 'listRentPayments'))[0].args[0]).toEqual({ token: 'token-Hari' });
+    await expectHealthyLayout(page, 'rent');
+    await shot(page, testInfo, 'rent');
+    await panel(page, 'rent').locator('#rent-prev').click();
+    await panel(page, 'rent').locator('#rent-next').click();
+    await tab(page, 'schedule').click();
+    await tab(page, 'rent').click();
+    await page.waitForTimeout(1200);
+    expect(await rentNames(page), 'one request in total').toEqual(['listRentPayments']);
+    expect(problems).toEqual([]);
+  });
+
+  test('a payment is sent with whole cents, shows as pending and can be cancelled', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: HARI });
+    await tab(page, 'rent').click();
+    await expect(panel(page, 'rent')).toContainText('No payments for');
+    const form = panel(page, 'rent').locator('form');
+    await form.locator('#rent-amount').fill('450,50');
+    await form.locator('#rent-comment').fill('Rent share');
+    await form.getByRole('button', { name: 'Send payment' }).click();
+    await expect(panel(page, 'rent').locator('[role="status"]')).toContainText('Payment sent');
+    await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(1);
+    await expect(panel(page, 'rent').locator('.rent-item')).toContainText('€450.50');
+    await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText('Pending');
+    await expect(panel(page, 'rent').locator('#rent-amount')).toHaveValue('');
+    expect((await calls(page, 'submitRentPayment'))[0].args[0]).toMatchObject({ token: 'token-Hari', amount_cents: 45050, comment: 'Rent share' });
+    await expectHealthyLayout(page, 'rent after sending');
+    await shot(page, testInfo, 'rent-sent');
+
+    await panel(page, 'rent').getByRole('button', { name: /Cancel payment of €450\.50/ }).click();
+    await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText('Cancelled');
+    await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€0.00', '€0.00']);
+    await expect(panel(page, 'rent').getByRole('button', { name: /Cancel payment/ })).toHaveCount(0);
+    expect(await rentNames(page)).toEqual(['listRentPayments', 'submitRentPayment', 'cancelRentPayment']);
+    expect(problems).toEqual([]);
+  });
+
+  test('a wrong amount is explained and the draft stays', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI });
+    await tab(page, 'rent').click();
+    await panel(page, 'rent').locator('#rent-amount').fill('12.345');
+    await panel(page, 'rent').locator('#rent-comment').fill('keep me');
+    await panel(page, 'rent').getByRole('button', { name: 'Send payment' }).click();
+    await expect(panel(page, 'rent').locator('.form-error')).toContainText('Enter an amount from 0.01 to 10,000.00 euros');
+    await expect(panel(page, 'rent').locator('#rent-amount')).toBeFocused();
+    await expect(panel(page, 'rent').locator('#rent-amount')).toHaveValue('12.345');
+    await expect(panel(page, 'rent').locator('#rent-comment')).toHaveValue('keep me');
+    expect(await rentNames(page), 'nothing was sent').toEqual(['listRentPayments']);
+    expect(problems).toEqual([]);
+  });
+
+  test('a member never sees other payments or an inbox', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI, rentPayments: [row(1), row(2, { payer: sam, amount_cents: 31337 })] });
+    await tab(page, 'rent').click();
+    await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(1);
+    await expect(panel(page, 'rent')).not.toContainText('313.37');
+    await expect(panel(page, 'rent')).not.toContainText('Inbox');
+    expect(problems).toEqual([]);
+  });
+
+  test('the collecting admin acknowledges from the inbox after a confirmation step', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: HARI, rentCollector: true, rentPayments: [row(1, { payer: sam, amount_cents: 52000, comment: 'Rent <b>March</b>' }), row(2, { payer: sam, amount_cents: 1000, status: 'acknowledged', acknowledged_at: new Date().toISOString() })] });
+    await tab(page, 'rent').click();
+    await expect(panel(page, 'rent').locator('.segment')).toHaveText(['My rent', 'Inbox (1)', 'Status']);
+    await expect(panel(page, 'rent')).not.toContainText('Sam');
+    await panel(page, 'rent').locator('.segment', { hasText: 'Inbox' }).click();
+    await expect(panel(page, 'rent').locator('#rent-inbox-title, .rent-heading').first()).toContainText('1 payment waiting, €520.00 in total');
+    await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(1);
+    await expect(panel(page, 'rent')).toContainText('Rent <b>March</b>');
+    await expectHealthyLayout(page, 'rent inbox');
+    await shot(page, testInfo, 'rent-inbox');
+
+    await panel(page, 'rent').getByRole('button', { name: /Acknowledge payment of €520\.00 from Sam/ }).click();
+    await expect(panel(page, 'rent')).toContainText('An acknowledged payment can’t be changed');
+    expect(await rentNames(page), 'the first tap only asks').toEqual(['listRentPayments']);
+    await expect(panel(page, 'rent').getByRole('button', { name: 'Confirm receipt' })).toBeFocused();
+    await panel(page, 'rent').getByRole('button', { name: 'Confirm receipt' }).click();
+    await expect(panel(page, 'rent')).toContainText('Payment acknowledged.');
+    await expect(panel(page, 'rent')).toContainText('Nothing is waiting');
+    await expect(panel(page, 'rent').locator('.segment').nth(1)).toHaveText('Inbox');
+    expect(await rentNames(page)).toEqual(['listRentPayments', 'adminAcknowledgeRentPayment']);
+    expect(problems).toEqual([]);
+  });
+
+  const inDays = (days) => new Date(Date.now() + days * 86400000).toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
+  const statusNames = async (page) => (await callNames(page)).filter((name) => /RentStatus/.test(name));
+
+  for (const theme of ['light', 'dark']) {
+    test(`a member updates the rent status, pauses until a date and resumes (${theme})`, async ({ page }, testInfo) => {
+      const { problems } = await openApp(page, { as: HARI, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': theme } });
+      await tab(page, 'rent').click();
+      const card = panel(page, 'rent').locator('.rent-status');
+      await expect(card).toContainText('Update needed');
+      await expect(card).toContainText('Reminders on');
+      await expect(card).toContainText('It does not record a payment.');
+      await expect(card.getByRole('button', { name: 'Resume reminders' })).toHaveCount(0);
+      expect(await statusNames(page), 'asked for after the payments, once').toEqual(['listRentStatuses']);
+
+      await card.getByRole('button', { name: 'Update rent status' }).click();
+      await expect(card.getByRole('button', { name: 'Later arrangement' })).toBeFocused();
+      await expect(card.locator('.chip')).toHaveText(['Later arrangement', 'Personal circumstances', 'Settling with the landlord', 'Rent handled']);
+      await card.getByRole('button', { name: 'Later arrangement' }).click();
+      await card.getByRole('button', { name: 'Until a date' }).click();
+      const date = inDays(10);
+      await card.locator('#rent-status-date').fill(date);
+      await card.locator('#rent-status-comment').fill('Paying on the 28th');
+      for (const control of await card.locator('button, input').all()) expect((await control.boundingBox()).height, 'a touch target of at least 44px').toBeGreaterThanOrEqual(43.5);
+      await expectHealthyLayout(page, `rent status form ${theme}`);
+      await shot(page, testInfo, `rent-status-form-${theme}`);
+
+      await card.getByRole('button', { name: 'Save status' }).click();
+      await expect(card).toContainText('Status saved.');
+      await expect(card).toContainText('Later arrangement');
+      await expect(card).toContainText('Reminders paused until');
+      await expect(card).toContainText('Paying on the 28th');
+      await expect(card.getByRole('button', { name: 'Update rent status' })).toBeFocused();
+      const sent = (await calls(page, 'setRentStatus'))[0].args[0];
+      expect(sent).toMatchObject({ token: 'token-Hari', status: 'later_arrangement', pause_until: date, comment: 'Paying on the 28th' });
+      expect(Object.keys(sent).sort(), 'no roommate id').toEqual(['comment', 'month', 'pause_until', 'status', 'token']);
+      await expectHealthyLayout(page, `rent status saved ${theme}`);
+      await shot(page, testInfo, `rent-status-saved-${theme}`);
+
+      await card.getByRole('button', { name: 'Resume reminders' }).click();
+      await expect(card).toContainText('Reminders are on again.');
+      await expect(card).toContainText('Update needed');
+      expect(await rentNames(page), 'a status never touches payments').toEqual(['listRentPayments']);
+      expect(problems).toEqual([]);
+    });
+  }
+
+  test('a failed status save keeps the form and the next load shows what is stored', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI, responses: { setRentStatus: { __network: true } } });
+    await tab(page, 'rent').click();
+    const card = panel(page, 'rent').locator('.rent-status');
+    await card.getByRole('button', { name: 'Update rent status' }).click();
+    await card.getByRole('button', { name: 'Rent handled' }).click();
+    await card.locator('#rent-status-comment').fill('keep me');
+    await card.getByRole('button', { name: 'Save status' }).click();
+    await expect(card.locator('.form-error')).toContainText('We couldn’t confirm that was saved');
+    await expect(card.locator('#rent-status-comment')).toHaveValue('keep me');
+    await expect(card.getByRole('button', { name: 'Rent handled' })).toHaveAttribute('aria-pressed', 'true');
+    expect(problems).toEqual([]);
+  });
+
+  test('the collecting admin sees each roommate’s status with pause dates and comments, and cannot acknowledge from there', async ({ page }, testInfo) => {
+    const month = thisMonth();
+    const { problems } = await openApp(page, {
+      as: HARI, rentCollector: true, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': 'dark' }, rentPayments: [row(1, { payer: sam })],
+      rentStatuses: { ['id-Sam|' + month]: { status: 'later_arrangement', pause_until: inDays(20), comment: 'Paying <b>later</b>', updated_at: new Date().toISOString() } },
+    });
+    await tab(page, 'rent').click();
+    await panel(page, 'rent').locator('.segment', { hasText: 'Status' }).click();
+    const items = panel(page, 'rent').locator('.rent-item');
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toContainText('Update needed');
+    await expect(items.nth(1)).toContainText('Sam');
+    await expect(items.nth(1)).toContainText('Later arrangement');
+    await expect(items.nth(1)).toContainText('Reminders paused until');
+    await expect(items.nth(1)).toContainText('Paying <b>later</b>');
+    await expect(panel(page, 'rent').getByRole('button', { name: /Acknowledge|Update rent status|Resume/ })).toHaveCount(0);
+    await expect(panel(page, 'rent')).toContainText('Acknowledge payments in the Inbox');
+    await expectHealthyLayout(page, 'rent status board');
+    await shot(page, testInfo, 'rent-status-board');
+    expect(await statusNames(page), 'switching sections asks for nothing more').toEqual(['listRentStatuses']);
+    expect(problems).toEqual([]);
+  });
+
+  test('both themes keep every control reachable at the phone width', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI, rentCollector: true, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': 'light' }, rentPayments: [row(1, { payer: sam })] });
+    await tab(page, 'rent').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expectHealthyLayout(page, 'rent light');
+    for (const control of await panel(page, 'rent').locator('button, input').all()) {
+      const box = await control.boundingBox();
+      expect(box.height, 'a touch target of at least 44px').toBeGreaterThanOrEqual(43.5);
+    }
+    expect(problems).toEqual([]);
   });
 });

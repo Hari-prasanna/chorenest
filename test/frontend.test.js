@@ -184,7 +184,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     return button;
   });
   plansSections.querySelectorAll = () => sectionButtons;
-  const tabButtons = ['schedule', 'plans', 'history', 'chat'].map((name) => {
+  const tabButtons = ['schedule', 'plans', 'history', 'rent'].map((name) => {
     const button = element();
     button.attributes['data-tab'] = name;
     button.attributes['aria-current'] = name === 'schedule' ? 'page' : 'false';
@@ -197,16 +197,9 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     vacation: Object.assign(element(), { hidden: true }), // sections of Plans
     swaps: Object.assign(element(), { hidden: true }),
     history: Object.assign(element(), { hidden: true }),
-    chat: Object.assign(element(), { hidden: true }),
+    rent: Object.assign(element(), { hidden: true }),
     admin: Object.assign(element(), { hidden: true }),
   };
-  // House Talk: the list that scrolls, the composer, the scrolling region, timers and the visual viewport.
-  const chatList = Object.assign(element(), { scrollTop: 0, scrollHeight: 1000, clientHeight: 400 });
-  const chatInput = Object.assign(element(), { value: '', scrollHeight: 44, style: {}, selectionStart: 0, selectionEnd: 0, setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; } });
-  const chatEmoji = Object.assign(element(), { hidden: true });
-  const chatEmojiToggle = element();
-  const chatStatus = element();
-  const chatSend = Object.assign(element(), { disabled: false });
   const scrollEl = element();
   const timers = [];
   const viewport = { height: 800, offsetTop: 0, listeners: {}, addEventListener(type, listener) { this.listeners[type] = listener; } };
@@ -251,8 +244,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
       return this;
     },
   };
-  for (const name of ['getRotationSchedule', 'sendMessage', 'listMessages', 'deleteMessage', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
-    'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminMonitoringSummary', 'adminHealthCheck', 'submitFeedback', 'adminListFeedback', 'adminSetFeedbackStatus']) {
+  for (const name of ['getRotationSchedule', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
+    'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminMonitoringSummary', 'adminHealthCheck', 'submitFeedback', 'adminListFeedback', 'adminSetFeedbackStatus', 'listRentPayments', 'submitRentPayment', 'cancelRentPayment', 'adminAcknowledgeRentPayment', 'listRentStatuses', 'setRentStatus']) {
     run[name] = function (...args) {
       calls.push(name);
       callArguments.push(JSON.parse(JSON.stringify(args))); // plain data, as google.script.run would send it
@@ -286,13 +279,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'photo-camera': photoCamera,
     'photo-gallery': photoGallery,
     'photo-prompt-slot': photoSlot,
-    'panel-chat': panels.chat,
-    'chat-list': chatList,
-    'chat-input': chatInput,
-    'chat-emoji': chatEmoji,
-    'chat-emoji-toggle': chatEmojiToggle,
-    'chat-status': chatStatus,
-    'chat-send': chatSend,
     scroll: scrollEl,
     ...swapInputs,
     'panel-admin': panels.admin,
@@ -306,6 +292,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'panel-vacation': panels.vacation,
     'panel-swaps': panels.swaps,
     'panel-history': panels.history,
+    'panel-rent': panels.rent,
     'vacation-start': startInput,
     'vacation-return': returnInput,
     'away-slot': awaySlot,
@@ -355,11 +342,11 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   vm.runInContext(scriptOf('FeedbackView.html'), context);
   vm.runInContext(scriptOf('HelpView.html'), context);
   vm.runInContext(scriptOf('HistoryView.html'), context);
+  vm.runInContext(scriptOf('RentView.html'), context);
   vm.runInContext(scriptOf('LeaderboardView.html'), context);
   vm.runInContext(scriptOf('SwapView.html'), context);
   vm.runInContext(scriptOf('MemberView.html'), context);
   vm.runInContext(scriptOf('PhotoView.html'), context);
-  vm.runInContext(scriptOf('ChatView.html'), context);
   vm.runInContext(scriptOf('Session.html'), context);
   vm.runInContext(scriptOf('LoginView.html'), context);
   vm.runInContext(scriptOf('AdminView.html'), context);
@@ -401,14 +388,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     photoCamera,
     photoGallery,
     photoSlot,
-    chatList,
-    chatInput,
-    chatEmoji,
-    chatEmojiToggle,
-    focusChatInput: (on) => { document.activeElement = on ? chatInput : null; },
-    chatMouseDown: (action) => { let prevented = false; panels.chat.listeners.mousedown({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) }, preventDefault() { prevented = true; } }); return prevented; },
-    chatStatus,
-    chatSend,
     scrollEl,
     viewport,
     timers,
@@ -417,9 +396,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     tickTimers: () => timers.slice().forEach((timer) => timer.callback()),
     setHidden: (hidden) => { document.hidden = hidden; if (documentListeners.visibilitychange) documentListeners.visibilitychange(); },
     keyboard: (height) => { viewport.height = height; viewport.listeners.resize(); },
-    chatClick: (action, attributes = {}) => panels.chat.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
-    chatType: (text) => { chatInput.value = text; panels.chat.listeners.input({ target: chatInput }); },
-    chatKey: (key, extra = {}) => panels.chat.listeners.keydown({ key, preventDefault() {}, ...extra }),
     photoClick: (action, attributes = {}) => photoDialog.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
     photoEscape: () => photoDialog.listeners.cancel({ preventDefault() {} }),
     appClick: (action, attributes = {}) => app.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
@@ -468,6 +444,10 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     dialogClick: (action) => dialog.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) } }),
     historyClick: (action, attributes = {}) =>
       panels.history.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
+    rentClick: (action, attributes = {}) =>
+      panels.rent.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : attributes[name] || null) } }),
+    rentType: (id, value) => panels.rent.listeners.input({ target: { id, value } }),
+    rentSubmit: () => panels.rent.listeners.submit({ preventDefault() {} }),
     downloads,
     downloadFlags,
     calls,
@@ -930,11 +910,11 @@ test('the page includes only frontend files that exist', () => {
     'frontend/FeedbackView',
     'frontend/HelpView',
     'frontend/HistoryView',
+    'frontend/RentView',
     'frontend/LeaderboardView',
     'frontend/SwapView',
     'frontend/MemberView',
     'frontend/PhotoView',
-    'frontend/ChatView',
     'frontend/Session',
     'frontend/LoginView',
     'frontend/AdminView',
@@ -1142,16 +1122,16 @@ test('the only buttons are the known ones, and the only navigation is the four-s
     for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
       assert.match(
         button,
-        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|chat)"|id="profile-button"|class="button auth-submit" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|chat-send|chat-emoji-toggle|chat-emoji|chat-older|chat-retry|chat-delete|chat-delete-confirm|chat-delete-cancel|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
+        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|rent)"|id="profile-button"|class="button auth-submit" type="submit"|class="button" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|retry-rent|retry-rent-status|rent-status-open|rent-status-cancel|rent-status-pick|rent-status-pause|rent-status-resume|rent-month-prev|rent-month-next|rent-section|rent-cancel|rent-ack-ask|rent-ack-back|rent-ack-confirm|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
         `${file}: ${button}`
       );
     }
-    // Forms exist only on the sign-in screens, so Enter submits and password managers recognise them; they never navigate.
-    assert.doesNotMatch(source, file === 'LoginView.html' ? /<(a|textarea)\b|href=|\saction=/ : file === 'ChatView.html' || file === 'FeedbackView.html' ? /<(a|form)\b|href=/ : /<(a|form|textarea)\b|href=/, file); // textareas: chat and feedback only
+    // Forms exist only on the sign-in screens and the Rent payment form, so Enter submits and password managers recognise them; they never navigate.
+    assert.doesNotMatch(source, file === 'LoginView.html' ? /<(a|textarea)\b|href=|\saction=/ : file === 'FeedbackView.html' ? /<(a|form)\b|href=/ : file === 'RentView.html' ? /<(a|textarea)\b|href=|\saction=/ : /<(a|form|textarea)\b|href=/, file); // textareas: chat and feedback only
     assert.equal((source.match(/<nav\b/g) || []).length, file === 'Index.html' ? 1 : 0, file);
-    // The only text controls are the vacation dates and the sign-in fields.
+    // The only text controls are the vacation dates, the sign-in fields, the Rent text fields and the Rent status pause date.
     for (const [input] of source.matchAll(/<input\b[^>]*>/g)) {
-      const allowed = (file === 'VacationView.html' && /type="date"/.test(input)) || (file === 'LoginView.html' && /class="text-input"/.test(input)) || (file === 'Index.html' && /type="file"/.test(input)) ||
+      const allowed = (file === 'VacationView.html' && /type="date"/.test(input)) || (file === 'LoginView.html' && /class="text-input"/.test(input)) || (file === 'RentView.html' && /class="text-input"|class="date-input" type="date" id="rent-status-date"/.test(input)) || (file === 'Index.html' && /type="file"/.test(input)) ||
         (file === 'AdminView.html' && (/class="text-input"/.test(input) || /type="radio" name="admin-role"/.test(input))) || (file === 'MonitoringView.html' && /class="date-input" type="date"/.test(input));
       assert.ok(allowed, `${file}: ${input}`);
     }
@@ -1224,7 +1204,7 @@ test('text meets WCAG AA contrast (4.5:1) on its background in both themes', () 
     // Errors, the delete button and the active tab.
     ['danger-text', 'danger-bg'], ['danger-text', 'surface'], ['danger-text', 'surface-soft'], ['on-danger-solid', 'danger-solid'],
     ['success-text', 'success-bg'], ['warning-text', 'warning-bg'],
-    ['text', 'accent-soft'], ['muted', 'accent-soft'], ['accent-text', 'surface-soft'], ['neutral-text', 'neutral-bg'], // House Talk: own bubble, name, day separator
+    ['text', 'accent-soft'], ['muted', 'accent-soft'], ['accent-text', 'surface-soft'], ['neutral-text', 'neutral-bg'],
     ['tab-active-text', 'tab-active-bg'], ['text', 'surface-raised'], ['muted', 'surface-raised'], ['text', 'input-bg'], ['text', 'hover-bg'],
     ...[1, 2, 3, 4, 5, 6].map((n) => [`tone-${n}-fg`, `tone-${n}-bg`]),
   ];
@@ -2202,7 +2182,7 @@ test('the page has a four-section navigation, with Schedule showing first', () =
   assert.match(nav[0], /aria-label="Sections"/);
   assert.deepEqual(
     [...nav[1].matchAll(/<button class="tab" type="button" data-tab="(\w+)" aria-current="(\w+)">.*?<span>(\w+)<\/span><\/button>/g)].map((m) => m.slice(1)),
-    [['schedule', 'page', 'Schedule'], ['plans', 'false', 'Plans'], ['history', 'false', 'History'], ['chat', 'false', 'Chat']]
+    [['schedule', 'page', 'Schedule'], ['plans', 'false', 'Plans'], ['history', 'false', 'History'], ['rent', 'false', 'Rent']]
   );
   const page = loadFrontend();
   assert.deepEqual(page.shown(), ['schedule']);
@@ -3865,409 +3845,10 @@ test('the token is only ever sent as a request field: never in the address, the 
   assert.equal(page.storage.get(SESSION_KEY).includes('password'), false, 'no password is ever stored');
 });
 
-// House Talk
+// ---------- Phone keyboard ----------
 
-const minutesAgo = (n) => new Date(Date.now() - n * 60 * 1000).toISOString();
-const chatMsg = (n, who = 'Jijo', extra = {}) => ({
-  message_id: `m-${n}`, text: `text ${n}`, created_at: minutesAgo(60 - n), author: { roommate_id: `id-${who}`, name: who, avatar: null, active: true },
-  is_yours: who === 'Hari', can_delete: who === 'Hari', ...extra,
-});
-const chatPage = (messages, next = null) => ({ ok: true, messages, next_cursor: next });
-const chatCall = (page) => lastCallOf(page, 'listMessages');
-const openChat = (answer = chatPage([chatMsg(1), chatMsg(2, 'Hari'), chatMsg(3)])) => {
+test('when a phone keyboard opens, the shell follows the visible area and the section bar makes room; small changes are ignored', () => {
   const page = withHari();
-  page.tabClick('chat');
-  if (answer) page.succeedCall(chatCall(page), answer);
-  return page;
-};
-const chatText = (page) => textOf(page.chatList.innerHTML);
-
-test('the Chat tab loads the latest messages once, shows them oldest first, and lands on the newest', () => {
-  const page = withHari();
-  assert.equal(countOf(page, 'listMessages'), 0, 'nothing is fetched until Chat is opened');
-  page.tabClick('chat');
-  assert.deepEqual(page.shown(), ['chat']);
-  assert.deepEqual(page.current(), ['chat']);
-  assert.equal(page.scrollEl.attributes['data-view'], 'chat', 'the region hands scrolling to the chat list');
-  assert.deepEqual(plain(page.callArguments[chatCall(page)]), [{ token: 'token-Hari' }]);
-  assert.match(page.chatList.innerHTML, /skeleton/);
-  assert.match(textOf(page.panels.chat.innerHTML), /^House Talk(?! Everyone)/);
-
-  page.succeedCall(chatCall(page), chatPage([chatMsg(1), chatMsg(2, 'Hari'), chatMsg(3)]));
-  assert.match(chatText(page), /^The start of the conversation Today Jijo text 1 \d\d:\d\d text 2 \d\d:\d\d Jijo text 3 \d\d:\d\d$/);
-  assert.equal(page.chatList.scrollTop, page.chatList.scrollHeight, 'the newest message is in view');
-  page.tabClick('schedule');
-  assert.equal(page.scrollEl.attributes['data-view'], 'schedule');
-  page.tabClick('chat');
-  assert.equal(countOf(page, 'listMessages'), 1, 'coming back shows what is loaded, without a new request');
-});
-
-test('names, text and times are escaped; bubbles group by author and gap; days are separated; only your own can be deleted', () => {
-  const day = (ms) => new Date(Date.now() - ms).toISOString();
-  const nasty = chatMsg(3, '<b>Mallory</b>', { text: '<img src=x onerror=alert(1)>\n<script>alert(2)</script> & "quotes"', created_at: minutesAgo(10), author: { roommate_id: 'id-x', name: '<b>Mallory</b>', avatar: null, active: true } });
-  const page = openChat(chatPage([
-    chatMsg(1, 'Jijo', { created_at: day(400 * 864e5), text: 'a long time ago' }),
-    chatMsg(2, 'Jijo', { created_at: day(10 * 864e5), text: 'ten days ago' }),
-    chatMsg(4, 'Jijo', { created_at: day(24 * 36e5), text: 'yesterday-ish' }),
-    chatMsg(5, 'Jijo', { created_at: minutesAgo(30), text: 'first today' }),
-    chatMsg(6, 'Jijo', { created_at: minutesAgo(28), text: 'same author, two minutes later' }),
-    chatMsg(7, 'Jijo', { created_at: minutesAgo(20), text: 'same author, a pause' }),
-    nasty,
-    chatMsg(8, 'Hari', { created_at: minutesAgo(5), text: 'mine' }),
-  ]));
-  const html = page.chatList.innerHTML;
-  assert.doesNotMatch(html, /<img|<script|<b>/, 'nothing from a person is ever markup');
-  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;\n&lt;script&gt;alert\(2\)&lt;\/script&gt; &amp; &quot;quotes&quot;/);
-  assert.match(html, /&lt;b&gt;Mallory&lt;\/b&gt;/);
-  assert.doesNotMatch(html, /\p{Extended_Pictographic}/u);
-
-  const separators = [...html.matchAll(/<li class="chat-day" role="separator"><span>([^<]*)<\/span>/g)].map((m) => m[1]);
-  assert.equal(separators.length, 4);
-  assert.match(separators[0], /^\w{3} \d{1,2} \w{3} \d{4}$/, 'another year shows the year');
-  assert.match(separators[1], /^\w{3} \d{1,2} \w{3}$/);
-  assert.deepEqual(separators.slice(2), ['Yesterday', 'Today']);
-
-  const names = [...html.matchAll(/<span class="chat-name">([^<]*)</g)].map((m) => m[1]);
-  assert.deepEqual(names, ['Jijo', 'Jijo', 'Jijo', 'Jijo', 'Jijo', '&lt;b&gt;Mallory&lt;/b&gt;'], 'a name only where the author or the day changes, or after a 5-minute pause');
-  const mine = html.match(/<li class="chat-msg is-mine[^>]*>[\s\S]*?<\/li>/)[0];
-  assert.doesNotMatch(mine, /chat-name|avatar/, 'your own messages carry no name or avatar');
-  assert.match(mine, /data-action="chat-delete" data-message-id="m-8" aria-label="Delete message"/);
-  assert.equal((html.match(/data-action="chat-delete"/g) || []).length, 1, 'no delete button on anyone else’s message');
-  assert.match(html, /<time datetime="[^"]+">\d\d:\d\d<\/time>/);
-});
-
-test('older messages load on request, once, above what is read, keeping the scroll position and never duplicating', () => {
-  const page = openChat(chatPage([chatMsg(11), chatMsg(12), chatMsg(13)], 'm-11'));
-  Object.defineProperty(page.chatList, 'scrollHeight', { configurable: true, get() { return 200 + this.innerHTML.length; } });
-  page.chatList.scrollTop = 120;
-  assert.match(page.chatList.innerHTML, /data-action="chat-older"[^>]*>Load older messages/);
-
-  page.chatClick('chat-older');
-  page.chatClick('chat-older');
-  assert.equal(countOf(page, 'listMessages'), 2, 'one request however often it is tapped');
-  assert.deepEqual(plain(page.callArguments[chatCall(page)]), [{ token: 'token-Hari', before: 'm-11' }]);
-  assert.match(page.chatList.innerHTML, /data-action="chat-older" disabled>Loading…/);
-
-  const heightWhenAnswered = page.chatList.scrollHeight;
-  page.succeedCall(chatCall(page), chatPage([chatMsg(8), chatMsg(9), chatMsg(10), chatMsg(11)], 'm-8'));
-  assert.equal(page.chatList.innerHTML.match(/data-message-id="m-11"/g).length, 1, 'the overlap is not shown twice');
-  assert.deepEqual([...page.chatList.innerHTML.matchAll(/class="chat-text">text (\d+)</g)].map((m) => m[1]), ['8', '9', '10', '11', '12', '13']);
-  assert.ok(page.chatList.scrollHeight > heightWhenAnswered);
-  assert.equal(page.chatList.scrollTop, 120 + (page.chatList.scrollHeight - heightWhenAnswered), 'what you were reading stays where it was');
-  assert.match(page.chatList.innerHTML, /data-action="chat-older"/, 'and there is still more');
-
-  page.chatClick('chat-older');
-  page.succeedCall(chatCall(page), chatPage([chatMsg(7)], null));
-  assert.match(chatText(page), /^The start of the conversation/);
-  assert.doesNotMatch(page.chatList.innerHTML, /chat-older"[^>]*><button/);
-
-  const failing = openChat(chatPage([chatMsg(11)], 'm-11'));
-  failing.chatClick('chat-older');
-  failing.failCall(chatCall(failing));
-  assert.match(textOf(failing.chatStatus.innerHTML), /Couldn’t load older messages/);
-  assert.match(failing.chatList.innerHTML, /data-action="chat-older">Load older/, 'it can be tried again');
-});
-
-test('the scroll position after older messages arrive is exactly where the reader was (height difference added)', () => {
-  const page = openChat(chatPage([chatMsg(21), chatMsg(22)], 'm-21'));
-  // The list is 1000 px tall until the older messages are drawn, then 750 px taller.
-  Object.defineProperty(page.chatList, 'scrollHeight', { configurable: true, get() { return this.innerHTML.includes('text 20') ? 1750 : 1000; } });
-  page.chatList.scrollTop = 40;
-  page.chatClick('chat-older');
-  page.succeedCall(chatCall(page), chatPage([chatMsg(20)], null));
-  assert.equal(page.chatList.scrollTop, 40 + 750);
-});
-
-test('the chat refreshes every 30 seconds only while it is visible and active, never two requests at once, and a refresh never disturbs typing', () => {
-  const page = openChat();
-  assert.equal(page.timers.length, 1);
-  assert.equal(page.timers[0].ms, 30000);
-  const shell = page.panels.chat.innerHTML;
-  page.chatType('half a sentence');
-
-  page.tickTimers();
-  assert.equal(countOf(page, 'listMessages'), 2, 'a refresh was asked for');
-  page.tickTimers();
-  page.tickTimers();
-  assert.equal(countOf(page, 'listMessages'), 2, 'ticks while one is on its way ask for nothing');
-  page.chatClick('chat-older'); // nothing older exists, so nothing is sent
-  assert.equal(countOf(page, 'listMessages'), 2);
-  page.succeedCall(chatCall(page), chatPage([chatMsg(1), chatMsg(2, 'Hari'), chatMsg(3), chatMsg(4)]));
-  assert.match(chatText(page), /text 4/);
-  assert.equal(page.panels.chat.innerHTML, shell, 'the composer is never rebuilt');
-  assert.equal(page.chatInput.value, 'half a sentence', 'and the unsent text is untouched');
-  page.tickTimers();
-  assert.equal(countOf(page, 'listMessages'), 3, 'the next tick may ask again once the last answer is in');
-  page.failCall(chatCall(page));
-  assert.equal(page.chatStatus.innerHTML, '', 'a failed refresh is silent');
-  assert.match(chatText(page), /text 4/, 'and keeps what is shown');
-
-  page.setHidden(true);
-  page.tickTimers();
-  assert.equal(countOf(page, 'listMessages'), 3, 'a hidden page does not refresh');
-  page.setHidden(false);
-
-  page.tabClick('history');
-  assert.equal(page.timers.length, 0, 'leaving Chat stops the timer');
-  page.tickTimers();
-  page.tabClick('chat');
-  assert.equal(page.timers.length, 1);
-  page.openProfile();
-  page.profileClick('open-admin');
-  assert.equal(page.timers.length, 0, 'the admin page is not Chat either');
-  page.tabClick('chat');
-  page.openProfile();
-  page.profileClick('sign-out');
-  assert.equal(page.timers.length, 0);
-  assert.equal(page.panels.chat.innerHTML, '');
-});
-
-test('a refresh keeps older loaded messages and your place, follows the bottom only if you are there, and keeps a message you just sent', () => {
-  const page = openChat(chatPage([chatMsg(11), chatMsg(12)], 'm-11'));
-  page.chatClick('chat-older');
-  page.succeedCall(chatCall(page), chatPage([chatMsg(9), chatMsg(10), chatMsg(11)], 'm-9'));
-
-  Object.defineProperty(page.chatList, 'scrollHeight', { configurable: true, get() { return 300 + this.innerHTML.length / 2; } });
-  page.chatList.clientHeight = 400;
-  page.chatList.scrollTop = 100; // reading old messages, far from the bottom
-  page.tickTimers();
-  page.succeedCall(chatCall(page), chatPage([chatMsg(11), chatMsg(12), chatMsg(13)], 'm-11'));
-  assert.deepEqual([...page.chatList.innerHTML.matchAll(/class="chat-text">text (\d+)</g)].map((m) => m[1]), ['9', '10', '11', '12', '13'], 'older loaded messages stay');
-  assert.equal(page.chatList.scrollTop, 100, 'the reader is not pulled to the bottom');
-
-  page.chatList.scrollTop = page.chatList.scrollHeight - page.chatList.clientHeight; // at the bottom now
-  page.tickTimers();
-  page.succeedCall(chatCall(page), chatPage([chatMsg(11), chatMsg(12), chatMsg(13), chatMsg(14)], 'm-11'));
-  assert.equal(page.chatList.scrollTop, page.chatList.scrollHeight, 'at the bottom, the newest message stays in view');
-
-  // A message sent while a refresh was on its way is not lost when the (older) answer arrives.
-  page.tickTimers();
-  page.chatType('just sent');
-  page.chatClick('chat-send');
-  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(15, 'Hari', { text: 'just sent', created_at: minutesAgo(0) }) });
-  page.succeedCall(chatCall(page), chatPage([chatMsg(11), chatMsg(12), chatMsg(13), chatMsg(14)], 'm-11'));
-  assert.match(chatText(page), /text 14 .*just sent/);
-});
-
-test('sending: one request with only the text, no second send while one is on its way, and the text is cleared only when the server stored it', () => {
-  const page = openChat();
-  assert.match(page.panels.chat.innerHTML, /<textarea class="text-input chat-input" id="chat-input" rows="1" maxlength="1000"/);
-  page.chatType('   ');
-  page.chatClick('chat-send');
-  assert.equal(countOf(page, 'sendMessage'), 0, 'nothing to send');
-
-  page.chatType('Who bought the sponge?');
-  page.chatClick('chat-send');
-  page.chatClick('chat-send');
-  page.chatKey('Enter', { ctrlKey: true });
-  assert.equal(countOf(page, 'sendMessage'), 1, 'a double tap is one request');
-  assert.deepEqual(plain(page.callArguments[lastCallOf(page, 'sendMessage')]), [{ token: 'token-Hari', text: 'Who bought the sponge?' }]);
-  assert.equal(page.chatSend.disabled, true);
-  assert.equal(page.chatInput.value, 'Who bought the sponge?', 'still there while sending');
-  page.chatType('Who bought the sponge? and more');
-
-  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(9, 'Hari', { text: 'Who bought the sponge?', created_at: minutesAgo(0) }) });
-  assert.equal(page.chatSend.disabled, false);
-  assert.equal(page.chatInput.value, 'Who bought the sponge? and more', 'text typed meanwhile is kept');
-  assert.match(chatText(page), /Who bought the sponge\? \d\d:\d\d$/);
-  assert.equal(page.chatList.scrollTop, page.chatList.scrollHeight);
-
-  page.chatType('Thanks!');
-  page.chatKey('Enter');
-  assert.equal(countOf(page, 'sendMessage'), 1, 'a plain Enter is a new line, not a send');
-  page.chatKey('Enter', { metaKey: true });
-  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(10, 'Hari', { text: 'Thanks!', created_at: minutesAgo(0) }) });
-  assert.equal(page.chatInput.value, '', 'cleared once stored');
-  assert.equal(page.view('chatDraft'), '');
-
-  page.chatType('Again?');
-  page.chatClick('chat-send');
-  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: true, message: chatMsg(10, 'Hari', { text: 'Thanks!', created_at: minutesAgo(0) }) });
-  assert.equal(page.chatList.innerHTML.match(/<li class="chat-msg[^>]*data-message-id="m-10"/g).length, 1, 'a message the server calls a duplicate is not shown twice');
-});
-
-test('a failed send keeps the text and says why; an unconfirmed one says a repeat is safe; either can be sent again', () => {
-  for (const [answer, pattern] of [
-    [failure('MESSAGE_RATE_LIMITED'), /very quickly/], [failure('MESSAGE_TOO_LONG'), /under 1000 characters/], [failure('MESSAGE_EMPTY'), /Write something first/], [failure('BUSY'), /Someone else is saving/],
-    [failure('WEIRD'), /Your text is still here/], ['network', /sending again is safe/], [undefined, /Your text is still here/],
-  ]) {
-    const page = openChat();
-    page.chatType('Important news');
-    page.chatClick('chat-send');
-    if (answer === 'network') page.failCall(lastCallOf(page, 'sendMessage'));
-    else page.succeedCall(lastCallOf(page, 'sendMessage'), answer);
-    assert.equal(page.chatInput.value, 'Important news', 'the text survives');
-    assert.equal(page.view('chatDraft'), 'Important news');
-    assert.match(textOf(page.chatStatus.innerHTML), pattern);
-    assert.doesNotMatch(page.chatStatus.innerHTML, /Server detail/);
-    assert.equal(page.chatSend.disabled, false);
-    page.chatClick('chat-send');
-    assert.equal(countOf(page, 'sendMessage'), 2, 'it can be sent again');
-    page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(9, 'Hari', { text: 'Important news', created_at: minutesAgo(0) }) });
-    assert.equal(page.chatInput.value, '');
-    assert.equal(page.chatStatus.innerHTML, '', 'the notice goes away');
-  }
-  const out = openChat();
-  out.chatType('hello');
-  out.chatClick('chat-send');
-  out.succeedCall(lastCallOf(out, 'sendMessage'), failure('UNAUTHENTICATED'));
-  assert.equal(out.signedIn(), false, 'an ended session goes back to sign-in');
-});
-
-test('unsent text survives leaving the tab and coming back, and is forgotten on sign-out', () => {
-  const page = openChat();
-  page.chatType('draft for later');
-  page.openPlans('swaps');
-  page.tabClick('chat');
-  assert.equal(page.chatInput.value, 'draft for later');
-  assert.equal(page.view('chatDraft'), 'draft for later');
-  page.openProfile();
-  page.profileClick('sign-out');
-  assert.equal(page.view('chatDraft'), '');
-  assert.equal(page.view('chat.messages.length'), 0);
-});
-
-test('deleting asks first, sends only the message, removes it on success, and explains a refusal', () => {
-  const page = openChat();
-  page.chatClick('chat-delete', { 'data-message-id': 'm-1' });
-  assert.doesNotMatch(page.chatList.innerHTML, /chat-confirm/, 'someone else’s message offers no delete, even if the button is forged');
-  page.chatClick('chat-delete', { 'data-message-id': 'nope' });
-  assert.equal(countOf(page, 'deleteMessage'), 0);
-
-  page.chatClick('chat-delete', { 'data-message-id': 'm-2' });
-  assert.match(textOf(page.chatList.innerHTML.match(/<span class="chat-confirm"[\s\S]*?<\/span>/)[0]), /^Delete this message\? Delete Keep it$/);
-  assert.match(page.chatList.innerHTML, /data-action="chat-delete-cancel" autofocus/, 'the safe choice has focus');
-  assert.equal(countOf(page, 'deleteMessage'), 0, 'nothing is sent until confirmed');
-  page.chatClick('chat-delete-cancel');
-  assert.doesNotMatch(page.chatList.innerHTML, /chat-confirm/);
-  assert.match(chatText(page), /text 2/);
-
-  page.chatClick('chat-delete', { 'data-message-id': 'm-2' });
-  page.chatClick('chat-delete-confirm', { 'data-message-id': 'm-2' });
-  page.chatClick('chat-delete-confirm', { 'data-message-id': 'm-2' });
-  assert.equal(countOf(page, 'deleteMessage'), 1);
-  assert.deepEqual(plain(page.callArguments[lastCallOf(page, 'deleteMessage')]), [{ token: 'token-Hari', message_id: 'm-2' }]);
-  page.succeedCall(lastCallOf(page, 'deleteMessage'), { ok: true });
-  assert.doesNotMatch(chatText(page), /text 2/);
-  assert.match(chatText(page), /text 1 .*text 3/, 'the others are still there');
-
-  for (const [answer, pattern, gone] of [[failure('MESSAGE_NOT_YOURS'), /only delete your own/, false], [failure('WRITE_FAILED'), /Your text is still here/, false], [failure('MESSAGE_NOT_FOUND'), /isn’t there any more/, true], ['network', /couldn’t confirm that it was deleted/, false]]) {
-    const other = openChat();
-    other.chatClick('chat-delete', { 'data-message-id': 'm-2' });
-    other.chatClick('chat-delete-confirm');
-    if (answer === 'network') other.failCall(lastCallOf(other, 'deleteMessage'));
-    else other.succeedCall(lastCallOf(other, 'deleteMessage'), answer);
-    assert.match(textOf(other.chatStatus.innerHTML), pattern);
-    assert.equal(/text 2/.test(chatText(other)), !gone);
-    assert.doesNotMatch(other.chatList.innerHTML, /chat-confirm/);
-  }
-});
-
-test('the emoji picker sits beside the composer, inserts at the cursor, keeps sequences whole, and never costs the unsent text', () => {
-  const page = openChat();
-  const shell = page.panels.chat.innerHTML;
-  assert.ok(shell.indexOf('id="chat-input"') < shell.indexOf('id="chat-emoji-toggle"') && shell.indexOf('id="chat-emoji-toggle"') < shell.indexOf('id="chat-send"'), 'between the box and Send');
-  assert.match(shell, /data-action="chat-emoji-toggle" aria-label="Emoji" aria-expanded="false" aria-controls="chat-emoji"/);
-  assert.doesNotMatch(shell, /\p{Extended_Pictographic}/u, 'closed, the page shows no emoji');
-  assert.equal(page.chatEmoji.hidden, true);
-
-  page.chatClick('chat-emoji-toggle');
-  assert.equal(page.chatEmoji.hidden, false);
-  assert.equal(page.chatEmojiToggle.attributes['aria-expanded'], 'true');
-  const choices = [...page.chatEmoji.innerHTML.matchAll(/data-action="chat-emoji" data-emoji="([^"]+)">([^<]+)</g)];
-  assert.equal(choices.length, 47);
-  assert.ok(choices.every((choice) => choice[1] === choice[2]));
-  assert.ok(choices.some((choice) => choice[1] === '❤\ufe0f'), 'a sequence is one choice');
-  assert.equal(new Set(choices.map((choice) => choice[1])).size, 47, 'no repeats');
-
-  // At the cursor, with the box focused.
-  const heart = '❤\ufe0f';
-  page.chatType('Hello world');
-  page.focusChatInput(true);
-  page.chatInput.setSelectionRange(5, 5);
-  page.chatClick('chat-emoji', { 'data-emoji': '\u{1F600}' });
-  assert.equal(page.chatInput.value, 'Hello\u{1F600} world');
-  assert.equal(page.chatInput.selectionStart, 7, 'the cursor follows the emoji');
-  assert.equal(page.view('chatDraft'), 'Hello\u{1F600} world', 'the draft follows');
-  // Over a selection, as one unit.
-  page.chatInput.setSelectionRange(8, 13);
-  page.chatClick('chat-emoji', { 'data-emoji': heart });
-  assert.equal(page.chatInput.value, 'Hello\u{1F600} ' + heart);
-  assert.equal(page.chatInput.selectionStart, 10);
-  // Not focused: at the end.
-  page.focusChatInput(false);
-  page.chatClick('chat-emoji', { 'data-emoji': '\u{1F44D}' });
-  assert.equal(page.chatInput.value, 'Hello\u{1F600} ' + heart + '\u{1F44D}');
-  // The box's own limit holds: an emoji that would pass 1000 is not added.
-  page.chatType('a'.repeat(999));
-  page.chatClick('chat-emoji', { 'data-emoji': '\u{1F600}' });
-  assert.equal(page.chatInput.value, 'a'.repeat(999));
-  page.chatClick('chat-emoji', { 'data-emoji': '' });
-  page.chatClick('chat-emoji', {});
-  assert.equal(page.chatInput.value, 'a'.repeat(999), 'nothing to insert, nothing changes');
-
-  // Pressing the picker must not take focus (and so not close a phone keyboard); other buttons are left alone.
-  assert.equal(page.chatMouseDown('chat-emoji'), true);
-  assert.equal(page.chatMouseDown('chat-emoji-toggle'), true);
-  assert.equal(page.chatMouseDown('chat-send'), false);
-
-  // Escape closes it; the text stays.
-  page.chatKey('Escape');
-  assert.equal(page.chatEmoji.hidden, true);
-  assert.equal(page.chatEmoji.innerHTML, '', 'and it is emptied, so the page holds no emoji again');
-  assert.equal(page.chatEmojiToggle.attributes['aria-expanded'], 'false');
-  assert.equal(page.chatInput.value, 'a'.repeat(999));
-  assert.deepEqual(page.calls.filter((name) => name === 'sendMessage'), [], 'picking sends nothing');
-});
-
-test('the phone emoji keyboard and a picked emoji are sent exactly as typed; sending closes the picker and a failed send keeps the text', () => {
-  const page = openChat();
-  const family = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}';
-  const text = 'Dinner ' + family + ' \u{1F44D}\u{1F3FD} 1\ufe0f\u20e3 \u{1F3F3}\ufe0f\u200d\u{1F308}';
-  page.chatClick('chat-emoji-toggle');
-  page.chatType(text); // the native keyboard just changes the box
-  page.chatClick('chat-send');
-  assert.deepEqual(plain(page.callArguments[lastCallOf(page, 'sendMessage')]), [{ token: 'token-Hari', text }], 'the page sends it whole: joiners, selectors and tones intact');
-  page.failCall(lastCallOf(page, 'sendMessage'));
-  assert.equal(page.chatInput.value, text, 'a failed send keeps the text');
-  assert.equal(page.chatEmoji.hidden, false, 'and the picker stays');
-
-  page.chatClick('chat-send');
-  page.succeedCall(lastCallOf(page, 'sendMessage'), { ok: true, duplicate: false, message: chatMsg(20, 'Hari', { text, created_at: minutesAgo(0) }) });
-  assert.equal(page.chatInput.value, '');
-  assert.equal(page.chatEmoji.hidden, true, 'sent: the picker closes');
-  assert.ok(page.chatList.innerHTML.includes(family), 'the message is shown with its emoji, as text');
-});
-
-test('a chat message with emoji is still escaped, and nothing but the open picker puts emoji on the page', () => {
-  const page = openChat(chatPage([chatMsg(1, 'Jijo', { text: '<b>\u{1F600}</b> \u200d <img src=x onerror=alert(1)>' })]));
-  assert.match(page.chatList.innerHTML, /&lt;b&gt;\u{1F600}&lt;\/b&gt;/u);
-  assert.doesNotMatch(page.chatList.innerHTML, /<b>|<img/);
-  const source = read('ChatView.html');
-  assert.doesNotMatch(source, /\p{Extended_Pictographic}/u, 'the picker is written as code points, not as emoji');
-  assert.doesNotMatch(source, /[\u200b-\u200f\ufe0f]/, 'and no invisible characters hide in the source');
-});
-
-test('a chat that cannot load or makes no sense says so and can be retried; an ended session goes to sign-in', () => {
-  for (const answer of ['network', failure('INTERNAL_ERROR'), { ok: true }, chatPage([{ message_id: 'x' }]), undefined]) {
-    const page = openChat(null);
-    if (answer === 'network') page.failCall(chatCall(page));
-    else page.succeedCall(chatCall(page), answer);
-    assert.match(chatText(page), /Couldn’t load the chat/);
-    assert.doesNotMatch(page.chatList.innerHTML, /INTERNAL|Server detail/);
-    page.chatClick('chat-retry');
-    assert.equal(countOf(page, 'listMessages'), 2);
-    page.succeedCall(chatCall(page), chatPage([chatMsg(1)]));
-    assert.match(chatText(page), /text 1/);
-  }
-  const out = openChat(null);
-  out.succeedCall(chatCall(out), failure('UNAUTHENTICATED'));
-  assert.equal(out.signedIn(), false);
-  assert.equal(out.panels.chat.innerHTML, '');
-});
-
-test('when a phone keyboard opens, the shell follows the visible area and the composer stays above it; small changes are ignored', () => {
-  const page = openChat();
   page.keyboard(450);
   assert.equal(page.rootProperties['--app-height'], '450px', 'the shell is only as tall as what the keyboard leaves');
   assert.equal(page.rootAttribute('data-keyboard'), 'open');
@@ -4276,15 +3857,7 @@ test('when a phone keyboard opens, the shell follows the visible area and the co
   assert.equal(page.rootAttribute('data-keyboard'), 'closed');
   page.keyboard(740); // a collapsing browser bar, not a keyboard
   assert.equal(page.rootAttribute('data-keyboard'), 'closed');
-  assert.equal(page.rootAttribute('data-view'), 'chat');
-
-  const html = page.panels.chat.innerHTML;
-  assert.ok(html.indexOf('chat-composer') > html.indexOf('</ul>'), 'the composer sits below the list, outside the part that scrolls');
-  const css = read('Styles.html');
-  assert.match(css, /html\[data-keyboard="open"\] \.tabs \{\s*display: none;/, 'the section bar makes room for the keyboard');
-  assert.match(css, /html\[data-keyboard="open"\]\[data-view="chat"\] \.top,[\s\S]*?display: none;/, 'so do the header and heading, on Chat only');
-  assert.match(blockAt(css, css.indexOf('  .scroll[data-view="chat"] {')), /overflow: hidden;/, 'only the list scrolls on Chat');
-  assert.match(blockAt(css, css.indexOf('  .chat-list {')), /overflow-y: auto;/);
+  assert.match(read('Styles.html'), /html\[data-keyboard="open"\] \.tabs \{\s*display: none;/, 'the section bar makes room for the keyboard');
 });
 
 // ---------- Monitoring (a section of Manage household) ----------
@@ -4295,12 +3868,12 @@ const monitoringSummary = (over = {}) => ({
   environment: 'DEV',
   window: { from: '2026-01-12T13:00:00.000Z', to: '2026-01-13T13:00:00.000Z' },
   filter: { operation: '' },
-  operations_available: ['getRotationSchedule', 'listMessages', 'markCleaned'],
+  operations_available: ['getRotationSchedule', 'listVacations', 'markCleaned'],
   monitoring: { state: 'ready', code: '' },
   quality: { metrics: 'approximate', events: 'exact', events_capped: false, retention_days: 30, tracking_since: '2026-01-12T20:00:00.000Z', hours_expected: 17, hours_with_data: 14, hours_without_data: 3, unwritten_hours: 1, current_hour_partial: true, cache: 'available' },
   totals: { calls: 120, errors: 6, faults: 2, success_rate: 0.95, avg_ms: 180, max_ms: 2400 },
   operations: [
-    { operation: 'listMessages', calls: 90, errors: 0, faults: 0, success_rate: 1, avg_ms: 90, max_ms: 400 },
+    { operation: 'listVacations', calls: 90, errors: 0, faults: 0, success_rate: 1, avg_ms: 90, max_ms: 400 },
     { operation: 'markCleaned', calls: 30, errors: 6, faults: 2, success_rate: 0.8, avg_ms: 420, max_ms: 2400 },
   ],
   members: [
@@ -4350,7 +3923,7 @@ test('Monitoring is a section of Manage household: it asks for the last 24 hours
   const text = adminText(page);
   assert.match(text, /^Monitoring Household Feedback Monitoring 24 hours 7 days 30 days Filters Refresh/);
   assert.match(text, /Success rate 95% Errors 6 2 server faults API requests 120 Average latency 180 ms Slowest request 2\.4 s/, 'health first, then the quieter figures');
-  assert.match(text, /Operation Requests Success Errors Average Slowest listMessages 90 100% 0 90 ms 400 ms markCleaned 30 80% 6 2 server 420 ms 2\.4 s/);
+  assert.match(text, /Operation Requests Success Errors Average Slowest listVacations 90 100% 0 90 ms 400 ms markCleaned 30 80% 6 2 server 420 ms 2\.4 s/);
   assert.match(text, /Member Requests Active hours Last seen Hari 80 5 .* Former member 4 1 —/);
   assert.match(text, /Error markCleaned .* Code WRITE_FAILED · Hari · Service: sheets · Reference abcdef012345 The save failed\./);
   assert.match(text, /Warning adminHealthCheck .* Code FORBIDDEN · Jijo/);
@@ -4410,7 +3983,7 @@ test('the filters send exactly what was chosen: a range, or dates, and an operat
   assert.deepEqual(lastCall(page)[1], { token: 'token-Hari', range: '7d', operation: 'markCleaned' });
   page.succeed(monitoringSummary({ filter: { operation: 'markCleaned' }, operations: [monitoringSummary().operations[1]] }));
   assert.match(page.panels.admin.innerHTML, /<option value="markCleaned" selected>markCleaned<\/option>/);
-  assert.match(page.panels.admin.innerHTML, /<option value="listMessages">listMessages<\/option>/, 'the other operations are still offered');
+  assert.match(page.panels.admin.innerHTML, /<option value="listVacations">listVacations<\/option>/, 'the other operations are still offered');
 
   page.adminPanelChange('from', '2026-01-10');
   assert.deepEqual(lastCall(page)[1], { token: 'token-Hari', from: '2026-01-10', operation: 'markCleaned' }, 'dates replace the preset range');
@@ -4704,11 +4277,10 @@ const feedbackItem = (id, extra = {}) => ({
 });
 const feedbackText = (page) => textOf(page.feedbackDialog.innerHTML);
 
-test('the chat and feedback text limits on the page are the server limit both are checked against', () => {
+test('the feedback text limit on the page is the server limit it is checked against', () => {
   const server = loadProject({ properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID }, spreadsheets: [new FakeSpreadsheet(DEV_SPREADSHEET_ID, { marker: 'DEV' })] });
   const limit = server.get('MESSAGE_MAX_CHARS');
   const pageConstant = (file, name) => vm.runInNewContext(scriptOf(file) + `;${name}`);
-  assert.equal(pageConstant('ChatView.html', 'CHAT_MAX_CHARS'), limit);
   assert.equal(pageConstant('FeedbackView.html', 'FEEDBACK_MAX_CHARS'), limit);
 });
 
@@ -4795,14 +4367,6 @@ test('mistakes and refusals keep the text and say why; a lost answer says sendin
   page.succeed({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'x' } });
   assert.equal(page.signedIn(), false, 'a session that ended goes to sign-in');
   assert.deepEqual([page.feedbackDialog.open, page.profileButton.hidden], [false, true], 'and takes the form and the button with it');
-});
-
-test('Chat keeps its inline feedback action', () => {
-  const page = withHari();
-  page.tabClick('chat');
-  assert.match(page.panels.chat.innerHTML, /<div class="chat-head"><h2 class="panel-title">House Talk<\/h2><button class="button button-quiet" type="button" data-action="open-feedback">/);
-  page.panels.chat.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? 'open-feedback' : null) } });
-  assert.match(feedbackText(page), /the page \(Chat\)/);
 });
 
 test('feedback is a profile menu action for members and admins, with no floating button', () => {
@@ -4917,7 +4481,7 @@ test('the welcome card waits for the password change, names the features and whe
   assert.equal(page.welcomeCard.hidden, false);
   const text = textOf(page.welcomeCard.innerHTML);
   assert.match(text, /^Welcome to ChoreNest, Jijo\./);
-  for (const word of ['Schedule', 'Mark as cleaned', 'Plans', 'History', 'Chat', 'feedback', 'Help & Guide']) assert.ok(text.includes(word), word);
+  for (const word of ['Schedule', 'Mark as cleaned', 'Plans', 'History', 'feedback', 'Help & Guide']) assert.ok(text.includes(word), word);
   assert.deepEqual(page.welcomeCard.innerHTML.match(/data-action="[^"]+"/g), ['data-action="welcome-help"', 'data-action="dismiss-welcome"']);
 });
 
@@ -4966,7 +4530,7 @@ test('Help & Guide opens from the profile menu, folds eight topics and closes', 
   assert.equal(page.profileDialog.open, false, 'the menu steps aside');
   assert.equal(page.helpDialog.open, true);
   const html = page.helpDialog.innerHTML;
-  assert.deepEqual([...html.matchAll(/<summary>([^<]+)<\/summary>/g)].map((m) => m[1]), ['Schedule', 'Cleaning', 'Plans', 'History', 'Leaderboard', 'House Talk', 'Profile', 'Feedback']);
+  assert.deepEqual([...html.matchAll(/<summary>([^<]+)<\/summary>/g)].map((m) => m[1]), ['Schedule', 'Cleaning', 'Plans', 'History', 'Leaderboard', 'Rent', 'Profile', 'Feedback']);
   assert.equal((html.match(/<details/g) || []).length, 8);
   assert.equal(/<details[^>]* open/.test(html), false, 'every topic starts folded');
   assert.match(textOf(html), /^Help & Guide /);
@@ -4979,5 +4543,476 @@ test('Help & Guide opens from the profile menu, folds eight topics and closes', 
 
 test('the numbers in Help & Guide are still in the business rules', () => {
   const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'docs', 'BUSINESS_RULES.md'), 'utf8');
-  for (const rule of [/15 on time, 10 late/, /Sunday 23:59:59 is on time/, /1 to 1,000 characters/, /10 new messages per minute/, /every 30 seconds/, /5 reports per 10 minutes/, /last 14 days, with 30, 90 and all-time/, /session is signed, fixed at 30 days/]) assert.match(rules, rule);
+  for (const rule of [/15 on time, 10 late/, /Sunday 23:59:59 is on time/, /1 to 1,000 characters/, /5 reports per 10 minutes/, /last 14 days, with 30, 90 and all-time/, /session is signed, fixed at 30 days/]) assert.match(rules, rule);
+});
+
+// Rent: loaded on the first visit, then updated from each answer; amounts are whole cents; the collecting admin gets an inbox
+
+const NOW_MONTH = (page) => page.view('currentRentMonth(Date.now())');
+const rentPayment = (n, extra = {}) => ({
+  payment_id: `pay-${n}`, month: '2026-01', amount_cents: 45000, comment: '', status: 'pending', created_at: '2026-01-05T09:00:00.000Z',
+  acknowledged_at: null, cancelled_at: null, is_yours: true, can_cancel: true, can_acknowledge: false, payer: { roommate_id: 'id-Hari', name: 'Hari', avatar: null }, ...extra,
+});
+const rentList = (payments, isCollector = false) => ({ ok: true, is_collector: isCollector, payments });
+const rentText = (page) => textOf(page.panels.rent.innerHTML);
+const openRent = (page = withHari(), payments = [], isCollector = false) => {
+  page.tabClick('rent');
+  page.succeed(rentList(payments, isCollector));
+  return page;
+};
+const rentCalls = (page) => page.calls.filter((name) => /RentPayment/.test(name));
+
+test('rent amounts are formatted and parsed as whole euro cents', () => {
+  const page = withHari();
+  const format = (cents) => page.view(`formatEuro(${cents})`);
+  assert.equal(format(1), '€0.01');
+  assert.equal(format(45050), '€450.50');
+  assert.equal(format(100000), '€1,000.00');
+  assert.equal(format(1000000), '€10,000.00');
+  assert.equal(format(123456789), '€1,234,567.89');
+  const parse = (text) => page.view(`parseEuroInput(${JSON.stringify(text)})`);
+  assert.equal(parse('450'), 45000);
+  assert.equal(parse('450.5'), 45050);
+  assert.equal(parse('450,50'), 45050);
+  assert.equal(parse(' € 450.05 '), 45005);
+  assert.equal(parse('0.07'), 7);
+  assert.equal(parse('10000'), 1000000);
+  assert.equal(parse('19.99'), 1999, 'no floating-point drift');
+  for (const bad of ['', '0', '0.00', '10000.01', '10001', '-5', '1e3', '12.345', '1,234.00', 'abc', '450.', '.5', '450 EUR']) assert.equal(parse(bad), null, bad);
+  assert.equal(page.view('shiftRentMonth("2026-01", -1)'), '2025-12');
+  assert.equal(page.view('shiftRentMonth("2026-12", 1)'), '2027-01');
+  assert.equal(page.view('rentMonthLabel("2026-03")'), 'March 2026');
+});
+
+test('Rent is fetched once on the first visit and never polled', () => {
+  const page = withHari();
+  page.succeed(vacationList());
+  assert.equal(rentCalls(page).length, 0, 'nothing is loaded until the tab is opened');
+  const timers = page.timers.length;
+  page.tabClick('rent');
+  assert.equal(page.calls[page.calls.length - 1], 'listRentPayments');
+  assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-Hari' }], 'only the session token: no roommate id, no month');
+  assert.match(rentText(page), /Loading rent…/);
+  page.succeed(rentList([]));
+  assert.equal(page.panels.rent.hidden, false);
+  page.rentClick('rent-month-prev');
+  page.rentClick('rent-month-next');
+  page.tabClick('plans');
+  page.tabClick('rent');
+  assert.equal(rentCalls(page).length, 1, 'switching months and tabs makes no request');
+  assert.equal(page.timers.length, timers, 'no timer was started');
+  page.view('Date.now = (real => () => real() + 6 * 60 * 1000)(Date.now)');
+  page.tabClick('plans');
+  page.tabClick('rent');
+  assert.equal(rentCalls(page).length, 2, 'a stale list is refreshed when the tab is opened again');
+});
+
+test('Rent shows an error with a retry, and a malformed answer is not trusted', () => {
+  const page = withHari();
+  page.tabClick('rent');
+  page.fail();
+  assert.match(rentText(page), /Couldn’t load rent Check your connection and try again/);
+  page.rentClick('retry-rent');
+  page.succeed({ ok: true, is_collector: false, payments: [{ payment_id: 'x' }] });
+  assert.match(rentText(page), /Couldn’t load rent Try again in a moment/);
+  page.rentClick('retry-rent');
+  page.succeed(rentList([]));
+  assert.match(rentText(page), /No payments for/);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /Inbox/, 'a member has no inbox');
+});
+
+test('Rent totals count only your own pending and acknowledged payments for the chosen month', () => {
+  const month = '2026-01';
+  const page = withHari();
+  page.tabClick('rent');
+  page.view(`rent.month = '${month}'`);
+  page.succeed(rentList([
+    rentPayment(1, { amount_cents: 45000 }),
+    rentPayment(2, { amount_cents: 12050, status: 'acknowledged', acknowledged_at: '2026-01-06T09:00:00.000Z', can_cancel: false }),
+    rentPayment(3, { amount_cents: 999, status: 'cancelled', cancelled_at: '2026-01-06T10:00:00.000Z', can_cancel: false }),
+    rentPayment(4, { month: '2026-02', amount_cents: 77700 }),
+    rentPayment(5, { amount_cents: 31000, is_yours: false, payer: { roommate_id: 'id-Sam', name: 'Sam', avatar: null } }),
+  ]));
+  const text = rentText(page);
+  assert.match(text, /Acknowledged €120\.50 1 payment Pending €450\.00 1 payment/);
+  assert.match(text, /Payments for January 2026/);
+  assert.match(text, /Cancelled/, 'a cancelled payment stays in the history');
+  assert.doesNotMatch(text, /€310\.00|Sam|€777\.00/, 'someone else’s payment and another month do not appear');
+  assert.equal((page.panels.rent.innerHTML.match(/data-action="rent-cancel"/g) || []).length, 1, 'only the pending payment can be cancelled');
+});
+
+test('a rent payment is validated, sent once with whole cents, and clears the draft', () => {
+  const page = openRent();
+  const month = NOW_MONTH(page);
+  page.rentType('rent-amount', '12.345');
+  page.rentSubmit();
+  assert.equal(rentCalls(page).length, 1, 'an invalid amount is never sent');
+  assert.match(page.panels.rent.innerHTML, /class="form-error" role="alert">Enter an amount from 0\.01 to 10,000\.00 euros/);
+  assert.match(page.panels.rent.innerHTML, /value="12\.345"/, 'the draft is kept');
+  page.rentType('rent-amount', '450,50');
+  page.rentType('rent-comment', 'January <b>rent</b>');
+  page.rentSubmit();
+  page.rentSubmit();
+  assert.equal(rentCalls(page).length, 2, 'a second submit while sending is ignored');
+  assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-Hari', month, amount_cents: 45050, comment: 'January <b>rent</b>' }]);
+  assert.match(page.panels.rent.innerHTML, /Sending…/);
+  assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* disabled/);
+  page.succeed({ ok: true, duplicate: false, payment: rentPayment(9, { month, amount_cents: 45050, comment: 'January <b>rent</b>' }) });
+  const html = page.panels.rent.innerHTML;
+  assert.match(textOf(html), /Payment sent\. It stays pending until the collecting admin acknowledges it\./);
+  assert.match(html, /id="rent-amount"[^>]* value=""/);
+  assert.match(textOf(html), /Pending €450\.50 1 payment/);
+  assert.doesNotMatch(html, /<b>rent<\/b>/, 'the comment is escaped');
+  assert.match(html, /January &lt;b&gt;rent&lt;\/b&gt;/);
+  assert.equal(rentCalls(page).length, 2, 'the list is updated from the answer, with no refetch');
+});
+
+test('a failed rent payment keeps what was typed, and an unconfirmed one says to check the list', () => {
+  const page = openRent();
+  page.rentType('rent-amount', '450');
+  page.rentType('rent-comment', 'January');
+  page.rentSubmit();
+  page.succeed({ ok: false, error: { code: 'RENT_RATE_LIMITED', reference: 'ref-1' } });
+  assert.match(page.panels.rent.innerHTML, /You’ve sent a lot of payments just now/);
+  assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* value="450"/);
+  assert.match(page.panels.rent.innerHTML, /id="rent-comment"[^>]* value="January"/);
+  page.rentSubmit();
+  page.fail();
+  assert.match(textOf(page.panels.rent.innerHTML), /We couldn’t confirm that\. Check the list before trying again\./);
+  assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* value="450"/);
+  page.rentSubmit();
+  page.succeed({ ok: false, error: { code: 'RENT_RECENTLY_CANCELLED' } });
+  assert.match(textOf(page.panels.rent.innerHTML), /You cancelled that exact payment a moment ago/);
+  assert.equal(page.view('rent.payments.length'), 0, 'a refused duplicate adds nothing to the list');
+  page.rentSubmit();
+  page.succeed({ ok: false, error: { code: 'WRITE_FAILED' } });
+  assert.match(textOf(page.panels.rent.innerHTML), /couldn’t confirm that was saved\. Check the list/);
+  page.rentSubmit();
+  page.succeed({ ok: false, error: { code: 'SOMETHING_NEW' } });
+  assert.match(textOf(page.panels.rent.innerHTML), /Something went wrong\. Nothing was changed/);
+});
+
+test('a duplicate answer shows a notice instead of a second payment', () => {
+  const page = openRent();
+  const month = NOW_MONTH(page);
+  page.rentType('rent-amount', '450');
+  page.rentSubmit();
+  page.succeed({ ok: true, duplicate: true, payment: rentPayment(1, { month }) });
+  assert.match(rentText(page), /That payment was already sent a moment ago\./);
+  assert.equal((page.panels.rent.innerHTML.match(/class="card rent-item"/g) || []).length, 1);
+});
+
+test('a pending payment can be cancelled, and a stale one reloads the list', () => {
+  const page = withHari();
+  const month = NOW_MONTH(page);
+  openRent(page, [rentPayment(1, { month })]);
+  page.rentClick('rent-cancel', { 'data-payment-id': 'pay-1' });
+  assert.equal(page.calls[page.calls.length - 1], 'cancelRentPayment');
+  assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-Hari', payment_id: 'pay-1' }]);
+  page.rentClick('rent-cancel', { 'data-payment-id': 'pay-1' });
+  assert.equal(rentCalls(page).filter((name) => name === 'cancelRentPayment').length, 1, 'a second tap while cancelling is ignored');
+  page.succeed({ ok: true, payment: rentPayment(1, { month, status: 'cancelled', cancelled_at: '2026-01-06T10:00:00.000Z', can_cancel: false }) });
+  assert.match(rentText(page), /Payment cancelled\./);
+  assert.match(rentText(page), /Cancelled/);
+  assert.match(rentText(page), /Pending €0\.00 None yet/);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /data-action="rent-cancel"/);
+  const other = withHari();
+  openRent(other, [rentPayment(2, { month })]);
+  other.rentClick('rent-cancel', { 'data-payment-id': 'pay-2' });
+  const before = other.calls.length;
+  other.succeed({ ok: false, error: { code: 'RENT_ALREADY_ACKNOWLEDGED' } });
+  assert.equal(other.calls[before], 'listRentPayments', 'the list is fetched again when it was out of date');
+  assert.match(rentText(other), /already acknowledged/, 'the list stays on screen while it reloads');
+  other.succeed(rentList([rentPayment(2, { month, status: 'acknowledged', can_cancel: false })]));
+  assert.match(rentText(other), /already acknowledged.*Acknowledged/);
+  other.tabClick('plans');
+  other.view('Date.now = (real => () => real() + 6 * 60 * 1000)(Date.now)');
+  other.tabClick('rent');
+  other.fail();
+  assert.match(rentText(other), /Couldn’t refresh rent\. What is shown may be out of date\..*Acknowledged/);
+});
+
+test('the collecting admin gets an inbox, and acknowledging asks for a second tap', () => {
+  const month = '2026-01';
+  const sam = { roommate_id: 'id-Sam', name: 'Sam', avatar: null };
+  const waiting = rentPayment(7, { month, amount_cents: 52000, is_yours: false, can_cancel: false, can_acknowledge: true, payer: sam, comment: 'Rent <script>' });
+  const page = openRent(withHari(), [waiting, rentPayment(8, { month, amount_cents: 1000, status: 'acknowledged', is_yours: false, can_cancel: false, payer: sam })], true);
+  assert.match(page.panels.rent.innerHTML, /id="rent-section-inbox" data-action="rent-section" data-section="inbox" aria-pressed="false"><span>Inbox \(1\)<\/span>/);
+  assert.doesNotMatch(rentText(page), /Sam/, 'My rent shows only your own payments');
+  page.rentClick('rent-section', { 'data-section': 'inbox' });
+  const text = rentText(page);
+  assert.match(text, /1 payment waiting, €520\.00 in total/);
+  assert.match(text, /Sam/);
+  assert.doesNotMatch(text, /€10\.00/, 'acknowledged payments are not in the inbox');
+  assert.doesNotMatch(page.panels.rent.innerHTML, /<script>/, 'the comment is escaped');
+  page.rentClick('rent-ack-ask', { 'data-payment-id': 'pay-7' });
+  assert.equal(rentCalls(page).length, 1, 'the first tap only asks');
+  assert.match(rentText(page), /Received €520\.00 from Sam\? An acknowledged payment can’t be changed\./);
+  page.rentClick('rent-ack-back');
+  assert.doesNotMatch(rentText(page), /Received €520/);
+  page.rentClick('rent-ack-ask', { 'data-payment-id': 'pay-7' });
+  page.rentClick('rent-ack-confirm', { 'data-payment-id': 'pay-7' });
+  assert.equal(page.calls[page.calls.length - 1], 'adminAcknowledgeRentPayment');
+  assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-Hari', payment_id: 'pay-7' }]);
+  page.succeed({ ok: true, payment: { ...waiting, status: 'acknowledged', acknowledged_at: '2026-01-06T09:00:00.000Z', can_acknowledge: false } });
+  assert.match(rentText(page), /Payment acknowledged\. Nothing is waiting/);
+  assert.match(page.panels.rent.innerHTML, /id="rent-section-inbox"[^>]*><span>Inbox<\/span>/);
+});
+
+test('a member cannot reach the inbox, even by sending the action', () => {
+  const page = openRent();
+  page.rentClick('rent-section', { 'data-section': 'inbox' });
+  assert.doesNotMatch(rentText(page), /waiting|Inbox/);
+  page.rentClick('rent-ack-confirm', { 'data-payment-id': 'pay-1' });
+  assert.equal(rentCalls(page).filter((name) => name === 'adminAcknowledgeRentPayment').length, 0);
+});
+
+test('signing out clears rent data, and an answer for the old session is ignored', () => {
+  const page = openRent(withHari(), [rentPayment(1, { amount_cents: 31337 })]);
+  page.view("rent.month = '2026-01'");
+  page.rentType('rent-amount', '99');
+  page.profileClick('sign-out');
+  assert.equal(page.panels.rent.innerHTML, '');
+  assert.equal(page.view('rent.status'), 'idle');
+  assert.equal(page.view('rent.payments.length'), 0);
+  assert.equal(page.view('rent.amount'), '');
+  const late = withHari();
+  late.tabClick('rent');
+  late.profileClick('sign-out');
+  late.succeed(rentList([rentPayment(1)]));
+  assert.equal(late.view('rent.payments.length'), 0, 'a late answer does not refill a signed-out page');
+  assert.equal(late.panels.rent.innerHTML, '');
+});
+
+test('a Rent feedback report is filed under the rent page', () => {
+  const page = openRent();
+  page.view("scrollElement.setAttribute && scrollElement.setAttribute('data-view', 'rent')");
+  assert.equal(page.view('feedbackPage()'), 'rent');
+  assert.ok(page.view('Object.keys(FEEDBACK_PAGE_LABELS)').includes('rent'));
+});
+
+// Rent status: asked for after the payments arrive, one month at a time; the form never sends who is asking
+
+const STATUS_MEMBER = { roommate_id: 'id-Sam', name: 'Sam', avatar: null };
+const statusEntry = (month, extra = {}, member = { roommate_id: 'id-Hari', name: 'Hari', avatar: null }) => ({
+  month, status: 'update_needed', pause_until: null, comment: '', updated_at: null, is_yours: member.roommate_id === 'id-Hari', member, ...extra,
+});
+const statusAnswer = (month, statuses, isCollector = false) => ({ ok: true, is_collector: isCollector, month, statuses });
+const statusCalls = (page) => page.calls.filter((name) => /RentStatus/.test(name));
+const lastStatusCall = (page) => ({ name: page.calls[page.calls.length - 1], args: page.callArguments[page.calls.length - 1][0] });
+const openStatus = (isCollector = false, others = []) => {
+  const page = openRent(withHari(), [], isCollector);
+  const month = NOW_MONTH(page);
+  page.succeed(statusAnswer(month, [statusEntry(month), ...others.map((entry) => ({ ...entry, month }))], isCollector));
+  return { page, month, today: page.view('berlinDateText(Date.now())') };
+};
+const rentFormSubmit = (page) => page.panels.rent.listeners.submit({ preventDefault() {}, target: { getAttribute: (name) => (name === 'data-form' ? 'rent-status' : null) } });
+const rentStatusDraft = (page, change) => page.view(`Object.assign(rent.statusDraft, ${JSON.stringify(change)})`);
+
+test('statuses are asked for once the payments are in, for the month on screen only, and never polled', () => {
+  const page = withHari();
+  page.tabClick('rent');
+  assert.deepEqual(statusCalls(page), [], 'not before the payment list');
+  const timers = page.timers.length;
+  page.succeed(rentList([]));
+  const month = NOW_MONTH(page);
+  assert.deepEqual([lastStatusCall(page).name, lastStatusCall(page).args], ['listRentStatuses', { token: 'token-Hari', month }], 'only the session and the month: no roommate id');
+  assert.match(page.panels.rent.innerHTML, /<section class="card rent-status"[^>]*>.*aria-label="Loading status"/);
+  page.succeed(statusAnswer(month, [statusEntry(month)]));
+  page.tabClick('plans');
+  page.tabClick('rent');
+  assert.equal(statusCalls(page).length, 1, 'coming back makes no request');
+  page.rentClick('rent-month-prev');
+  assert.deepEqual([lastStatusCall(page).name, lastStatusCall(page).args.month], ['listRentStatuses', page.view(`shiftRentMonth('${month}', -1)`)], 'a new month is its own request');
+  assert.equal(page.timers.length, timers, 'no timer was started');
+});
+
+test('a month starts as "Update needed" with reminders on, and the card says it is not a payment', () => {
+  const { page } = openStatus();
+  const text = rentText(page);
+  assert.match(text, /Rent status for \w+ \d{4} Update needed Reminders on/);
+  assert.match(text, /Update rent status/);
+  assert.match(text, /Only you and the collecting admin see this\. It does not record a payment\./);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /rent-status-resume/, 'nothing to resume');
+  assert.doesNotMatch(text, /paid|received|confirmed/i, 'a status is never described as a payment');
+});
+
+test('the reminder line follows the pause: a date, a stopped month, or a pause that has run out', () => {
+  const page = withHari();
+  const line = (entry, today) => page.view(`rentReminder(${JSON.stringify(entry)}, '${today}').text`);
+  const on = (entry, today) => page.view(`rentReminder(${JSON.stringify(entry)}, '${today}').on`);
+  const paused = statusEntry('2026-03', { status: 'later_arrangement', pause_until: '2026-03-20' });
+  assert.equal(line(paused, '2026-03-10'), 'Reminders paused until 20 Mar 2026');
+  assert.equal(on(paused, '2026-03-10'), false);
+  assert.equal(line(paused, '2026-03-20'), 'Pause ended 20 Mar 2026. Reminders on', 'the pause date itself is the first day reminders are back');
+  assert.equal(on(paused, '2026-04-01'), true);
+  const stopped = statusEntry('2026-03', { status: 'landlord_direct' });
+  assert.equal(line(stopped, '2026-03-10'), 'Reminders stopped for March 2026');
+  assert.equal(on(stopped, '2026-03-10'), false);
+  assert.equal(line(statusEntry('2026-03'), '2026-03-10'), 'Reminders on');
+});
+
+test('an arrangement can pause until a date or until the end of the month, and the request names no roommate', () => {
+  const { page, month, today } = openStatus();
+  page.rentClick('rent-status-open');
+  assert.match(rentText(page), /Status Later arrangement Personal circumstances Settling with the landlord Rent handled Comment \(optional\)/);
+  assert.deepEqual([...page.panels.rent.innerHTML.matchAll(/data-state="(\w+)"/g)].map((m) => m[1]), ['later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled'], 'the four options');
+  assert.doesNotMatch(page.panels.rent.innerHTML, /rent-status-date|Until month end/, 'no pause choices before a status is picked');
+  page.rentClick('rent-status-pick', { 'data-state': 'later_arrangement' });
+  assert.match(rentText(page), /Pause reminders Until a date Until month end/);
+  assert.match(page.panels.rent.innerHTML, /id="rent-pause-month"[^>]*aria-pressed="true"/, 'the end of the month is the default');
+  rentFormSubmit(page); // end of month: no pause date is sent
+  assert.deepEqual(lastStatusCall(page), { name: 'setRentStatus', args: { token: 'token-Hari', month, status: 'later_arrangement' } });
+  const later = page.view(`shiftDay('${today}', 8)`);
+  page.succeed({ ok: true, rent_status: statusEntry(month, { status: 'later_arrangement', updated_at: '2026-01-12T10:00:00.000Z' }) });
+  assert.match(rentText(page), /Later arrangement Reminders stopped for \w+ \d{4} Status saved\./);
+  page.rentClick('rent-status-open');
+  page.rentClick('rent-status-pause', { 'data-mode': 'date' });
+  page.rentType('rent-status-date', later);
+  page.rentType('rent-status-comment', 'Paying next week');
+  rentFormSubmit(page);
+  assert.deepEqual(lastStatusCall(page), { name: 'setRentStatus', args: { token: 'token-Hari', month, status: 'later_arrangement', pause_until: later, comment: 'Paying next week' } });
+  page.succeed({ ok: true, rent_status: statusEntry(month, { status: 'later_arrangement', pause_until: later, comment: 'Paying next week', updated_at: '2026-01-12T10:05:00.000Z' }) });
+  assert.match(rentText(page), /Later arrangement Reminders paused until \d+ \w+ \d{4} Paying next week/);
+  assert.equal(page.view('rent.statusDraft'), null, 'the form closes after a save');
+  assert.doesNotMatch(JSON.stringify(page.callArguments.filter((_, i) => page.calls[i] === 'setRentStatus')), /roommate_id|member/);
+});
+
+test('the landlord and rent handled stop reminders for the month without a pause choice', () => {
+  const { page, month } = openStatus();
+  page.rentClick('rent-status-open');
+  page.rentClick('rent-status-pick', { 'data-state': 'landlord_direct' });
+  assert.match(rentText(page), /Reminders stop for \w+ \d{4}\./);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /rent-pause-date|rent-status-date/);
+  rentFormSubmit(page);
+  assert.deepEqual(lastStatusCall(page).args, { token: 'token-Hari', month, status: 'landlord_direct' });
+});
+
+test('the form needs a status, and a pause date must be after today and within a year', () => {
+  const { page, today } = openStatus();
+  page.rentClick('rent-status-open');
+  const before = page.calls.length;
+  rentFormSubmit(page);
+  assert.match(rentText(page), /Choose a status first\./);
+  page.rentClick('rent-status-pick', { 'data-state': 'personal_circumstances' });
+  assert.doesNotMatch(rentText(page), /Choose a status first/, 'picking clears the message');
+  page.rentClick('rent-status-pause', { 'data-mode': 'date' });
+  for (const date of ['', today, page.view(`shiftDay('${today}', -3)`), page.view(`shiftDay('${today}', 367)`), 'soon']) {
+    rentStatusDraft(page, { date });
+    rentFormSubmit(page);
+    assert.match(rentText(page), /Choose a date after today and within a year\./, date || 'empty');
+  }
+  assert.equal(page.calls.length, before, 'nothing was sent');
+  rentStatusDraft(page, { date: page.view(`shiftDay('${today}', 366)`) });
+  rentFormSubmit(page);
+  assert.equal(lastStatusCall(page).name, 'setRentStatus', 'a year ahead is the limit');
+});
+
+test('a save is sent once, the form is locked meanwhile, and a failed save keeps what was typed and reloads the month', () => {
+  const { page, month } = openStatus();
+  page.rentClick('rent-status-open');
+  page.rentClick('rent-status-pick', { 'data-state': 'rent_handled' });
+  page.rentType('rent-status-comment', 'Sent to the landlord');
+  rentFormSubmit(page);
+  rentFormSubmit(page);
+  assert.equal(statusCalls(page).filter((name) => name === 'setRentStatus').length, 1, 'a second tap sends nothing');
+  assert.match(page.panels.rent.innerHTML, /Saving…/);
+  assert.match(page.panels.rent.innerHTML, /id="rent-state-rent_handled"[^>]* disabled/);
+  page.fail();
+  assert.match(rentText(page), /We couldn’t confirm that was saved\. Check the status before trying again\./);
+  assert.equal(page.view('rent.statusDraft.comment'), 'Sent to the landlord', 'what was typed is kept');
+  assert.deepEqual([lastStatusCall(page).name, lastStatusCall(page).args.month], ['listRentStatuses', month], 'the stored status is fetched again');
+  assert.doesNotMatch(rentText(page), /Status saved/);
+  page.succeed(statusAnswer(month, [statusEntry(month)]));
+  rentFormSubmit(page);
+  page.succeed({ ok: false, error: { code: 'RENT_PAUSE_INVALID', message: 'x', reference: 'ref-1' } });
+  assert.match(rentText(page), /Choose a date after today and within a year\./, 'a refused save explains itself');
+  assert.equal(statusCalls(page).filter((name) => name === 'listRentStatuses').length, 2, 'a refusal does not reload');
+});
+
+test('resume reminders sends the default status and keeps the rest of Rent untouched', () => {
+  const page = openRent(withHari(), [rentPayment(1)]);
+  const month = NOW_MONTH(page);
+  page.succeed(statusAnswer(month, [statusEntry(month, { status: 'personal_circumstances', comment: 'Away' })]));
+  assert.match(rentText(page), /Personal circumstances Reminders stopped for .* Away/);
+  page.rentClick('rent-status-resume');
+  assert.deepEqual(lastStatusCall(page), { name: 'setRentStatus', args: { token: 'token-Hari', month, status: 'update_needed' } });
+  page.succeed({ ok: true, rent_status: statusEntry(month) });
+  assert.match(rentText(page), /Update needed Reminders on Reminders are on again\./);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /rent-status-resume/);
+  assert.equal(rentCalls(page).length, 1, 'payments were not reloaded or changed');
+});
+
+test('an expired pause reads as reminders on, with nothing to resume', () => {
+  const page = openRent(withHari());
+  const month = NOW_MONTH(page);
+  page.succeed(statusAnswer(month, [statusEntry(month, { status: 'later_arrangement', pause_until: '2020-01-05' })]));
+  assert.match(rentText(page), /Later arrangement Pause ended 5 Jan 2020\. Reminders on/);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /rent-status-resume/);
+});
+
+test('changing the month drops the open form, asks for that month, and ignores a late answer for the old one', () => {
+  const { page, month } = openStatus();
+  page.rentClick('rent-status-open');
+  page.rentClick('rent-month-prev');
+  const previous = page.view(`shiftRentMonth('${month}', -1)`);
+  assert.equal(page.view('rent.statusDraft'), null);
+  assert.match(page.panels.rent.innerHTML, new RegExp('Rent status for ' + page.view(`rentMonthLabel('${previous}')`) + '</h3>.*aria-label="Loading status"'));
+  page.rentClick('rent-month-next'); // back before the first answer arrives
+  const current = lastStatusCall(page);
+  assert.deepEqual([current.name, current.args.month], ['listRentStatuses', month]);
+  page.succeedCall(page.calls.length - 2, statusAnswer(previous, [statusEntry(previous, { status: 'rent_handled' })]));
+  assert.doesNotMatch(rentText(page), /Rent handled/, 'the older month never fills the newer one');
+  page.succeed(statusAnswer(month, [statusEntry(month, { status: 'landlord_direct' })]));
+  assert.match(rentText(page), /Settling with the landlord/);
+});
+
+test('a malformed status answer is not trusted, and the card offers a retry', () => {
+  const page = openRent(withHari());
+  const month = NOW_MONTH(page);
+  page.succeed(statusAnswer(month, [statusEntry(month, { status: 'paid' })]));
+  assert.match(rentText(page), /Try again in a moment/);
+  page.rentClick('retry-rent-status');
+  page.succeed(statusAnswer(month, [statusEntry(month, { is_yours: false })]));
+  assert.match(rentText(page), /Try again in a moment/, 'an answer without your own status is refused');
+  page.rentClick('retry-rent-status');
+  page.fail();
+  assert.match(rentText(page), /Check your connection and try again/);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /rent-status-open/, 'no form without a status to start from');
+  page.rentClick('retry-rent-status');
+  page.succeed(statusAnswer(month, [statusEntry(month)]));
+  assert.match(rentText(page), /Update needed Reminders on/);
+});
+
+test('the collecting admin sees every roommate on a separate Status page that cannot acknowledge a payment', () => {
+  const { page, month } = openStatus(true, [
+    statusEntry('2026-01', { status: 'later_arrangement', pause_until: '2099-01-31', comment: 'After <b>payday</b>', updated_at: '2026-01-09T08:00:00.000Z' }, STATUS_MEMBER),
+  ]);
+  assert.match(page.panels.rent.innerHTML, /id="rent-section-status"/);
+  page.rentClick('rent-section', { 'data-section': 'status' });
+  const html = page.panels.rent.innerHTML;
+  const text = rentText(page);
+  assert.match(text, /Status for \w+ \d{4} Hari Update needed Reminders on Sam Later arrangement Reminders paused until 31 Jan 2099 After <b>payday<\/b> Updated/);
+  assert.doesNotMatch(html, /<b>payday/, 'comments are escaped');
+  assert.doesNotMatch(html, /data-action="rent-ack|rent-cancel|rent-status-open|rent-status-resume/, 'read only, and no payment actions');
+  assert.match(text, /Acknowledge payments in the Inbox/);
+  assert.equal(statusCalls(page).length, 1, 'switching sections makes no request');
+  page.rentClick('rent-section', { 'data-section': 'mine' });
+  assert.match(rentText(page), /Rent status for/, 'the collector also has a status of their own');
+  void month;
+});
+
+test('a member cannot reach the Status page, even by sending the action', () => {
+  const { page } = openStatus(false);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /rent-section-status/);
+  page.rentClick('rent-section', { 'data-section': 'status' });
+  assert.equal(page.view('rent.section'), 'mine');
+});
+
+test('a status comment is shown as text', () => {
+  const page = openRent(withHari());
+  const month = NOW_MONTH(page);
+  page.succeed(statusAnswer(month, [statusEntry(month, { status: 'rent_handled', comment: '<img src=x onerror=alert(1)>' })]));
+  assert.doesNotMatch(page.panels.rent.innerHTML, /<img/);
+  assert.match(page.panels.rent.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
 });

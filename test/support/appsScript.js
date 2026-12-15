@@ -130,9 +130,10 @@ const listJs = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sor
  * ('' when Google hides the visitor's email). `now` fixes the project's clock.
  * The maintenance window is open unless `maintenance: false` or the properties set MAINTENANCE_UNTIL themselves.
  * `lock` records and controls LockService: { events, held, deny }.
+ * `flush` records and controls SpreadsheetApp.flush(): { calls, fail }; each call also adds 'flush' to `lock.events`, so a test sees whether it ran before the unlock.
  * `mail` records and controls MailApp: { sent: [{ to, subject, body, ... }], fail, quota }.
  */
-function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, now, maintenance = true, lock = { events: [], held: false, deny: false }, userLock = { held: false, deny: false, calls: 0 }, urlFetch, cache = new Map(), mail = { sent: [], fail: false, quota: 100 } } = {}) {
+function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, now, maintenance = true, lock = { events: [], held: false, deny: false }, userLock = { held: false, deny: false, calls: 0 }, flush = { calls: 0, fail: false }, urlFetch, cache = new Map(), mail = { sent: [], fail: false, quota: 100 } } = {}) {
   const opened = [];
   const fetches = []; // every UrlFetchApp.fetch(url, options) the project makes
   const logs = []; // everything the project writes to the execution log as text
@@ -158,6 +159,7 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
       const builder = {
         timeBased: () => builder,
         onWeekDay: (day) => ((spec.weekDay = day), builder),
+        everyDays: (days) => ((spec.everyDays = days), builder),
         atHour: (hour) => ((spec.hour = hour), builder),
         inTimezone: (zone) => ((spec.timeZone = zone), builder),
         create: () => {
@@ -205,6 +207,11 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
       }),
     },
     SpreadsheetApp: {
+      flush: () => {
+        flush.calls += 1;
+        lock.events.push('flush');
+        if (flush.fail) throw new Error('Service error: Spreadsheets');
+      },
       openById: (id) => {
         opened.push(id);
         const spreadsheet = spreadsheets.find((s) => s.id === id);
@@ -283,6 +290,7 @@ function loadProject({ properties = {}, spreadsheets = [], activeUser = OWNER, n
     triggers,
     lock,
     userLock,
+    flush,
     mail,
     utilities,
     get properties() {

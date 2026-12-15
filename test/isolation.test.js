@@ -51,9 +51,9 @@ test('the browser can call exactly the page and sign-in functions; maintenance l
   const files = backendFiles().filter((file) => file !== WRAPPERS);
   // Sign-in, password change and sign-out; then the schedule, cleaning and vacations, each behind a session.
   assert.deepEqual(browserCallable(files), [
-    'acceptSwap', 'adminAddRoommate', 'adminChangeRole', 'adminDisableSignIn', 'adminEndSessions', 'adminHealthCheck', 'adminListAccounts', 'adminListFeedback', 'adminMonitoringSummary', 'adminProvisionAccount', 'adminResetSignIn', 'adminSetFeedbackStatus',
-    'attachCleaningPhoto', 'cancelSwap', 'cancelVacation', 'changePassword', 'completePasswordReset', 'declineSwap', 'deleteCleaningPhoto', 'deleteMessage', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRotationSchedule', 'listCleaningHistory', 'listMessages', 'listSwaps', 'listVacations',
-    'markCleaned', 'requestPasswordReset', 'requestSwap', 'runFridayReminder', 'saveVacation', 'sendMessage', 'setMyAvatar', 'signIn', 'signOut', 'submitFeedback', 'updateVacation', 'verifyPasswordReset',
+    'acceptSwap', 'adminAcknowledgeRentPayment', 'adminAddRoommate', 'adminChangeRole', 'adminDisableSignIn', 'adminEndSessions', 'adminHealthCheck', 'adminListAccounts', 'adminListFeedback', 'adminMonitoringSummary', 'adminProvisionAccount', 'adminResetSignIn', 'adminSetFeedbackStatus',
+    'attachCleaningPhoto', 'cancelRentPayment', 'cancelSwap', 'cancelVacation', 'changePassword', 'completePasswordReset', 'declineSwap', 'deleteCleaningPhoto', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRotationSchedule', 'listCleaningHistory', 'listRentPayments', 'listRentStatuses', 'listSwaps', 'listVacations',
+    'markCleaned', 'requestPasswordReset', 'requestSwap', 'runFridayReminder', 'runRentReminder', 'saveVacation', 'setMyAvatar', 'setRentStatus', 'signIn', 'signOut', 'submitFeedback', 'submitRentPayment', 'updateVacation', 'verifyPasswordReset',
   ]);
   for (const file of backendFiles()) {
     assert.doesNotMatch(read(`src/backend/${file}`), /^(const|let|var) [A-Za-z0-9]+ = (async )?(function|\()/m, `${file}: functions must be declarations`);

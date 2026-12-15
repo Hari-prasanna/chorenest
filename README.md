@@ -1,20 +1,21 @@
 # ChoreNest
 
-A cleaning-rotation web app for one household. It decides whose weekend it is, handles vacations and swaps, scores finished turns and has a house chat. The backend is Google Apps Script with Google Sheets as the database, so there is no server to run. I build it with AI coding agents (Claude Code); the rules they follow are in [AGENTS.md](AGENTS.md).
+A cleaning-rotation web app for one household. It decides whose weekend it is, handles vacations and swaps, scores finished turns and keeps a history. The backend is Google Apps Script with Google Sheets as the database, so there is no server to run. I build it with AI coding agents (Claude Code); the rules they follow are in [AGENTS.md](AGENTS.md).
 
-V1 runs in production. V1.1 is tested locally but not yet pushed to live DEV or released; see [PROJECT_STATUS.md](PROJECT_STATUS.md) for open items.
+V1 runs in production. V1.1 and V1.2 are tested locally but not yet pushed to live DEV or released; see [PROJECT_STATUS.md](PROJECT_STATUS.md) for open items.
 
 ## Features
 
 - Rotation: one roommate per weekend. The queue advances when a turn is logged, not by the calendar.
 - Plans (V1.1): vacations and swaps in one tab. Roommates on vacation are skipped, and two roommates can trade weekends.
 - Scoring: 15 points on time, 10 late, streaks, monthly and all-time leaderboards, and a history with CSV export.
-- House Talk chat, a Friday Telegram reminder and optional photos in a private Drive folder.
+- A Friday Telegram reminder and optional photos in a private Drive folder.
+- Rent (V1.2): members report payments, the one collecting admin acknowledges them, and each member sets a monthly status. Optional private Telegram messages for payments and monthly reminders, off until enabled.
 - Feedback (V1.1): members send reports from any page for admins to resolve.
 - Help & Guide (V1.1): answers in the profile menu and a welcome card for new members.
 - Admin account management, a monitoring dashboard and health checks.
 
-The tabs are Schedule, Plans, History and Chat. The profile menu holds Help & Guide and, for admins, Manage household.
+The tabs are Schedule, Plans, History and Rent. The profile menu holds Help & Guide and, for admins, Manage household.
 
 Rules: [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md).
 
@@ -38,10 +39,12 @@ Needs Node.js 22+ and the [Apps Script API](https://script.google.com/home/users
 4. Set Script Properties in each project:
    - `ENVIRONMENT` (`DEV` or `PROD`), `SPREADSHEET_ID`, `PHOTO_FOLDER_ID` (returned by `setupPhotoFolderLogged`)
    - `SESSION_SECRET` and `PASSWORD_PEPPER`: generate with `npm run secrets`, different per environment
-   - Optional: `MONITOR_SPREADSHEET_ID`, `PASSWORD_RESET_ENABLED`, `CHAT_NOTIFICATIONS_ENABLED`
+   - Optional: `MONITOR_SPREADSHEET_ID`, `PASSWORD_RESET_ENABLED`
+   - Rent: `RENT_COLLECTOR_MEMBER_CODE`, the member code of the one ADMIN who acknowledges rent. Until it is set, rent submissions are refused.
    - Telegram: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `APP_URL`, `TELEGRAM_DRY_RUN`. DEV defaults to dry run and PROD to sending, so set it explicitly where nothing should send.
+   - Rent notifications (off until enabled): `RENT_TELEGRAM_CHATS`, a JSON object of member code to private chat ID (for example `{"ALX-001":"123456789"}`), and `RENT_NOTIFICATIONS_ENABLED` set to `true`. Each person starts a one-to-one chat with the bot and sends it a message. You read their numeric chat ID yourself and check it before entering it. Only positive IDs are accepted; the household chat and an ID used twice are ignored. They share the bot token and `TELEGRAM_DRY_RUN` above.
    - DEV only: `PASSWORD_RESET_DEV_RECIPIENTS`
-5. Start maintenance mode, push, approve the OAuth scopes, then run `setupDatabaseLogged`, `setupPhotoFolderLogged`, and `onboardRoommateLogged` plus `createAccountLogged` per roommate (the first account needs `ACCOUNT_ROLE=ADMIN`). On PROD also run `installFridayReminderLogged`.
+5. Start maintenance mode, push, approve the OAuth scopes, then run `setupDatabaseLogged`, `setupPhotoFolderLogged`, and `onboardRoommateLogged` plus `createAccountLogged` per roommate (the first account needs `ACCOUNT_ROLE=ADMIN`). On PROD also run `installFridayReminderLogged`, and once the rent properties are checked, `previewRentReminderLogged` (counts only, sends nothing) and `installRentReminderLogged`. `removeRentReminderLogged` takes the trigger out again.
 6. End maintenance mode, deploy, and save the deployment ID in the clasp config.
 
 For PROD use the `:prod` variants of the commands below.
@@ -64,7 +67,7 @@ Setup and repair functions live in `scripts/editor-tools.template.js`, which lis
 ## Deployment
 
 1. Run the tests, check the change on DEV and back up the target Sheet.
-2. If the schema changed, migrate the database through maintenance mode before publishing code that needs it. For V1.1, `setupDatabaseLogged` adds the `FEEDBACK` sheet in each environment.
+2. If the schema changed, migrate the database through maintenance mode before publishing code that needs it. For V1.1, `setupDatabaseLogged` adds the `FEEDBACK` sheet in each environment; for V1.2 it also adds `RENT_PAYMENTS` and `RENT_STATUS`.
 3. Set `APP_VERSION` in `Config.js` to the release label; feedback reports record it.
 4. If the manifest adds an OAuth scope, push, run any editor function as the deploying account and approve it before deploying.
 5. Release code must not include `EditorTools.js` and must keep `executeAs: USER_DEPLOYING` and `access: ANYONE_ANONYMOUS`. Household APIs still require sign-in.
