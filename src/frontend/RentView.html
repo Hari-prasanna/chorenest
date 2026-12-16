@@ -87,6 +87,15 @@ function isValidRentPayment(payment) {
     Boolean(payment.payer) && typeof payment.payer.roommate_id === 'string' && (payment.payer.name === null || typeof payment.payer.name === 'string');
 }
 
+function restoreRentPayment(payment) {
+  restoreNulls(payment, ['acknowledged_at', 'cancelled_at']);
+  if (payment) restoreNulls(payment.payer, ['name']);
+  return payment;
+}
+function restoreRentList(result) {
+  if (result && Array.isArray(result.payments)) result.payments.forEach(restoreRentPayment);
+  return result;
+}
 function isValidRentList(result) {
   return Boolean(result) && result.ok === true && typeof result.is_collector === 'boolean' && Array.isArray(result.payments) && result.payments.every(isValidRentPayment);
 }
@@ -170,10 +179,11 @@ function renderRentMine(view) {
     ? '<ul class="rent-list">' + mine.map(function (payment) {
       return renderRentItem(payment, view, false);
     }).join('') + '</ul>'
-    : '<section class="card state state-compact"><h3>No payments for ' + escapeHtml(label) + '</h3><p>Payments you send show up here.</p></section>';
-  return renderRentMonthNav(view) + renderRentTotals(rentTotals(view.payments, view.month)) + renderRentStatusCard(view) + renderRentForm(view) +
+    : '<section class="card state state-compact"><h3>Nothing sent yet</h3><p>Payments you send for ' + escapeHtml(label) + ' show up here.</p></section>';
+  // The form comes first (it is the task); the status is a setting, so it sits last.
+  return renderRentMonthNav(view) + renderRentTotals(rentTotals(view.payments, view.month)) + renderRentForm(view) +
     (view.notice ? renderNotice(view.notice) : '') +
-    '<h3 class="rent-heading" id="rent-history-title" tabindex="-1">Payments for ' + escapeHtml(label) + '</h3>' + list;
+    '<h3 class="rent-heading" id="rent-history-title" tabindex="-1">Payments</h3>' + list + renderRentStatusCard(view);
 }
 
 function renderRentInbox(view) {
@@ -235,6 +245,15 @@ function rentReminder(entry, today) {
   return { on: true, text: 'Pause ended ' + rentDayLabel(entry.pause_until) + '. Reminders on' };
 }
 
+function restoreRentStatusEntry(entry) {
+  restoreNulls(entry, ['pause_until', 'updated_at']);
+  if (entry) restoreNulls(entry.member, ['name']);
+  return entry;
+}
+function restoreRentStatusList(result) {
+  if (result && Array.isArray(result.statuses)) result.statuses.forEach(restoreRentStatusEntry);
+  return result;
+}
 function isValidRentStatusEntry(entry, month) {
   return Boolean(entry) && entry.month === month && Object.prototype.hasOwnProperty.call(RENT_STATE_LABELS, entry.status) &&
     (entry.pause_until === null || /^\d{4}-\d{2}-\d{2}$/.test(entry.pause_until)) && typeof entry.comment === 'string' &&
@@ -258,8 +277,7 @@ function renderRentState(entry) {
 /** The signed-in roommate's own status card, with the update form open when `view.statusDraft` is set. */
 function renderRentStatusCard(view) {
   const entry = view.statusEntry;
-  const label = rentMonthLabel(view.month);
-  const title = '<h3 id="rent-status-title">Rent status for ' + escapeHtml(label) + '</h3>';
+  const title = '<h3 id="rent-status-title">Rent status</h3>';
   if (!entry || entry.status === 'loading') return '<section class="card rent-status" aria-labelledby="rent-status-title">' + title + '<div class="skeleton skeleton-row" role="status" aria-label="Loading status"></div></section>';
   if (entry.status !== 'ready') {
     return '<section class="card rent-status" aria-labelledby="rent-status-title">' + title + '<p class="rent-meta">' + (entry.status === 'network' ? 'Check your connection and try again.' : 'Try again in a moment.') + '</p>' +
@@ -321,7 +339,7 @@ function renderRentStatusBoard(view) {
         (item.updated_at ? '<p class="rent-meta">Updated ' + escapeHtml(formatTimestamp(item.updated_at)) + '</p>' : '') + '</li>';
     }).join('') + '</ul><p class="field-hint">A status is what a roommate says, not a payment. Acknowledge payments in the Inbox.</p>';
   }
-  return renderRentMonthNav(view) + '<h3 class="rent-heading">Status for ' + escapeHtml(rentMonthLabel(view.month)) + '</h3>' + body;
+  return renderRentMonthNav(view) + '<h3 class="rent-heading">Everyone’s status</h3>' + body;
 }
 
 /**

@@ -3,7 +3,7 @@
 name: frontend-designer
 description: Review interfaces, explore visual directions, prototype approved experiments or integrate a selected design.
 argument-hint: "[review | explore | prototype | implement] [screen, flow, diff or brief]"
-disable-model-invocation: true
+disable-model-invocation: false
 ---
 
 # Frontend designer

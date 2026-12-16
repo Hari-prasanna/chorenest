@@ -12,6 +12,12 @@ function memberErrorMessage(code) {
   return Object.prototype.hasOwnProperty.call(MEMBER_MESSAGES, code) ? MEMBER_MESSAGES[code] : MEMBER_SAVE_FALLBACK;
 }
 
+function restoreMember(result) {
+  if (!result) return result;
+  restoreNulls(result, ['next']);
+  restoreNulls(result.stats, ['on_time_percent']);
+  return result;
+}
 function isValidMember(result) {
   const whole = function (value) {
     return typeof value === 'number' && value >= 0 && value === Math.floor(value);

@@ -7,10 +7,10 @@ const HISTORY_OUTCOMES = {
   admin_resolved: { label: 'Closed by the app owner', tone: 'off' },
 };
 const HISTORY_RANGES = [
-  { id: '14d', label: 'Last 14 days', empty: 'No cleanings in the last 14 days' },
-  { id: '30d', label: 'Last 30 days', empty: 'No cleanings in the last 30 days' },
-  { id: '90d', label: 'Last 90 days', empty: 'No cleanings in the last 90 days' },
-  { id: 'all', label: 'All time', empty: 'No cleanings yet' },
+  { id: '14d', label: 'Last 14 days', short: '14 days', empty: 'No cleanings in the last 14 days' },
+  { id: '30d', label: 'Last 30 days', short: '30 days', empty: 'No cleanings in the last 30 days' },
+  { id: '90d', label: 'Last 90 days', short: '90 days', empty: 'No cleanings in the last 90 days' },
+  { id: 'all', label: 'All time', short: 'All time', empty: 'No cleanings yet' },
 ];
 const HISTORY_DEFAULT_RANGE = '14d';
 
@@ -41,7 +41,7 @@ function renderHistorySections(section) {
 function renderHistoryFilters(view) {
   return '<div class="filter-bar" role="group" aria-label="Time range">' + HISTORY_RANGES.map(function (range) {
     return '<button class="chip" type="button" data-action="history-range" data-range="' + range.id + '" aria-pressed="' + (range.id === view.range ? 'true' : 'false') + '">' +
-      escapeHtml(range.label) + '</button>';
+      escapeHtml(range.short) + '</button>'; // short, so the four chips share one row on a phone
   }).join('') + '</div>';
 }
 
@@ -86,13 +86,14 @@ function renderHistoryPanel(view) {
   } else {
     body = '<div role="status"><p class="eyebrow">Loading history…</p><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';
   }
-  const canDownload = view.status === 'ready' && view.total > 0 && !view.exporting;
-  return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">History</h2></div>' +
-    '<button class="button button-quiet" type="button" data-action="download-history"' + (canDownload ? '' : ' disabled') + '>' +
-    icon('download') + '<span>' + (view.exporting ? 'Preparing…' : 'Download CSV') + '</span></button></div>' +
+  // The export is occasional, so it sits after the list instead of above it.
+  const download = view.status === 'ready' && view.total > 0
+    ? '<div class="history-export"><button class="button button-quiet button-small" type="button" data-action="download-history"' + (view.exporting ? ' disabled' : '') + '>' +
+      icon('download') + '<span>' + (view.exporting ? 'Preparing…' : 'Download CSV') + '</span></button></div>' : '';
+  return '<div class="layout"><div class="vacation-top"><div><h2 class="panel-title">History</h2></div></div>' +
     renderHistorySections('log') + renderHistoryFilters(view) +
     (view.notice ? renderNotice(view.notice) : '') +
-    body + '</div>';
+    body + download + '</div>';
 }
 
 function isValidHistory(result) {

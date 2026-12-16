@@ -955,7 +955,7 @@ test.describe('history', () => {
     await expect(rows.nth(1)).toContainText('Skipped: away');
     await expect(rows.nth(2)).toContainText('Closed by the app owner');
     const chips = panel(page, 'history').locator('.filter-bar .chip');
-    await expect(chips).toHaveText(['Last 14 days', 'Last 30 days', 'Last 90 days', 'All time']);
+    await expect(chips).toHaveText(['14 days', '30 days', '90 days', 'All time']);
     await expect(chips.nth(0)).toHaveAttribute('aria-pressed', 'true');
     await expect(panel(page, 'history').locator('input, form, select')).toHaveCount(0);
     expect((await calls(page, 'listCleaningHistory'))[0].args[0]).toEqual({ token: 'token-Jijo', range: '14d', page: 1 });
@@ -986,12 +986,12 @@ test.describe('history', () => {
     expect(problems).toEqual([]);
   });
 
-  test('an empty range explains itself, offers longer ranges and disables the download', async ({ page }) => {
+  test('an empty range explains itself, offers longer ranges and has nothing to download', async ({ page }) => {
     const empty = { ok: true, entries: [], range: '14d', page: 1, page_size: 25, total: 0, pages: 1 };
     await openApp(page, { history: empty });
     await tab(page, 'history').click();
     await expect(panel(page, 'history')).toContainText('No cleanings in the last 14 days');
-    await expect(panel(page, 'history').getByRole('button', { name: 'Download CSV' })).toBeDisabled();
+    await expect(panel(page, 'history').getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
     await expect(panel(page, 'history').locator('.filter-bar .chip')).toHaveCount(4);
     await expectHealthyLayout(page, 'history');
   });
@@ -1767,7 +1767,7 @@ test.describe('feedback', () => {
     expect(await calls(page, 'submitFeedback')).toEqual([]);
 
     await dialog.getByRole('button', { name: 'Performance' }).click();
-    await dialog.getByLabel('Tell us what happened').fill('The Plans tab is slow to open');
+    await dialog.getByLabel('Your message').fill('The Plans tab is slow to open');
     await dialog.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(dialog).toContainText('Thank you');
     const sent = await calls(page, 'submitFeedback');
@@ -1784,10 +1784,10 @@ test.describe('feedback', () => {
     await openApp(page, { as: 'Jijo', responses: { submitFeedback: { ok: false, error: { code: 'FEEDBACK_RATE_LIMITED', message: 'x' } } } });
     await openReport(page);
     const dialog = page.locator('#feedback-dialog');
-    await dialog.getByLabel('Tell us what happened').fill('Keep this text');
+    await dialog.getByLabel('Your message').fill('Keep this text');
     await dialog.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(dialog.locator('.form-error')).toContainText('You’ve sent a lot of feedback');
-    await expect(dialog.getByLabel('Tell us what happened')).toHaveValue('Keep this text');
+    await expect(dialog.getByLabel('Your message')).toHaveValue('Keep this text');
   });
 
   test('an admin sees Open and Resolved feedback under Manage household and can resolve and reopen', async ({ page }, testInfo) => {
@@ -2085,7 +2085,7 @@ test.describe('rent', () => {
   test('a payment is sent with whole cents, shows as pending and can be cancelled', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
     await tab(page, 'rent').click();
-    await expect(panel(page, 'rent')).toContainText('No payments for');
+    await expect(panel(page, 'rent')).toContainText('Nothing sent yet');
     const form = panel(page, 'rent').locator('form');
     await form.locator('#rent-amount').fill('450,50');
     await form.locator('#rent-comment').fill('Rent share');

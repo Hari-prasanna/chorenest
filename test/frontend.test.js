@@ -352,6 +352,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   vm.runInContext(scriptOf('AdminView.html'), context);
   vm.runInContext(scriptOf('MonitoringView.html'), context);
   vm.runInContext(scriptOf('Shell.html'), context);
+  vm.runInContext(scriptOf('Diagnostics.html'), context); // temporary, with the console diagnostics
   vm.runInContext(scriptOf('App.html'), context);
 
   return {
@@ -920,6 +921,7 @@ test('the page includes only frontend files that exist', () => {
     'frontend/AdminView',
     'frontend/MonitoringView',
     'frontend/Shell',
+    'frontend/Diagnostics',
     'frontend/App',
   ]);
   for (const name of includes) assert.ok(fs.existsSync(path.join(FRONTEND_DIR, `${name.replace('frontend/', '')}.html`)), name);
@@ -2653,7 +2655,7 @@ test('History loads the last 14 days on its first visit and shows a read-only ta
   assert.equal(page.calls[page.calls.length - 1], 'listCleaningHistory');
   assert.deepEqual(historyArgs(page), { token: 'token-Hari', range: '14d', page: 1 });
   assert.match(historyText(page), /Loading history…/);
-  assert.match(page.panels.history.innerHTML, /aria-pressed="true">Last 14 days/, 'the filter shows while loading');
+  assert.match(page.panels.history.innerHTML, /aria-pressed="true">14 days/, 'the filter shows while loading');
   page.succeed(historyList([
     historyEntry('Jijo', 1),
     historyEntry('Arun', 2, { outcome: 'vacation_skipped', completed_at: null, resolved_at: '2026-01-03T08:00:00.000Z' }),
@@ -2661,11 +2663,11 @@ test('History loads the last 14 days on its first visit and shows a read-only ta
   ]));
   const html = page.panels.history.innerHTML;
   const text = historyText(page);
-  assert.match(text, /^History Download CSV History Leaderboard Last 14 days Last 30 days Last 90 days All time Last 14 days Cleaning weekend Roommate Status Resolved/);
+  assert.match(text, /^History History Leaderboard 14 days 30 days 90 days All time Last 14 days Cleaning weekend Roommate Status Resolved/);
   assert.match(text, /Sat 10 – Sun 11 Jan Jijo Cleaned Sun 11 Jan, 18:30/);
   assert.match(text, /Sat 3 – Sun 4 Jan Arun Skipped: away Sat 3 Jan, 09:00/);
   assert.match(text, /Sat 27 – Sun 28 Dec Hari Closed by the app owner Swapped turn Mon 5 Jan, 10:00/);
-  assert.match(text, /Newest first · Times in Berlin$/);
+  assert.match(text, /Newest first · Times in Berlin Download CSV$/, 'the export follows the list');
   assert.doesNotMatch(text, /Page \d/, 'one page needs no pager');
   assert.equal((html.match(/<tr>/g) || []).length, 4, 'a header row and three records');
   assert.equal((html.match(/<th scope="row"/g) || []).length, 3);
@@ -2683,7 +2685,7 @@ test('choosing a range asks the server for page 1 of that range, and the chosen 
   page.succeed(historyList([historyEntry('Jijo', 1)]));
   page.historyClick('history-range', { 'data-range': '90d' });
   assert.deepEqual(historyArgs(page), { token: 'token-Hari', range: '90d', page: 1 });
-  assert.match(page.panels.history.innerHTML, /aria-pressed="true">Last 90 days/);
+  assert.match(page.panels.history.innerHTML, /aria-pressed="true">90 days/);
   assert.equal((page.panels.history.innerHTML.match(/aria-pressed="true"/g) || []).length, 2, 'the range and the History section');
   page.succeed(historyList([historyEntry('Jijo', 1)], { range: '90d' }));
 
@@ -2741,7 +2743,7 @@ test('an older answer never replaces a newer one, and the page follows the serve
   page.succeedCall(a, historyList([historyEntry('Kim', 6)], { range: '30d' }));
   assert.match(historyText(page), /Arun/);
   assert.doesNotMatch(historyText(page), /Kim/);
-  assert.match(page.panels.history.innerHTML, /aria-pressed="true">Last 90 days/);
+  assert.match(page.panels.history.innerHTML, /aria-pressed="true">90 days/);
 
   const moved = openHistory(withHari());
   moved.succeed(historyList(Array.from({ length: 25 }, (_, n) => historyEntry('Jijo', n)), { range: 'all', total: 60, pages: 3 }));
@@ -2754,7 +2756,7 @@ test('History has clear empty states for every range, an error state with retry,
   const empty = openHistory();
   empty.succeed(historyList([], { total: 0 }));
   assert.match(historyText(empty), /No cleanings in the last 14 days Choose a longer range to see older cleanings\./);
-  assert.match(empty.panels.history.innerHTML, /data-action="download-history" disabled/, 'nothing to download');
+  assert.doesNotMatch(empty.panels.history.innerHTML, /download-history/, 'nothing to download, so no button');
   empty.historyClick('history-range', { 'data-range': '30d' });
   empty.succeed(historyList([], { range: '30d', total: 0 }));
   assert.match(historyText(empty), /No cleanings in the last 30 days/);
@@ -3293,7 +3295,7 @@ test('the History tab has History and Leaderboard sections; the Leaderboard load
   assert.match(historyText(page), /March 2026/);
   const calls = page.calls.length;
   page.historyClick('history-section', { 'data-section': 'log' });
-  assert.match(historyText(page), /^History Download CSV/);
+  assert.match(historyText(page), /^History History Leaderboard/);
   page.historyClick('history-section', { 'data-section': 'league' });
   page.historyClick('history-section', { 'data-section': 'league' });
   assert.equal(page.calls.length, calls, 'switching back and forth asks the server nothing while the data is fresh');
@@ -4393,7 +4395,7 @@ test('Manage household has a Feedback section: it loads once, filters Open and R
   page.succeed({ ok: true, feedback: [feedbackItem('f1'), feedbackItem('f2', { category: 'other', message: 'Nice app', status: 'resolved', resolved_at: '2026-01-13T08:00:00.000Z' }), feedbackItem('f3', { message: '<img src=x onerror=alert(1)>' })] });
   let text = adminText(page);
   assert.match(text, /Open \(2\) Resolved \(1\)/);
-  assert.match(text, /Jijo .* Plans · v1\.1\.0-dev Bug Open The list is empty Mark resolved/);
+  assert.match(text, /Jijo .* Plans · v1\.1\.0-dev Bug The list is empty Mark resolved/);
   assert.doesNotMatch(text, /Nice app/, 'resolved reports are behind their own filter');
   assert.doesNotMatch(page.panels.admin.innerHTML, /<img/, 'the text is escaped');
   assert.match(page.panels.admin.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
@@ -4617,7 +4619,7 @@ test('Rent shows an error with a retry, and a malformed answer is not trusted', 
   assert.match(rentText(page), /Couldn’t load rent Try again in a moment/);
   page.rentClick('retry-rent');
   page.succeed(rentList([]));
-  assert.match(rentText(page), /No payments for/);
+  assert.match(rentText(page), /Nothing sent yet/);
   assert.doesNotMatch(page.panels.rent.innerHTML, /Inbox/, 'a member has no inbox');
 });
 
@@ -4635,7 +4637,7 @@ test('Rent totals count only your own pending and acknowledged payments for the 
   ]));
   const text = rentText(page);
   assert.match(text, /Acknowledged €120\.50 1 payment Pending €450\.00 1 payment/);
-  assert.match(text, /Payments for January 2026/);
+  assert.match(text, /Payments (€|Pending|Acknowledged|Cancelled)/);
   assert.match(text, /Cancelled/, 'a cancelled payment stays in the history');
   assert.doesNotMatch(text, /€310\.00|Sam|€777\.00/, 'someone else’s payment and another month do not appear');
   assert.equal((page.panels.rent.innerHTML.match(/data-action="rent-cancel"/g) || []).length, 1, 'only the pending payment can be cancelled');
@@ -4830,7 +4832,7 @@ test('statuses are asked for once the payments are in, for the month on screen o
 test('a month starts as "Update needed" with reminders on, and the card says it is not a payment', () => {
   const { page } = openStatus();
   const text = rentText(page);
-  assert.match(text, /Rent status for \w+ \d{4} Update needed Reminders on/);
+  assert.match(text, /Rent status Update needed Reminders on/);
   assert.match(text, /Update rent status/);
   assert.match(text, /Only you and the collecting admin see this\. It does not record a payment\./);
   assert.doesNotMatch(page.panels.rent.innerHTML, /rent-status-resume/, 'nothing to resume');
@@ -4957,7 +4959,7 @@ test('changing the month drops the open form, asks for that month, and ignores a
   page.rentClick('rent-month-prev');
   const previous = page.view(`shiftRentMonth('${month}', -1)`);
   assert.equal(page.view('rent.statusDraft'), null);
-  assert.match(page.panels.rent.innerHTML, new RegExp('Rent status for ' + page.view(`rentMonthLabel('${previous}')`) + '</h3>.*aria-label="Loading status"'));
+  assert.match(page.panels.rent.innerHTML, /Rent status<\/h3>.*aria-label="Loading status"/);
   page.rentClick('rent-month-next'); // back before the first answer arrives
   const current = lastStatusCall(page);
   assert.deepEqual([current.name, current.args.month], ['listRentStatuses', month]);
@@ -4992,13 +4994,13 @@ test('the collecting admin sees every roommate on a separate Status page that ca
   page.rentClick('rent-section', { 'data-section': 'status' });
   const html = page.panels.rent.innerHTML;
   const text = rentText(page);
-  assert.match(text, /Status for \w+ \d{4} Hari Update needed Reminders on Sam Later arrangement Reminders paused until 31 Jan 2099 After <b>payday<\/b> Updated/);
+  assert.match(text, /Everyone’s status Hari Update needed Reminders on Sam Later arrangement Reminders paused until 31 Jan 2099 After <b>payday<\/b> Updated/);
   assert.doesNotMatch(html, /<b>payday/, 'comments are escaped');
   assert.doesNotMatch(html, /data-action="rent-ack|rent-cancel|rent-status-open|rent-status-resume/, 'read only, and no payment actions');
   assert.match(text, /Acknowledge payments in the Inbox/);
   assert.equal(statusCalls(page).length, 1, 'switching sections makes no request');
   page.rentClick('rent-section', { 'data-section': 'mine' });
-  assert.match(rentText(page), /Rent status for/, 'the collector also has a status of their own');
+  assert.match(rentText(page), /Rent status/, 'the collector also has a status of their own');
   void month;
 });
 
@@ -5015,4 +5017,71 @@ test('a status comment is shown as text', () => {
   page.succeed(statusAnswer(month, [statusEntry(month, { status: 'rent_handled', comment: '<img src=x onerror=alert(1)>' })]));
   assert.doesNotMatch(page.panels.rent.innerHTML, /<img/);
   assert.match(page.panels.rent.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
+});
+// A transport that drops null-valued properties: the live google.script.run hands over `{ a: 1 }` for `{ a: 1, b: null }`
+const withoutNulls = (answer) => JSON.parse(JSON.stringify(answer, (key, value) => (value === null ? undefined : value)));
+test('the null-dropping transport helper really leaves the keys out', () => {
+  const sent = withoutNulls(rentList([rentPayment(1)]));
+  assert.equal('acknowledged_at' in sent.payments[0], false);
+  assert.equal('name' in sent.payments[0].payer, true, 'only null values are dropped');
+  assert.equal('avatar' in sent.payments[0].payer, false);
+});
+test('Rent shows payments whose null dates were dropped in transit, and still refuses a wrong or missing required field', () => {
+  const page = withHari();
+  const month = NOW_MONTH(page);
+  page.tabClick('rent');
+  page.succeed(withoutNulls(rentList([
+    rentPayment(1, { month, amount_cents: 45000 }),
+    rentPayment(2, { month, amount_cents: 1000, status: 'acknowledged', acknowledged_at: '2026-01-06T09:00:00.000Z', can_cancel: false }),
+    rentPayment(3, { month, amount_cents: 500, status: 'cancelled', cancelled_at: '2026-01-07T09:00:00.000Z', can_cancel: false, payer: { roommate_id: 'id-Hari', name: null, avatar: null } }),
+  ])));
+  assert.doesNotMatch(rentText(page), /Couldn’t load rent/);
+  assert.match(rentText(page), /Pending €450\.00 1 payment/);
+  assert.match(rentText(page), /Acknowledged €10\.00 1 payment/);
+  for (const broken of [{ created_at: undefined }, { comment: undefined }, { acknowledged_at: 'not a date' }, { cancelled_at: 'not a date' }, { status: 'lost' }]) {
+    const bad = openRent(withHari(), []);
+    bad.view('loadRent(false)');
+    bad.succeed(withoutNulls(rentList([rentPayment(4, broken)])));
+    assert.match(rentText(bad), /Couldn’t load rent Try again in a moment/, JSON.stringify(broken));
+  }
+});
+test('a rent payment answer and the status answers still work when their null properties were dropped', () => {
+  const page = openRent();
+  const month = NOW_MONTH(page);
+  page.rentType('rent-amount', '450,50');
+  page.rentSubmit();
+  page.succeed(withoutNulls({ ok: true, duplicate: false, payment: rentPayment(9, { month, amount_cents: 45050 }) }));
+  assert.match(textOf(page.panels.rent.innerHTML), /Payment sent\./);
+  page.view('loadRentStatus()');
+  page.succeed(withoutNulls(statusAnswer(month, [statusEntry(month)])));
+  assert.equal(page.view('rent.statusData.status'), 'ready');
+  const withHole = withoutNulls(statusAnswer(month, [statusEntry(month)]));
+  delete withHole.statuses[0].comment;
+  page.view('loadRentStatus()');
+  page.succeed(withHole);
+  assert.equal(page.view('rent.statusData.status'), 'error', 'a missing required status field is still refused');
+});
+test('the league shows zero-point standings when on_time_percent and month were dropped in transit', () => {
+  const zeros = leaderboard([leagueEntry('Hari', 0, 1), leagueEntry('Jijo', 0, 1)]);
+  const page = openLeague(withoutNulls(zeros));
+  assert.doesNotMatch(historyText(page), /Couldn’t load the league/);
+  assert.match(historyText(page), /A fresh month, a clean slate/);
+  assert.match(historyText(page), /Done 0 On time – Streak 0 0 pts/);
+  const all = openLeague(withoutNulls(leaderboard(zeros.entries, { period: 'all', month: null })));
+  all.historyClick('league-period', { 'data-period': 'all' });
+  all.succeedCall(leagueCall(all), withoutNulls(leaderboard(zeros.entries, { period: 'all', month: null })));
+  assert.doesNotMatch(historyText(all), /Couldn’t load the league/);
+  const noMonth = withoutNulls(leaderboard(STANDINGS));
+  delete noMonth.month;
+  assert.match(historyText(openLeague(noMonth)), /Couldn’t load the league/, 'a month-period answer without its month is still refused');
+});
+test('feedback and member answers whose null properties were dropped are still read', () => {
+  const page = openAdminPage();
+  page.adminPanelClick('admin-section', { 'data-section': 'feedback' });
+  page.succeed(withoutNulls({ ok: true, feedback: [feedbackItem('f1', { author: { roommate_id: 'id-Jijo', name: null, avatar: null } })] }));
+  assert.match(adminText(page), /Open \(1\)/);
+  const member = withHari();
+  member.cardClick('id-Jijo');
+  member.succeedCall(2, withoutNulls(memberResult('Jijo', { stats: { completed: 0, on_time: 0, on_time_percent: null }, recent: [], next: null })));
+  assert.match(textOf(member.memberDialog.innerHTML), /On time – No cleanings yet Next turn – Nothing in the coming months/);
 });

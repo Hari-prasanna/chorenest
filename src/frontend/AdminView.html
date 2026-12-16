@@ -44,8 +44,8 @@ function renderStatusBadge(status) {
 // Written out in full, so every action the page can send is visible here (and checked by the tests).
 const ACCOUNT_BUTTONS = {
   provision: '<button class="button button-small" type="button" data-action="admin-provision" data-roommate-id="{id}">Create account</button>',
-  reset: '<button class="button button-small" type="button" data-action="admin-reset" data-roommate-id="{id}">New temporary password</button>',
-  enable: '<button class="button button-small" type="button" data-action="admin-reset" data-roommate-id="{id}">Enable with a temporary password</button>',
+  reset: '<button class="button button-small button-quiet" type="button" data-action="admin-reset" data-roommate-id="{id}">New temporary password</button>',
+  enable: '<button class="button button-small button-quiet" type="button" data-action="admin-reset" data-roommate-id="{id}">Enable with a temporary password</button>',
   end: '<button class="button button-small button-quiet" type="button" data-action="admin-end-sessions" data-roommate-id="{id}">Sign out everywhere</button>',
   disable: '<button class="button button-small button-quiet" type="button" data-action="admin-disable" data-roommate-id="{id}">Disable sign-in</button>',
   makeAdmin: '<button class="button button-small button-quiet" type="button" data-action="admin-role" data-role="ADMIN" data-roommate-id="{id}">Make admin</button>',

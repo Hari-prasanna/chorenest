@@ -1040,6 +1040,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-2);
+    margin-left: auto; /* right-aligned whether or not it wraps under the weekend */
   }
 
   .photo-frame {
@@ -2133,6 +2134,10 @@
       display: block;
     }
 
+    .monitor-ops tbody tr:first-child {
+      border-top: 0; /* with the header hidden, the card's own edge is the top line */
+    }
+
     .monitor-ops tr {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2652,6 +2657,11 @@
     border-top: var(--border-width) solid var(--border);
   }
 
+  .history-export {
+    display: flex;
+    justify-content: center;
+  }
+
   .history-table td[data-label="Resolved"] {
     color: var(--muted);
     font-variant-numeric: tabular-nums;
@@ -2797,6 +2807,10 @@
     .history-table,
     .history-table tbody {
       display: block;
+    }
+
+    .history-table tbody tr:first-child {
+      border-top: 0;
     }
 
     .history-table tr {
