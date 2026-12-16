@@ -27,10 +27,10 @@ function submitFeedback_(request) {
     const entry = {
       category: request.category,
       page: request.page,
-      app_version: request.app_version,
+      app_version: MESSAGE_PREFIX + request.app_version, // prefixed so Sheets keeps "1.2" or "1.1.0" as text, not a number or date
       message: MESSAGE_PREFIX + normalizeMessage_(request.message),
     };
-    if (FEEDBACK_CATEGORIES.indexOf(entry.category) === -1 || FEEDBACK_PAGES.indexOf(entry.page) === -1 || !APP_VERSION_PATTERN.test(entry.app_version)) {
+    if (FEEDBACK_CATEGORIES.indexOf(entry.category) === -1 || FEEDBACK_PAGES.indexOf(entry.page) === -1 || !APP_VERSION_PATTERN.test(request.app_version)) {
       throw appError_('INVALID_REQUEST', 'That request wasn’t valid, so nothing was saved.');
     }
     return function () {
@@ -136,11 +136,18 @@ function feedbackShape_(request, fields) {
   if (!valid) throw appError_('INVALID_REQUEST', 'That request wasn’t valid, so nothing was saved.');
 }
 
-/** A well-formed row: IDs, fixed words, text and a real creation time. Anything hand-edited into nonsense is ignored. */
+/** A well-formed row: IDs, fixed words, text and a real creation time. Anything hand-edited into nonsense is ignored.
+ * The version is metadata, not a gate: an unreadable one must not hide the report or take it out of the duplicate and rate checks. */
 function isFeedbackRow_(row) {
   return typeof row.feedback_id === 'string' && row.feedback_id !== '' && typeof row.roommate_id === 'string' && row.roommate_id !== '' &&
     FEEDBACK_CATEGORIES.indexOf(row.category) !== -1 && FEEDBACK_PAGES.indexOf(row.page) !== -1 && FEEDBACK_STATUSES.indexOf(row.status) !== -1 &&
-    typeof row.message === 'string' && row.message !== '' && typeof row.app_version === 'string' && isHistoryDate_(row.created_at);
+    typeof row.message === 'string' && row.message !== '' && isHistoryDate_(row.created_at);
+}
+
+/** The stored version, or '' when Sheets turned it into a number or date (or it was hand-edited): shown as unknown, never guessed. */
+function feedbackVersion_(stored) {
+  const version = typeof stored === 'string' ? decodeMessage_(stored) : '';
+  return APP_VERSION_PATTERN.test(version) ? version : '';
 }
 
 function feedbackToJson_(row, roommates) {
@@ -152,7 +159,7 @@ function feedbackToJson_(row, roommates) {
     category: row.category,
     message: decodeMessage_(row.message),
     page: row.page,
-    app_version: String(row.app_version),
+    app_version: feedbackVersion_(row.app_version),
     status: row.status,
     created_at: row.created_at.toISOString(),
     resolved_at: isHistoryDate_(row.resolved_at) ? row.resolved_at.toISOString() : null,
