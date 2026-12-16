@@ -68,6 +68,15 @@ function isValidFeedbackItem(item) {
     (item.author.name === null || typeof item.author.name === 'string');
 }
 
+function restoreFeedbackItem(item) {
+  restoreNulls(item, ['resolved_at']);
+  if (item) restoreNulls(item.author, ['name']);
+  return item;
+}
+function restoreFeedbackList(result) {
+  if (result && Array.isArray(result.feedback)) result.feedback.forEach(restoreFeedbackItem);
+  return result;
+}
 function isValidFeedbackList(result) {
   return Boolean(result) && result.ok === true && Array.isArray(result.feedback) && result.feedback.every(isValidFeedbackItem);
 }

@@ -5018,3 +5018,70 @@ test('a status comment is shown as text', () => {
   assert.doesNotMatch(page.panels.rent.innerHTML, /<img/);
   assert.match(page.panels.rent.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
 });
+// A transport that drops null-valued properties: the live google.script.run hands over `{ a: 1 }` for `{ a: 1, b: null }`
+const withoutNulls = (answer) => JSON.parse(JSON.stringify(answer, (key, value) => (value === null ? undefined : value)));
+test('the null-dropping transport helper really leaves the keys out', () => {
+  const sent = withoutNulls(rentList([rentPayment(1)]));
+  assert.equal('acknowledged_at' in sent.payments[0], false);
+  assert.equal('name' in sent.payments[0].payer, true, 'only null values are dropped');
+  assert.equal('avatar' in sent.payments[0].payer, false);
+});
+test('Rent shows payments whose null dates were dropped in transit, and still refuses a wrong or missing required field', () => {
+  const page = withHari();
+  const month = NOW_MONTH(page);
+  page.tabClick('rent');
+  page.succeed(withoutNulls(rentList([
+    rentPayment(1, { month, amount_cents: 45000 }),
+    rentPayment(2, { month, amount_cents: 1000, status: 'acknowledged', acknowledged_at: '2026-01-06T09:00:00.000Z', can_cancel: false }),
+    rentPayment(3, { month, amount_cents: 500, status: 'cancelled', cancelled_at: '2026-01-07T09:00:00.000Z', can_cancel: false, payer: { roommate_id: 'id-Hari', name: null, avatar: null } }),
+  ])));
+  assert.doesNotMatch(rentText(page), /Couldn’t load rent/);
+  assert.match(rentText(page), /Pending €450\.00 1 payment/);
+  assert.match(rentText(page), /Acknowledged €10\.00 1 payment/);
+  for (const broken of [{ created_at: undefined }, { comment: undefined }, { acknowledged_at: 'not a date' }, { cancelled_at: 'not a date' }, { status: 'lost' }]) {
+    const bad = openRent(withHari(), []);
+    bad.view('loadRent(false)');
+    bad.succeed(withoutNulls(rentList([rentPayment(4, broken)])));
+    assert.match(rentText(bad), /Couldn’t load rent Try again in a moment/, JSON.stringify(broken));
+  }
+});
+test('a rent payment answer and the status answers still work when their null properties were dropped', () => {
+  const page = openRent();
+  const month = NOW_MONTH(page);
+  page.rentType('rent-amount', '450,50');
+  page.rentSubmit();
+  page.succeed(withoutNulls({ ok: true, duplicate: false, payment: rentPayment(9, { month, amount_cents: 45050 }) }));
+  assert.match(textOf(page.panels.rent.innerHTML), /Payment sent\./);
+  page.view('loadRentStatus()');
+  page.succeed(withoutNulls(statusAnswer(month, [statusEntry(month)])));
+  assert.equal(page.view('rent.statusData.status'), 'ready');
+  const withHole = withoutNulls(statusAnswer(month, [statusEntry(month)]));
+  delete withHole.statuses[0].comment;
+  page.view('loadRentStatus()');
+  page.succeed(withHole);
+  assert.equal(page.view('rent.statusData.status'), 'error', 'a missing required status field is still refused');
+});
+test('the league shows zero-point standings when on_time_percent and month were dropped in transit', () => {
+  const zeros = leaderboard([leagueEntry('Hari', 0, 1), leagueEntry('Jijo', 0, 1)]);
+  const page = openLeague(withoutNulls(zeros));
+  assert.doesNotMatch(historyText(page), /Couldn’t load the league/);
+  assert.match(historyText(page), /A fresh month, a clean slate/);
+  assert.match(historyText(page), /Done 0 On time – Streak 0 0 pts/);
+  const all = openLeague(withoutNulls(leaderboard(zeros.entries, { period: 'all', month: null })));
+  all.historyClick('league-period', { 'data-period': 'all' });
+  all.succeedCall(leagueCall(all), withoutNulls(leaderboard(zeros.entries, { period: 'all', month: null })));
+  assert.doesNotMatch(historyText(all), /Couldn’t load the league/);
+  const noMonth = withoutNulls(leaderboard(STANDINGS));
+  delete noMonth.month;
+  assert.match(historyText(openLeague(noMonth)), /Couldn’t load the league/, 'a month-period answer without its month is still refused');
+});
+test('feedback and member answers whose null properties were dropped are still read', () => {
+  const page = openAdminPage();
+  page.adminPanelClick('admin-section', { 'data-section': 'feedback' });
+  page.succeed(withoutNulls({ ok: true, feedback: [feedbackItem('f1', { author: { roommate_id: 'id-Jijo', name: null, avatar: null } })] }));
+  assert.match(adminText(page), /Open \(1\)/);
+  const member = withHari();
+  member.cardClick('id-Jijo');
+  member.succeedCall(2, withoutNulls(memberResult('Jijo', { stats: { completed: 0, on_time: 0, on_time_percent: null }, recent: [], next: null })));
+  assert.match(textOf(member.memberDialog.innerHTML), /On time – No cleanings yet Next turn – Nothing in the coming months/);
+});

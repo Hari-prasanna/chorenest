@@ -87,6 +87,15 @@ function isValidRentPayment(payment) {
     Boolean(payment.payer) && typeof payment.payer.roommate_id === 'string' && (payment.payer.name === null || typeof payment.payer.name === 'string');
 }
 
+function restoreRentPayment(payment) {
+  restoreNulls(payment, ['acknowledged_at', 'cancelled_at']);
+  if (payment) restoreNulls(payment.payer, ['name']);
+  return payment;
+}
+function restoreRentList(result) {
+  if (result && Array.isArray(result.payments)) result.payments.forEach(restoreRentPayment);
+  return result;
+}
 function isValidRentList(result) {
   return Boolean(result) && result.ok === true && typeof result.is_collector === 'boolean' && Array.isArray(result.payments) && result.payments.every(isValidRentPayment);
 }
@@ -236,6 +245,15 @@ function rentReminder(entry, today) {
   return { on: true, text: 'Pause ended ' + rentDayLabel(entry.pause_until) + '. Reminders on' };
 }
 
+function restoreRentStatusEntry(entry) {
+  restoreNulls(entry, ['pause_until', 'updated_at']);
+  if (entry) restoreNulls(entry.member, ['name']);
+  return entry;
+}
+function restoreRentStatusList(result) {
+  if (result && Array.isArray(result.statuses)) result.statuses.forEach(restoreRentStatusEntry);
+  return result;
+}
 function isValidRentStatusEntry(entry, month) {
   return Boolean(entry) && entry.month === month && Object.prototype.hasOwnProperty.call(RENT_STATE_LABELS, entry.status) &&
     (entry.pause_until === null || /^\d{4}-\d{2}-\d{2}$/.test(entry.pause_until)) && typeof entry.comment === 'string' &&

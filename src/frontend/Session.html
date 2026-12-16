@@ -10,6 +10,20 @@ const LEGACY_PICK_KEY = 'chorenest-roommate'; // the old, unverified "Who are yo
 const SESSION_END_CODES = ['UNAUTHENTICATED', 'TEMP_PASSWORD_EXPIRED'];
 let memorySession = null;
 
+/**
+ * google.script.run can hand over an object without its null-valued properties. Put back null for the named fields the
+ * answer contract allows to be null, so the strict isValid* checks still see `null` rather than a missing key. Only a
+ * missing key is filled; a wrong value is left for the check to refuse. Returns the object it was given.
+ */
+function restoreNulls(object, fields) {
+  if (object !== null && typeof object === 'object') {
+    fields.forEach(function (field) {
+      if (object[field] === undefined) object[field] = null;
+    });
+  }
+  return object;
+}
+
 function isUsableSession(session) {
   return Boolean(session) && typeof session.token === 'string' && session.token.length > 0 && session.token.length <= 1024 &&
     !isNaN(Date.parse(session.expires_at)) && Date.parse(session.expires_at) > Date.now();

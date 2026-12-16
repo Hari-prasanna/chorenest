@@ -9,6 +9,14 @@ const LEAGUE_PERIODS = [
 const LEAGUE_DEFAULT_PERIOD = 'month';
 const LEAGUE_PODIUM_MAX_RANK = 3;
 
+function restoreLeaderboard(result) {
+  if (!result) return result;
+  if (result.period === 'all') restoreNulls(result, ['month']); // only all time has no month; a missing month for 'month' stays invalid
+  if (Array.isArray(result.entries)) result.entries.forEach(function (entry) {
+    restoreNulls(entry, ['on_time_percent']);
+  });
+  return result;
+}
 function isValidLeaderboard(result) {
   const whole = function (value) {
     return typeof value === 'number' && value >= 0 && value === Math.floor(value);

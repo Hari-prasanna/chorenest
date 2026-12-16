@@ -855,7 +855,7 @@ function loadMember() {
   google.script.run
     .withSuccessHandler(function (result) {
       if (epoch !== sessionEpoch || requestId !== memberRequestId || member !== current || handleSessionRefusal(result)) return;
-      current.data = isValidMember(result) && result.member.roommate_id === current.roommateId ? result : null;
+      current.data = isValidMember(restoreMember(result)) && result.member.roommate_id === current.roommateId ? result : null;
       current.status = current.data ? 'ready' : 'error';
       if (current.data) setAvatarFor(current.roommateId, current.data.member.avatar);
       showMemberDialog();
@@ -928,6 +928,7 @@ function loadLeague() {
   diagSent('league'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
+      restoreLeaderboard(result);
       diagAnswer('league', result, isValidLeaderboard, { requestedPeriod: leaguePeriod, periodMatches: Boolean(result) && result.period === leaguePeriod }); // diag
       if (epoch !== sessionEpoch || requestId !== leagueRequestId || handleSessionRefusal(result)) return;
       leagueData = isValidLeaderboard(result) && result.period === leaguePeriod ? result : null;
@@ -1333,6 +1334,7 @@ function loadRent(withStatus) {
   diagSent('rent.list'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
+      restoreRentList(result);
       diagAnswer('rent.list', result, isValidRentList); // diag
       if (epoch !== sessionEpoch || requestId !== rentRequestId || handleSessionRefusal(result)) return;
       if (isValidRentList(result)) {
@@ -1372,6 +1374,7 @@ function loadRentStatus() {
   diagSent('rent.status'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
+      restoreRentStatusList(result);
       diagAnswer('rent.status', result, function (copy) { return isValidRentStatusList(copy, month); }, { month: month }); // diag
       if (epoch !== sessionEpoch || requestId !== rentStatusRequestId || handleSessionRefusal(result)) return;
       rent.statusData = isValidRentStatusList(result, month) ? { month: month, status: 'ready', list: result.statuses } : { month: month, status: 'error', list: [] };
@@ -1413,7 +1416,7 @@ function runRentStatus(request, successText, focusId) {
   google.script.run
     .withSuccessHandler(function (result) {
       if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
-      if (result && result.ok === true && isValidRentStatusEntry(result.rent_status, request.month)) {
+      if (result && result.ok === true && isValidRentStatusEntry(restoreRentStatusEntry(result.rent_status), request.month)) {
         rent.statusSaving = false;
         rent.statusDraft = null;
         if (rent.statusData && rent.statusData.month === request.month && rent.statusData.status === 'ready') {
@@ -1488,7 +1491,7 @@ function sendRent() {
   google.script.run
     .withSuccessHandler(function (result) {
       if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
-      if (result && result.ok === true && isValidRentPayment(result.payment)) {
+      if (result && result.ok === true && isValidRentPayment(restoreRentPayment(result.payment))) {
         patchRent(result.payment);
         rent.sending = false;
         rent.amount = '';
@@ -1526,7 +1529,7 @@ function runRentAction(method, paymentId, successText, focusId) {
   google.script.run
     .withSuccessHandler(function (result) {
       if (epoch !== sessionEpoch || handleSessionRefusal(result)) return;
-      if (result && result.ok === true && isValidRentPayment(result.payment)) {
+      if (result && result.ok === true && isValidRentPayment(restoreRentPayment(result.payment))) {
         patchRent(result.payment);
         rent.busyId = '';
         rent.confirmId = '';
@@ -2120,6 +2123,7 @@ function loadFeedbackAdmin(keepNotice) {
   diagSent('feedback.list'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
+      restoreFeedbackList(result);
       diagAnswer('feedback.list', result, isValidFeedbackList); // diag
       if (epoch !== sessionEpoch || requestId !== feedbackRequestId || handleSessionRefusal(result)) return;
       if (errorCodeOf(result) === 'FORBIDDEN') {
@@ -2165,7 +2169,7 @@ function setFeedbackStatus(feedbackId, status) {
         leaveAdminForbidden();
         return;
       }
-      if (result && result.ok === true && isValidFeedbackItem(result.feedback)) {
+      if (result && result.ok === true && isValidFeedbackItem(restoreFeedbackItem(result.feedback))) {
         feedbackAdmin.items = feedbackAdmin.items.map(function (item) { return item.feedback_id === feedbackId ? result.feedback : item; });
         finish({ kind: 'success', text: status === 'resolved' ? 'Marked as resolved.' : 'Reopened.' }, false);
         return;
