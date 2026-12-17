@@ -86,7 +86,7 @@ function renderFeedbackCard(item, busyId) {
   const busy = busyId === item.feedback_id;
   return '<li class="card feedback-card"><div class="account-head">' + avatar(item.author, 'sm') +
     '<div class="account-text"><p class="name">' + escapeHtml(displayName(item.author)) + '</p>' +
-    '<p class="account-meta">' + escapeHtml(formatTimestamp(item.created_at)) + ' · ' + escapeHtml(feedbackPageLabel(item.page)) + ' · v' + escapeHtml(item.app_version) + '</p>' +
+    '<p class="account-meta">' + escapeHtml(formatTimestamp(item.created_at)) + ' · ' + escapeHtml(feedbackPageLabel(item.page)) + ' · ' + (item.app_version === '' ? 'version unknown' : 'v' + escapeHtml(item.app_version)) + '</p>' +
     '<p class="account-badges"><span class="badge badge-account tone-' + (item.category === 'bug' ? 'fail' : 'wait') + '">' + escapeHtml(feedbackCategoryLabel(item.category)) + '</span></p></div></div>' + // Open or Resolved is the filter the list is under
     '<p class="feedback-message">' + escapeHtml(item.message) + '</p>' +
     (open ? '' : '<p class="account-meta">Resolved ' + escapeHtml(formatTimestamp(item.resolved_at)) + '</p>') +

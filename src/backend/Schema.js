@@ -43,7 +43,7 @@ const SCHEMAS = {
     columns: ['reset_id', 'roommate_id', 'code_hash', 'expires_at', 'attempts', 'sent_at', 'created_at'],
     required: ['roommate_id', 'sent_at'],
   },
-  // Household feedback (see Feedback.js). message is stored with MESSAGE_PREFIX (see TextRules.js). Rows are never deleted:
+  // Household feedback (see Feedback.js). message and app_version are stored with MESSAGE_PREFIX (see TextRules.js; older rows may lack it on app_version). Rows are never deleted:
   // an admin sets status to resolved (and back to open), which sets or clears resolved_at.
   FEEDBACK: {
     idColumn: 'feedback_id',
@@ -191,7 +191,7 @@ function assertFeedback_(feedback) {
   if (typeof feedback.roommate_id !== 'string' || feedback.roommate_id === '') fail('roommate_id must be a roommate ID.');
   if (FEEDBACK_CATEGORIES.indexOf(feedback.category) === -1) fail('category is not one of the known categories.');
   if (FEEDBACK_PAGES.indexOf(feedback.page) === -1) fail('page is not one of the known pages.');
-  if (typeof feedback.app_version !== 'string' || !APP_VERSION_PATTERN.test(feedback.app_version)) fail('app_version is not a plain version label.');
+  if (typeof feedback.app_version !== 'string' || feedback.app_version.charAt(0) !== MESSAGE_PREFIX || !APP_VERSION_PATTERN.test(feedback.app_version.slice(1))) fail('app_version must be a plain version label stored after the text prefix.');
   if (FEEDBACK_STATUSES.indexOf(feedback.status) === -1) fail('status must be open or resolved.');
   if (!isBlank_(feedback.resolved_at) && !(Object.prototype.toString.call(feedback.resolved_at) === '[object Date]' && !isNaN(feedback.resolved_at.getTime()))) fail('resolved_at must be a date.');
 }

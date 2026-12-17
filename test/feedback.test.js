@@ -43,7 +43,7 @@ test('a signed-in roommate submits feedback: stored open, from the session, behi
   assert.equal(added.length, 1);
   const [row] = added;
   assert.match(row.feedback_id, /^[0-9a-f-]{36}$/);
-  assert.deepEqual([row.roommate_id, row.category, row.message, row.page, row.app_version, row.status, row.resolved_at], [SAM, 'performance', PREFIX + 'Chat feels slow', 'chat', '1.1.0-dev', 'open', '']);
+  assert.deepEqual([row.roommate_id, row.category, row.message, row.page, row.app_version, row.status, row.resolved_at], [SAM, 'performance', PREFIX + 'Chat feels slow', 'chat', PREFIX + '1.1.0-dev', 'open', '']);
   assert.equal(row.created_at.getTime(), NOW.getTime());
   assert.deepEqual(project.lock.events, ['lock', 'unlock']);
 });
@@ -142,6 +142,38 @@ test('feedback stores nothing but the fixed fields: no token, no user agent, no 
   assert.ok(!project.logs.join('\n').includes('The button is stuck') && !JSON.stringify(project.events).includes('The button is stuck'), 'the text is not logged');
 });
 
+// Sheets may turn a typed version into a number or a date; the report must still show up and still be counted.
+const UNREADABLE_VERSIONS = [['a number', 1.2], ['a date', new Date('2026-01-01T00:00:00Z')], ['a stray value', 'v 1 <b>']];
+const readableVersions = [['text', '1.2.0'], ['text with the prefix', PREFIX + '1.2.0']];
+
+test('a stored version that Sheets turned into a number or date does not hide the report, and shows as unknown', () => {
+  for (const [label, value] of UNREADABLE_VERSIONS) {
+    const spreadsheet = database();
+    const cell = spreadsheet.getSheetByName('FEEDBACK').values[1];
+    cell[spreadsheet.getSheetByName('FEEDBACK').values[0].indexOf('app_version')] = value;
+    const result = list(server(spreadsheet));
+    assert.deepEqual(result.feedback.map((item) => item.feedback_id), [SECOND, FIRST], label);
+    assert.equal(result.feedback.find((item) => item.feedback_id === FIRST).app_version, '', label);
+  }
+  for (const [label, value] of readableVersions) {
+    const spreadsheet = database();
+    const sheet = spreadsheet.getSheetByName('FEEDBACK');
+    sheet.values[1][sheet.values[0].indexOf('app_version')] = value;
+    assert.equal(list(server(spreadsheet)).feedback.find((item) => item.feedback_id === FIRST).app_version, '1.2.0', label);
+  }
+});
+
+test('a report with an unreadable version still counts for the duplicate check and the rate limit', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  for (let i = 0; i < 5; i++) assert.equal(submit(project, SAM, report({ message: `Report ${i}` })).ok, true);
+  const sheet = spreadsheet.getSheetByName('FEEDBACK');
+  const column = sheet.values[0].indexOf('app_version');
+  sheet.values.slice(1).forEach((row) => { row[column] = 1.2; }); // every stored version is now a number
+  assert.deepEqual(submit(project, SAM, report({ message: 'Report 4' })), { ok: true, duplicate: true });
+  failed(submit(project, SAM, report({ message: 'Report 6' })), 'FEEDBACK_RATE_LIMITED');
+});
+
 // Listing and status changes
 
 test('only an admin lists feedback, newest first, with the author name and nothing else about them', () => {
@@ -222,9 +254,9 @@ test('hand-edited nonsense rows are ignored by the list, and a missing FEEDBACK 
 test('feedback rows are validated on every insert', () => {
   const project = server(database());
   const SheetDb = project.get('SheetDb');
-  const good = { roommate_id: SAM, category: 'bug', message: PREFIX + 'Text', page: 'chat', app_version: '1.1.0-dev', status: 'open' };
+  const good = { roommate_id: SAM, category: 'bug', message: PREFIX + 'Text', page: 'chat', app_version: PREFIX + '1.1.0-dev', status: 'open' };
   assert.doesNotThrow(() => SheetDb.insert('FEEDBACK', good));
-  for (const change of [{ category: 'x' }, { page: 'x' }, { status: 'x' }, { app_version: 'a b' }, { message: 'no prefix' }, { message: PREFIX }, { message: PREFIX + 'x'.repeat(1001) }, { resolved_at: 'yesterday' }, { roommate_id: '' }, { app_version: '=1' }]) {
+  for (const change of [{ category: 'x' }, { page: 'x' }, { status: 'x' }, { app_version: PREFIX + 'a b' }, { app_version: '1.1.0-dev' }, { app_version: 1.2 }, { app_version: NOW }, { message: 'no prefix' }, { message: PREFIX }, { message: PREFIX + 'x'.repeat(1001) }, { resolved_at: 'yesterday' }, { roommate_id: '' }, { app_version: PREFIX + '=1' }]) {
     assert.throws(() => SheetDb.insert('FEEDBACK', { ...good, ...change }), /FEEDBACK|must not start/, JSON.stringify(change));
   }
 });
