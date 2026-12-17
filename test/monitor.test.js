@@ -125,7 +125,7 @@ test('a Telegram failure is counted and logged as an event with a fixed code; th
     },
   });
   const config = { missing: [], token, chatId: '-1001234567890', appUrl: 'https://example.com/exec' };
-  const result = plain(project.get('observe_')('telegramProbe', () => project.get('sendTelegramMessage_')(config, 'hello'), {}));
+  const result = plain(project.get('observe_')('telegramProbe', () => project.get('sendTelegramMessage_')(config, { text: 'hello', button: null }), {}));
   assert.deepEqual(result, { ok: false, delivered: 'unknown', error: 'TELEGRAM_UNREACHABLE' });
   const [record] = apiEvents(project, 'telegramProbe');
   assert.deepEqual([record.services.telegram.calls, record.services.telegram.errors, record.services.telegram.last_error], [1, 1, 'TELEGRAM_UNREACHABLE']);

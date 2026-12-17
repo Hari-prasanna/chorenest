@@ -5,10 +5,10 @@
  * Script Properties (all per environment):
  *   RENT_NOTIFICATIONS_ENABLED  "true" turns rent notifications on. Anything else, or nothing, leaves them off.
  *   RENT_TELEGRAM_CHATS         JSON object { "<member code>": "<private chat ID>" }. The IDs are checked by hand: only a
- *                               positive number (a one-to-one chat with the bot) is accepted. The household chat, a
- *                               channel name, a negative ID and an ID listed for two people are all dropped, so a
- *                               message can never reach the group or the wrong person.
- *   The bot token and TELEGRAM_DRY_RUN are the ones Telegram.js reads (DEV is a dry run unless it says "false").
+ *                               positive number (a one-to-one chat with the bot) is accepted. A group or channel, a
+ *                               negative ID and an ID listed for two people are all dropped, so a message can never
+ *                               reach a group or the wrong person. The cleaning reminder (Reminder.js) uses this list too.
+ *   The bot token, APP_URL and TELEGRAM_DRY_RUN are the ones Telegram.js reads (DEV is a dry run unless it says "false").
  *
  * A dry run builds the real message and sends nothing, writes no state and returns counts and the text. Sending reuses
  * sendTelegramMessage_, which never throws and never takes the script lock. A Telegram problem is reported as a short
@@ -26,10 +26,10 @@ const RENT_PRIVATE_CHAT_PATTERN = /^[1-9]\d{0,19}$/;
 // ---------- configuration ----------
 
 /**
- * Member code -> private chat ID, from the Script Property. A malformed entry, the group chat's ID and an ID that two
- * people share are left out; an unreadable property is no chats at all.
+ * Member code -> private chat ID, from the Script Property. A malformed entry and an ID that two people share are left
+ * out; an unreadable property is no chats at all.
  */
-function readRentChats_(raw, groupChatId) {
+function readRentChats_(raw) {
   const chats = new Map();
   let parsed;
   try {
@@ -41,7 +41,7 @@ function readRentChats_(raw, groupChatId) {
   const owners = new Map();
   Object.keys(parsed).forEach(function (code) {
     const chat = parsed[code];
-    if (code.length === 0 || code.length > 32 || typeof chat !== 'string' || !RENT_PRIVATE_CHAT_PATTERN.test(chat) || chat === groupChatId) return;
+    if (code.length === 0 || code.length > 32 || typeof chat !== 'string' || !RENT_PRIVATE_CHAT_PATTERN.test(chat)) return;
     owners.set(chat, (owners.get(chat) || 0) + 1);
     chats.set(code, chat);
   });
@@ -61,7 +61,7 @@ function readRentNotifyConfig_() {
     tokenOk: telegram.missing.indexOf('TELEGRAM_BOT_TOKEN') === -1,
     token: telegram.token,
     appUrl: telegram.appUrl,
-    chats: readRentChats_(properties.getProperty(RENT_CHATS_PROPERTY), telegram.chatId),
+    chats: readRentChats_(properties.getProperty(RENT_CHATS_PROPERTY)),
   };
 }
 
@@ -70,13 +70,8 @@ function rentChatOf_(config, roommate) {
 }
 
 /** The one place a rent message is sent: to a private chat, through the shared Telegram sender. */
-function sendRentMessage_(config, chatId, text) {
-  return sendTelegramMessage_({ token: config.token, chatId: chatId, missing: [] }, text);
-}
-
-function rentMessageText_(lines, appUrl) {
-  const text = lines.concat(appUrl ? ['Open ChoreNest: ' + appUrl] : []).join('\n');
-  return text.length > TELEGRAM_MAX_TEXT ? text.slice(0, TELEGRAM_MAX_TEXT - 1) + '…' : text;
+function sendRentMessage_(config, chatId, message) {
+  return sendTelegramMessage_(telegramTarget_(config.token, chatId), message);
 }
 
 /** "Mar 2026" from "YYYY-MM". */
@@ -87,33 +82,32 @@ function rentMonthShort_(month) {
 // ---------- payment notifications ----------
 
 /**
- * One message after a payment report ("reported", to the collecting admin) or its acknowledgement ("acknowledged", to
- * the payer). Called after the write is flushed and the lock released, only for a change that just happened, so a
- * duplicate or unchanged request never sends. The text names no amount and no comment. Never throws.
- * Returns { sent, skipped?, dryRun?, error?, text? }.
+ * One message to the collecting admin after a payment report, when one is set and is not the payer. Called after the
+ * write is flushed and the lock released, only by the call that stored the payment, so a duplicate or a retry never
+ * sends. The text names no amount and no comment. Never throws. Returns { sent, skipped?, dryRun?, error?, text? }.
  */
-function notifyRentPayment_(kind, payment, roommates) {
+function notifyRentPayment_(payment, roommates) {
   try {
     const config = readRentNotifyConfig_();
     if (!config.enabled) return { sent: false, skipped: 'DISABLED' };
     const payer = roommates.filter(function (roommate) {
       return roommate.roommate_id === payment.roommate_id;
     })[0];
-    const collector = rentCollector_(roommates);
-    const recipient = kind === 'reported' ? collector : payer && payer.active === true ? payer : null;
-    if (!recipient || !payer || (kind === 'reported' && recipient.roommate_id === payer.roommate_id)) return { sent: false, skipped: 'NO_RECIPIENT' };
+    const recipient = rentCollector_(roommates);
+    if (!recipient || !payer || recipient.roommate_id === payer.roommate_id) return { sent: false, skipped: 'NO_RECIPIENT' };
     const chatId = rentChatOf_(config, recipient);
     if (!chatId) return { sent: false, skipped: 'NO_CHAT' };
     const month = rentMonthShort_(decodeMessage_(payment.month));
-    const text = rentMessageText_(kind === 'reported'
-      ? ['ChoreNest rent', String(payer.name) + ' reported a rent payment for ' + month + '. Review it in Rent, Inbox.']
-      : ['ChoreNest rent', 'The collecting admin acknowledged your rent payment for ' + month + '.'], config.appUrl);
+    const message = telegramMessage_('Rent payment reported', [
+      'Hi ' + telegramFirstName_(recipient.name) + ', ' + telegramName_(payer.name) + ' reported a payment for ' + month + '.',
+      'You can see it in Rent, Household.',
+    ], config.appUrl);
     if (config.dryRun) {
       console.log('Rent notification dry run: nothing sent.');
-      return { sent: false, dryRun: true, text: text };
+      return { sent: false, dryRun: true, text: message.text, button: message.button };
     }
     if (!config.tokenOk) return { sent: false, skipped: 'TELEGRAM_NOT_CONFIGURED' };
-    const result = sendRentMessage_(config, chatId, text);
+    const result = sendRentMessage_(config, chatId, message);
     console.log(result.ok ? 'Rent notification sent.' : 'Rent notification failed: ' + result.error);
     return result.ok ? { sent: true } : { sent: false, error: result.error };
   } catch (error) {
@@ -132,8 +126,8 @@ function rentRemindersOn_(row, todayDay) {
 }
 
 /**
- * Active roommates with a private chat whose reminders are on for `month`. Reads no payment: what someone reported or
- * the collecting admin acknowledged says nothing about whether the rent is paid in full.
+ * Active roommates with a private chat whose reminders are on for `month`. Reads no payment: what someone reported says
+ * nothing about whether the rent is paid in full.
  */
 function rentReminderRecipients_(records, config, month, todayDay) {
   return records.ROOMMATES.filter(function (roommate) {
@@ -142,8 +136,11 @@ function rentReminderRecipients_(records, config, month, todayDay) {
   });
 }
 
-function rentReminderText_(month, appUrl) {
-  return rentMessageText_(['ChoreNest rent reminder', 'Your rent status for ' + rentMonthShort_(month) + ' is still "update needed". Update it, or pause reminders, in Rent.'], appUrl);
+function rentReminderMessage_(month, name, appUrl) {
+  return telegramMessage_('Rent reminder', [
+    'Hi ' + telegramFirstName_(name) + ', your rent status for ' + rentMonthShort_(month) + ' is still “update needed”.',
+    'Update it, or pause reminders, in Rent.',
+  ], appUrl);
 }
 
 function readRentReminderState_(date) {
@@ -233,13 +230,13 @@ function runScheduledRentReminder_(now) {
     return { ok: false, date: date, error: 'RENT_REMINDER_NOT_BUILT' };
   }
   if (!config.enabled) return { ok: true, date: date, skipped: 'DISABLED' };
-  const text = rentReminderText_(date.slice(0, 7), config.appUrl);
   if (config.dryRun) {
     // Nothing is claimed or sent, so there is nothing to protect: the statuses are read without the lock.
     try {
       const due = rentReminderRecipients_(SheetDb.listMany(['ROOMMATES', 'RENT_STATUS']), config, date.slice(0, 7), day);
       console.log('Rent reminder dry run: nothing sent.');
-      return { ok: true, date: date, dryRun: true, due: due.length, text: text };
+      // No name: who is reminded is never returned.
+      return { ok: true, date: date, dryRun: true, due: due.length, text: rentReminderMessage_(date.slice(0, 7), '', config.appUrl).text };
     } catch (error) {
       console.error(error.code || 'RENT_REMINDER_NOT_BUILT');
       return { ok: false, date: date, error: 'RENT_REMINDER_NOT_BUILT' };
@@ -254,7 +251,7 @@ function runScheduledRentReminder_(now) {
   const counts = { sent: 0, failed: 0, unconfirmed: 0 };
   // The lock is released: Telegram is called without it.
   claim.claimed.forEach(function (roommate) {
-    const result = sendRentMessage_(config, rentChatOf_(config, roommate), text);
+    const result = sendRentMessage_(config, rentChatOf_(config, roommate), rentReminderMessage_(date.slice(0, 7), roommate.name, config.appUrl));
     const status = result.delivered === 'yes' ? 'sent' : result.delivered === 'no' ? 'failed' : 'unconfirmed';
     outcomes[roommate.roommate_id] = status;
     counts[status] += 1;

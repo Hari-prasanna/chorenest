@@ -275,3 +275,23 @@ test('login:status exits non-zero when credentials are missing or invalid', () =
     assert.match(result.stderr, /PROD: .*npm run login:prod/);
   } finally { fs.rmSync(w.root, { recursive: true, force: true }); }
 });
+
+test('the push script stops unless Git can name HEAD and report the working tree', () => {
+  const { gitState } = require('../scripts/clasp-env');
+  const answers = (head, status) => (args) => (args[0] === 'rev-parse' ? head : status);
+  const ok = (stdout) => ({ status: 0, stdout });
+  assert.deepEqual(gitState(answers(ok('abc1234\n'), ok(''))), { commit: 'abc1234', status: '' });
+  assert.deepEqual(gitState(answers(ok('abc1234\n'), ok(' M src/backend/Code.js\n'))), { commit: 'abc1234', status: 'M src/backend/Code.js' }, 'a dirty tree is reported, not hidden');
+  for (const [label, head, status] of [
+    ['no commit yet', { status: 128, stdout: '' }, ok('')],
+    ['status fails', ok('abc1234\n'), { status: 128, stdout: '' }],
+    ['git is not installed', { status: null, stdout: null, error: new Error('ENOENT') }, { status: null, stdout: null }],
+    ['an empty answer for HEAD', ok('\n'), ok('')],
+  ]) assert.equal(gitState(answers(head, status)), null, label);
+  const source = read('scripts/clasp-env.js');
+  const guard = source.indexOf('const git = gitState();');
+  assert.ok(guard !== -1 && /if \(!git\) fail\(/.test(source.slice(guard, guard + 160)), 'a failed read ends the run');
+  assert.ok(guard < source.indexOf("runClasp(env, ['push', '--force'])"), 'and it does so before anything is pushed');
+  assert.ok(guard > source.indexOf('checkPersonalAuth('), 'after the login check, so the order of the existing guards is unchanged');
+  assert.doesNotMatch(source, /commit \|\| 'uncommitted'/, 'a deployment is never labelled "uncommitted"');
+});

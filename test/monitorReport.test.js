@@ -244,7 +244,7 @@ function healthy() {
     }
     return drive.fetch(url, options);
   };
-  const extra = { PHOTO_FOLDER_ID: folder.id, TELEGRAM_BOT_TOKEN: TELEGRAM_TOKEN, TELEGRAM_CHAT_ID: '-1001234567890', APP_URL: 'https://example.com/exec', TELEGRAM_DRY_RUN: 'true' };
+  const extra = { PHOTO_FOLDER_ID: folder.id, TELEGRAM_BOT_TOKEN: TELEGRAM_TOKEN, APP_URL: 'https://example.com/exec', TELEGRAM_DRY_RUN: 'true' };
   const state = app({ extra, urlFetch });
   state.project.triggers.push({ uid: '1', handler: 'runFridayReminder', spec: {} });
   return { ...state, sent, drive, folder };
@@ -291,7 +291,7 @@ test('a configuration problem and a failing service are different things', () =>
 });
 
 test('a refused Telegram token and an unreachable Telegram are fixed codes; the token never appears', () => {
-  const extra = { TELEGRAM_BOT_TOKEN: TELEGRAM_TOKEN, TELEGRAM_CHAT_ID: '-1001234567890', APP_URL: 'https://example.com/exec' };
+  const extra = { TELEGRAM_BOT_TOKEN: TELEGRAM_TOKEN, APP_URL: 'https://example.com/exec' };
   const refused = app({ extra, urlFetch: () => ({ getResponseCode: () => 401, getContentText: () => '{}' }) });
   const unreachable = app({ extra, urlFetch: (url) => { throw new Error('Request failed for ' + url); } });
   assert.deepEqual([byId(call(refused.project, 'adminHealthCheck', admin(refused.project))).telegram.code], ['TELEGRAM_HTTP_401']);

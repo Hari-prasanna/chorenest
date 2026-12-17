@@ -3,6 +3,7 @@
   <head>
     <base target="_top">
     <?!= include_('frontend/Styles') ?>
+    <?!= include_('frontend/Brand') ?>
     <?!= include_('frontend/Storage') ?>
     <?!= include_('frontend/Theme') ?>
   </head>
@@ -10,11 +11,7 @@
     <div class="page" id="page" data-app-version="<?= appVersion ?>" data-environment="<?= environment ?>">
       <header class="top">
         <div class="brand">
-          <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-            <rect class="logo-bg" width="32" height="32" rx="10"></rect>
-            <path class="logo-mark" d="M7.5 15.5 16 8l8.5 7.5V24h-17z"></path>
-            <rect class="logo-door" x="13.5" y="17.5" width="5" height="6.5" rx="1.5"></rect>
-          </svg>
+          <span class="logo" aria-hidden="true"></span>
           <h1>ChoreNest</h1>
           <? if (environment === 'DEV') { ?>
             <span class="env-badge">DEV</span>
@@ -76,7 +73,6 @@
     <?!= include_('frontend/AdminView') ?>
     <?!= include_('frontend/MonitoringView') ?>
     <?!= include_('frontend/Shell') ?>
-    <?!= include_('frontend/Diagnostics') ?>
     <?!= include_('frontend/App') ?>
   </body>
 </html>

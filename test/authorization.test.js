@@ -21,8 +21,8 @@ const declared = (source) => [...source.matchAll(/^function ([A-Za-z0-9_]+)\(/gm
 const browserCallable = () => backendFiles().flatMap((file) => declared(fs.readFileSync(path.join(ROOT, 'src', 'backend', file), 'utf8'))).filter((name) => !name.endsWith('_')).sort();
 
 // Public on purpose: the page itself, sign-in (its own checks are in authApi.test.js), password recovery (its own checks
-// are in passwordRecovery.test.js) and the trigger entry point.
-const PUBLIC = ['doGet', 'signIn', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'runFridayReminder', 'runRentReminder'];
+// are in passwordRecovery.test.js), registration with an invitation (invitations.test.js) and the trigger entry point.
+const PUBLIC = ['doGet', 'signIn', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'registerWithInvitation', 'runFridayReminder', 'runRentReminder'];
 
 const HOUSEHOLD = {
   getRotationSchedule: () => ({}),
@@ -35,7 +35,7 @@ const HOUSEHOLD = {
   getCleaningPhoto: () => ({ log_id: ID }),
   submitFeedback: () => ({ category: 'bug', message: 'Something is stuck', page: 'schedule', app_version: '1.1.0-dev' }),
   deleteCleaningPhoto: () => ({ log_id: ID }),
-  submitRentPayment: () => ({ month: '2026-01', amount_cents: 45000 }),
+  submitRentPayment: () => ({ submission_id: 'authorization-000000001', month: '2026-01', amount_cents: 45000 }),
   listRentPayments: () => ({}),
   cancelRentPayment: () => ({ payment_id: ID }),
   listRentStatuses: () => ({ month: '2026-01' }),
@@ -62,12 +62,12 @@ const ADMIN = {
   adminAddRoommate: () => ({ name: 'New Person', email: 'new@example.com', username: 'newbie', role: 'ROOMMATE' }),
   adminProvisionAccount: () => ({ roommate_id: SAM, username: 'sammy', role: 'ROOMMATE' }),
   adminResetSignIn: () => ({ roommate_id: SAM }),
+  adminCreateInvitation: () => ({ roommate_id: SAM }),
   adminDisableSignIn: () => ({ roommate_id: SAM }),
   adminEndSessions: () => ({ roommate_id: SAM }),
   adminChangeRole: () => ({ roommate_id: SAM, role: 'ADMIN' }),
   adminListFeedback: () => ({}),
   adminSetFeedbackStatus: () => ({ feedback_id: ID, status: 'resolved' }),
-  adminAcknowledgeRentPayment: () => ({ payment_id: ID }),
 };
 
 // Functions that deliberately accept a session that must still change its password, or that only end the caller's own.

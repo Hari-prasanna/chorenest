@@ -2,6 +2,9 @@
 
 These notes describe the local [frontend](../src/frontend/) from source inspection. [Business rules](BUSINESS_RULES.md) govern behaviour.
 
+## Logo
+The logo sits on a light plate (`--logo-plate`, white in Light and warm off-white in Dark), because its brown and orange disappear on the dark surfaces. The full logo heads the sign-in card only. The compact symbol replaces the old house tile in the header, at the same 32px size, beside the live "ChoreNest" text. No other screen carries it. On phones up to 760px tall the sign-in logo is smaller and the card tighter, so "Have an invitation?" stays on the first screen. Both images are inlined as WebP in [Brand.html](../src/frontend/Brand.html) because Apps Script has no static files; the README and favicon copies are in `docs/brand/`.
+
 ## Reading the schedule
 
 [ScheduleView.html](../src/frontend/ScheduleView.html) puts the signed-in roommate's responsibility first, then the household.
@@ -34,10 +37,10 @@ Shared controls have `:focus-visible` styles. CSS responds to reduced-motion pre
 
 [RentView.html](../src/frontend/RentView.html) is the fourth tab. It reuses the stat cards, badges, segmented control and form styles; the only Rent-specific classes are the month switch and the payment list.
 
-- My rent: a month switch limited to 24 months back and 12 ahead, two total cards (Acknowledged and Pending, your own payments only, cancelled ones left out), the payment form, the month's payments newest first, then the status card, because a status is a setting and the payment is the task. Only the form heading names the month; the switch above already does. A pending payment has Cancel payment.
-- Inbox: shown only to the collecting admin, as a second segment with the waiting count. Each payment shows the payer, month, amount and comment. Acknowledge asks "Received … from …?" and needs Confirm receipt, because an acknowledged payment is final.
-- Amounts are whole cents end to end. The field accepts `450`, `450.5` or `450,50`, and a rejected amount keeps the draft. Totals and the list come from one request when the tab is first opened; adding, cancelling and acknowledging update the list from the server's answer.
-- The page flags (`can_cancel`, `can_acknowledge`, `is_collector`) decide which buttons exist. The browser never sends a roommate ID.
+- My rent: a month switch limited to 24 months back and 12 ahead, one total card ("Reported for" the month: your own reported and earlier acknowledged payments, cancelled ones left out), the payment form, the month's payments newest first, then the status card, because a status is a setting and the payment is the task. Only the form heading names the month; the switch above already does. A payment has Cancel payment for 24 hours after it was sent.
+- Household: shown only to the collecting admin, as the second segment. The month's payments from everyone, with payer, amount, status and comment, under one total that leaves out cancelled ones. Read only: no buttons.
+- Amounts are whole cents end to end. The field accepts `450`, `450.5` or `450,50`, and a rejected amount keeps the draft. Totals and the list come from one request when the tab is first opened; adding and cancelling update the list from the server's answer.
+- The page flags (`can_cancel`, `is_collector`) decide which buttons exist. The browser never sends a roommate ID.
 
 ## Feedback
 

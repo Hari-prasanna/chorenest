@@ -6,8 +6,11 @@ Shared instructions for every coding agent and developer on ChoreNest, a cleanin
 
 | Need | Read |
 |---|---|
-| Setup, commands, deployment, maintenance, rollback | [README.md](README.md) |
-| Business rules and edge cases | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md) |
+| Overview, features, architecture, quick start | [README.md](README.md) |
+| Installation and configuration | [docs/SETUP.md](docs/SETUP.md) |
+| CI, maintenance mode, migration, deployment, rollback | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
+| Business rules, permissions and edge cases | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md) |
+| Design conventions | [docs/DESIGN.md](docs/DESIGN.md) |
 | What is built, what is verified live, blockers, next steps | [PROJECT_STATUS.md](PROJECT_STATUS.md) |
 | Sheet schema | `src/backend/Schema.js` |
 | Public endpoints | `src/backend/Endpoints.js` |
@@ -46,11 +49,31 @@ Google Apps Script backend in `src/backend/`, an HtmlService frontend in `src/fr
 - Never weaken or skip tests to hide defects.
 - Playwright uses a mocked backend. Distinguish automated results from live Google service verification.
 - Frontend rules: no decorative emojis and colours only from theme tokens.
+- When implementing several approved changes, batch test execution at the agreed checkpoint unless a test is needed at once to diagnose a defect.
+- Do not rerun the full suites locally when a successful CI run covers the same revision.
 
 ## Documentation
 
 - At the start of a new development task, read `PROJECT_STATUS.md`. Read other documents only when the task touches them.
 - `AGENTS.md`, `CLAUDE.md` and `docs/BUSINESS_RULES.md` change only with explicit user approval.
 - After significant verified progress, update `PROJECT_STATUS.md`: replace outdated content instead of appending, and keep it concise.
-- Update `README.md` only when setup, commands, operations or deployment change.
-- Each fact lives in one file. Link instead of copying. No session transcripts or dated forecasts in the docs.
+- Each document has one job, and each fact lives in one file. Link instead of copying.
+  - `README.md`: overview, features, architecture, engineering decisions and quick start, about 400 to 500 words. Update it only when those materially change.
+  - `docs/SETUP.md`: installation and configuration, including Script Properties and Telegram.
+  - `docs/DEPLOYMENT.md`: commands, CI, maintenance mode, migration, release and rollback.
+  - `docs/BUSINESS_RULES.md`: business logic and permissions.
+  - `docs/DESIGN.md`: design conventions.
+  - `PROJECT_STATUS.md`: what is built, what is verified live, blockers and next steps.
+- Change the document that owns the fact when setup, commands, operations or deployment change, and keep security warnings and operational steps when you shorten anything.
+- Write plain, specific language, following the humanizer skill. Keep technical accuracy. Do not invent achievements, metrics or live results.
+- No session transcripts, dated forecasts, historical test counts, per-feature version labels or extra documentation files.
+
+## Skills
+
+Use only skills relevant to the task, once each. Avoid overlapping reviews and repeated invocation. Follow each skill's approval requirements, and do not run a separate review pass unless requested or justified by the risk of the change.
+
+- `ponytail`: new code, changes and simplification, kept minimal.
+- `codebase-maintainer`: maintainability reviews and approved improvements.
+- `frontend-designer`: UI design, usability and accessibility. Follow it with `unslop` for visual refinement and unnecessary UI noise.
+- `humanizer`: documentation, comments and user-facing copy.
+- `security-review`: sign-in, authorization, rent or financial data, and external integrations.

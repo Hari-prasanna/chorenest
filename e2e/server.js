@@ -7,7 +7,7 @@ const SRC = path.join(__dirname, '..', 'src');
 const PORT = Number(process.env.E2E_PORT || 4173);
 
 // doGet adds the title and the viewport tag through HtmlService; the same two are added here.
-const HEAD = '<title>ChoreNest</title><meta name="viewport" content="width=device-width, initial-scale=1">';
+const HEAD = '<title>ChoreNest</title><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">';
 
 function render(environment) {
   let page = fs.readFileSync(path.join(SRC, 'frontend', 'Index.html'), 'utf8');

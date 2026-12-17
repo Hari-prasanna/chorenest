@@ -36,10 +36,14 @@ const SheetDb = {
     });
   },
 
-  /** Validates and appends a record, assigning its ID and created_at. Returns the stored record. */
-  insert: function (sheetName, record) {
+  /**
+   * Validates and appends a record, assigning its ID and created_at. Returns the stored record. A caller that must find
+   * the row again after a lost answer passes its own `id`; it is then that caller's job to check, under its lock, that
+   * the ID is not stored yet.
+   */
+  insert: function (sheetName, record, id) {
     return monitorTimed_('sheets', function () {
-      return insertRecord_(sheetName, record);
+      return insertRecord_(sheetName, record, id);
     });
   },
 };
@@ -92,12 +96,13 @@ function updateRecord_(sheetName, id, changes) {
 }
 
 /** Validates and appends a record (see SheetDb.insert). */
-function insertRecord_(sheetName, record) {
+function insertRecord_(sheetName, record, id) {
   validateRecord_(sheetName, record);
+  if (id !== undefined && (typeof id !== 'string' || !ID_PATTERN.test(id))) throw new Error(sheetName + ': the ID is not a usable row ID.');
   // Appending needs only the header order; every read of this sheet still checks its rows.
   const table = readTable_(openDatabase_(), sheetName, true);
   const stored = Object.assign({}, record);
-  stored[getSchema_(sheetName).idColumn] = Utilities.getUuid();
+  stored[getSchema_(sheetName).idColumn] = id === undefined ? Utilities.getUuid() : id;
   stored[CREATED_AT_COLUMN] = new Date();
   table.sheet.appendRow(recordToRow_(table.headers, stored));
   return stored;

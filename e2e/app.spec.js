@@ -1419,6 +1419,75 @@ test.describe('app shell fits the viewport', () => {
     expect(problems).toEqual([]);
   });
 
+  test('phone widths, short and tall screens, both themes: the header and the section bar stay, only the content scrolls, nothing overflows or scrolls twice', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI, history: tallHistory() });
+    await tab(page, 'history').click();
+    await expect(panel(page, 'history').locator('tbody tr')).toHaveCount(25);
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const width of [320, 375, 390, 414, 430]) {
+        for (const height of [480, 932]) {
+          await page.setViewportSize({ width, height });
+          const label = `${scheme} ${width}x${height}`;
+          await expectHealthyLayout(page, label);
+          const report = await page.evaluate(() => {
+            const scroller = document.getElementById('scroll');
+            const doc = document.documentElement;
+            scroller.scrollTo(0, 99999);
+            window.scrollTo(0, 400);
+            const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+            // Anything inside the content that scrolls vertically on its own would trap a swipe (dialogs are separate layers).
+            const nested = Array.from(document.querySelectorAll('#scroll *'))
+              .filter((element) => /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1 && !element.closest('dialog'))
+              .map((element) => element.className || element.tagName);
+            const result = {
+              header: Math.round(box('.top').top), barBottom: Math.round(box('#tabs').bottom), height: window.innerHeight,
+              moved: scroller.scrollTop > 0, windowY: window.scrollY, body: Math.round(document.body.getBoundingClientRect().height),
+              sideways: Math.max(scroller.scrollWidth - scroller.clientWidth, doc.scrollWidth - doc.clientWidth), nested,
+            };
+            scroller.scrollTo(0, 0);
+            return result;
+          });
+          expect(report.header, `${label}: the header stays at the top`).toBe(0);
+          expect(report.barBottom, `${label}: the section bar stays at the bottom`).toBe(report.height);
+          expect(report.body, `${label}: the shell is the viewport`).toBe(report.height);
+          expect(report.moved, `${label}: the content scrolls`).toBe(true);
+          expect(report.windowY, `${label}: the document does not`).toBe(0);
+          expect(report.sideways, `${label}: no sideways scrolling`).toBeLessThanOrEqual(0);
+          expect(report.nested, `${label}: no scrolling region inside the scrolling content`).toEqual([]);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('a phone keyboard that pans the visual viewport carries the shell with it, and a pinch zoom is not a keyboard', async ({ page }) => {
+    await page.addInitScript(() => {
+      const fake = Object.assign(new EventTarget(), { height: window.innerHeight, width: window.innerWidth, offsetTop: 0, scale: 1 });
+      Object.defineProperty(window, 'visualViewport', { value: fake, configurable: true });
+    });
+    await openApp(page, { as: HARI });
+    const shell = () => page.evaluate(() => {
+      const top = (selector) => Math.round(document.querySelector(selector).getBoundingClientRect().top);
+      const root = document.documentElement;
+      return { keyboard: root.getAttribute('data-keyboard'), height: Math.round(document.body.getBoundingClientRect().height), header: top('.top'), bodyTop: top('body'), barShown: getComputedStyle(document.getElementById('tabs')).display !== 'none' };
+    });
+    const move = (change) => page.evaluate((patch) => {
+      Object.assign(window.visualViewport, patch);
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    }, change);
+    const full = await page.evaluate(() => window.innerHeight);
+
+    await move({ height: 300, offsetTop: 120 }); // the keyboard is up and the browser panned down to the field
+    expect(await shell()).toEqual({ keyboard: 'open', height: 300, header: 120, bodyTop: 120, barShown: false });
+
+    await move({ height: full, offsetTop: 0 });
+    await expect.poll(shell, 'back in place once the short slide ends').toMatchObject({ keyboard: 'closed', height: full, header: 0, bodyTop: 0, barShown: true });
+
+    await move({ height: 300, offsetTop: 0, scale: 2 }); // zoomed in
+    expect(await shell()).toMatchObject({ keyboard: 'closed', height: full, header: 0, barShown: true });
+  });
+
   test('the root, the body and every theme paint the page colour, so nothing white shows above or behind the app', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });
     await openApp(page, { as: HARI });
@@ -2066,7 +2135,7 @@ test.describe('rent', () => {
     const { problems } = await openApp(page, { as: HARI, rentPayments: [row(1, { amount_cents: 45050, comment: 'March share' }), row(2, { amount_cents: 12000, status: 'acknowledged', acknowledged_at: new Date().toISOString() })] });
     await expect(page.locator('.tab')).toHaveText(['Schedule', 'Plans', 'History', 'Rent']);
     await tab(page, 'rent').click();
-    await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€120.00', '€450.50']);
+    await expect(panel(page, 'rent').locator('.stat-value'), 'one total: reported and legacy acknowledged').toHaveText(['€570.50']);
     await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(2);
     await expect(panel(page, 'rent')).toContainText('March share');
     await expect(panel(page, 'rent').locator('.segmented')).toHaveCount(0);
@@ -2082,7 +2151,7 @@ test.describe('rent', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a payment is sent with whole cents, shows as pending and can be cancelled', async ({ page }, testInfo) => {
+  test('a payment is sent with whole cents, shows as reported and can be cancelled', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
     await tab(page, 'rent').click();
     await expect(panel(page, 'rent')).toContainText('Nothing sent yet');
@@ -2090,10 +2159,11 @@ test.describe('rent', () => {
     await form.locator('#rent-amount').fill('450,50');
     await form.locator('#rent-comment').fill('Rent share');
     await form.getByRole('button', { name: 'Send payment' }).click();
-    await expect(panel(page, 'rent').locator('[role="status"]')).toContainText('Payment sent');
+    await expect(panel(page, 'rent').locator('[role="status"]')).toContainText('Payment reported');
     await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(1);
     await expect(panel(page, 'rent').locator('.rent-item')).toContainText('€450.50');
-    await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText('Pending');
+    await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText('Reported');
+    await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€450.50']);
     await expect(panel(page, 'rent').locator('#rent-amount')).toHaveValue('');
     expect((await calls(page, 'submitRentPayment'))[0].args[0]).toMatchObject({ token: 'token-Hari', amount_cents: 45050, comment: 'Rent share' });
     await expectHealthyLayout(page, 'rent after sending');
@@ -2101,9 +2171,18 @@ test.describe('rent', () => {
 
     await panel(page, 'rent').getByRole('button', { name: /Cancel payment of €450\.50/ }).click();
     await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText('Cancelled');
-    await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€0.00', '€0.00']);
+    await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€0.00']);
     await expect(panel(page, 'rent').getByRole('button', { name: /Cancel payment/ })).toHaveCount(0);
     expect(await rentNames(page)).toEqual(['listRentPayments', 'submitRentPayment', 'cancelRentPayment']);
+    expect(problems).toEqual([]);
+  });
+
+  test('a payment older than 24 hours and a legacy acknowledged one offer no cancel', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI, rentPayments: [row(1, { created_at: new Date(Date.now() - 25 * 3600000).toISOString() }), row(2, { status: 'acknowledged', acknowledged_at: new Date().toISOString() })] });
+    await tab(page, 'rent').click();
+    await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText(['Reported', 'Acknowledged']);
+    await expect(panel(page, 'rent').getByRole('button', { name: /Cancel payment/ })).toHaveCount(0);
+    await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€900.00']);
     expect(problems).toEqual([]);
   });
 
@@ -2121,36 +2200,45 @@ test.describe('rent', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a member never sees other payments or an inbox', async ({ page }) => {
+  test('a member never sees other payments or the household overview', async ({ page }) => {
     const { problems } = await openApp(page, { as: HARI, rentPayments: [row(1), row(2, { payer: sam, amount_cents: 31337 })] });
     await tab(page, 'rent').click();
     await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(1);
     await expect(panel(page, 'rent')).not.toContainText('313.37');
-    await expect(panel(page, 'rent')).not.toContainText('Inbox');
+    await expect(panel(page, 'rent')).not.toContainText('Household');
     expect(problems).toEqual([]);
   });
 
-  test('the collecting admin acknowledges from the inbox after a confirmation step', async ({ page }, testInfo) => {
-    const { problems } = await openApp(page, { as: HARI, rentCollector: true, rentPayments: [row(1, { payer: sam, amount_cents: 52000, comment: 'Rent <b>March</b>' }), row(2, { payer: sam, amount_cents: 1000, status: 'acknowledged', acknowledged_at: new Date().toISOString() })] });
+  test('the collecting admin sees the household’s payments read only, with one total', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: HARI, rentCollector: true, rentPayments: [row(1, { payer: sam, amount_cents: 52000, comment: 'Rent <b>March</b>' }), row(2, { payer: sam, amount_cents: 1000, status: 'acknowledged', acknowledged_at: new Date().toISOString() }), row(3, { payer: sam, amount_cents: 7000, status: 'cancelled', cancelled_at: new Date().toISOString() })] });
     await tab(page, 'rent').click();
-    await expect(panel(page, 'rent').locator('.segment')).toHaveText(['My rent', 'Inbox (1)', 'Status']);
+    await expect(panel(page, 'rent').locator('.segment')).toHaveText(['My rent', 'Household', 'Status']);
     await expect(panel(page, 'rent')).not.toContainText('Sam');
-    await panel(page, 'rent').locator('.segment', { hasText: 'Inbox' }).click();
-    await expect(panel(page, 'rent').locator('#rent-inbox-title, .rent-heading').first()).toContainText('1 payment waiting, €520.00 in total');
-    await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(1);
+    await panel(page, 'rent').locator('.segment', { hasText: 'Household' }).click();
+    await expect(panel(page, 'rent').locator('.stat-value'), 'cancelled is left out').toHaveText(['€530.00']);
+    await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(3);
+    await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText(['Reported', 'Acknowledged', 'Cancelled']);
     await expect(panel(page, 'rent')).toContainText('Rent <b>March</b>');
-    await expectHealthyLayout(page, 'rent inbox');
-    await shot(page, testInfo, 'rent-inbox');
+    await expect(panel(page, 'rent').locator('.rent-item button')).toHaveCount(0);
+    await expectHealthyLayout(page, 'rent household');
+    await shot(page, testInfo, 'rent-household');
+    expect(await rentNames(page), 'switching sections asks for nothing more').toEqual(['listRentPayments']);
+    expect(problems).toEqual([]);
+  });
 
-    await panel(page, 'rent').getByRole('button', { name: /Acknowledge payment of €520\.00 from Sam/ }).click();
-    await expect(panel(page, 'rent')).toContainText('An acknowledged payment can’t be changed');
-    expect(await rentNames(page), 'the first tap only asks').toEqual(['listRentPayments']);
-    await expect(panel(page, 'rent').getByRole('button', { name: 'Confirm receipt' })).toBeFocused();
-    await panel(page, 'rent').getByRole('button', { name: 'Confirm receipt' }).click();
-    await expect(panel(page, 'rent')).toContainText('Payment acknowledged.');
-    await expect(panel(page, 'rent')).toContainText('Nothing is waiting');
-    await expect(panel(page, 'rent').locator('.segment').nth(1)).toHaveText('Inbox');
-    expect(await rentNames(page)).toEqual(['listRentPayments', 'adminAcknowledgeRentPayment']);
+  test('a lost answer and a reload keep the key, so the retry is stored once', async ({ page }) => {
+    const { problems } = await openApp(page, { as: HARI, responses: { submitRentPayment: { __network: true } } });
+    await tab(page, 'rent').click();
+    await panel(page, 'rent').locator('#rent-amount').fill('300');
+    await panel(page, 'rent').getByRole('button', { name: 'Send payment' }).click();
+    await expect(panel(page, 'rent')).toContainText('Your last payment wasn’t saved. You can send it again.');
+    const first = (await calls(page, 'submitRentPayment'))[0].args[0].submission_id;
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    await expect.poll(async () => (await calls(page, 'listRentPayments')).at(-1).args[0].submission_id, 'reconciled with the same key').toBe(first);
+    await expect(panel(page, 'rent').locator('#rent-amount'), 'the draft stays').toHaveValue('300');
+    await page.reload();
+    await tab(page, 'rent').click();
+    await expect.poll(async () => (await calls(page, 'listRentPayments')).at(-1)?.args[0].submission_id, 'the key survives a reload').toBe(first);
     expect(problems).toEqual([]);
   });
 
@@ -2214,7 +2302,7 @@ test.describe('rent', () => {
     expect(problems).toEqual([]);
   });
 
-  test('the collecting admin sees each roommate’s status with pause dates and comments, and cannot acknowledge from there', async ({ page }, testInfo) => {
+  test('the collecting admin sees each roommate’s status with pause dates and comments, read only', async ({ page }, testInfo) => {
     const month = thisMonth();
     const { problems } = await openApp(page, {
       as: HARI, rentCollector: true, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': 'dark' }, rentPayments: [row(1, { payer: sam })],
@@ -2229,8 +2317,8 @@ test.describe('rent', () => {
     await expect(items.nth(1)).toContainText('Later arrangement');
     await expect(items.nth(1)).toContainText('Reminders paused until');
     await expect(items.nth(1)).toContainText('Paying <b>later</b>');
-    await expect(panel(page, 'rent').getByRole('button', { name: /Acknowledge|Update rent status|Resume/ })).toHaveCount(0);
-    await expect(panel(page, 'rent')).toContainText('Acknowledge payments in the Inbox');
+    await expect(panel(page, 'rent').getByRole('button', { name: /Update rent status|Resume/ })).toHaveCount(0);
+    await expect(panel(page, 'rent')).toContainText('Payments are under Household');
     await expectHealthyLayout(page, 'rent status board');
     await shot(page, testInfo, 'rent-status-board');
     expect(await statusNames(page), 'switching sections asks for nothing more').toEqual(['listRentStatuses']);

@@ -192,6 +192,7 @@ test('setupDatabase creates all sheets with headers and marks the environment', 
     'FEEDBACK: created',
     'RENT_PAYMENTS: created',
     'RENT_STATUS: created',
+    'INVITATIONS: created',
   ]);
   assert.deepEqual(spreadsheet.getSheetByName('ROOMMATES').values, [ROOMMATE_HEADERS]);
   assert.equal(spreadsheet.getSheetByName('SWAPS').frozenRows, 1);
@@ -255,6 +256,19 @@ test('setupDatabase changes nothing if any sheet has an unfixable problem', () =
 });
 
 // Mapping through SheetDb
+
+const RENT_HEADERS = ['payment_id', 'roommate_id', 'month', 'amount_cents', 'comment', 'status', 'created_at', 'acknowledged_by', 'acknowledged_at', 'cancelled_at'];
+
+test('insert keeps an ID the caller passes, refuses an unusable one, and never takes one from the record', () => {
+  const spreadsheet = new FakeSpreadsheet(DEV_SPREADSHEET_ID, { marker: 'DEV', sheets: { RENT_PAYMENTS: [RENT_HEADERS] } });
+  const SheetDb = devProject([spreadsheet]).get('SheetDb');
+  const payment = { roommate_id: 'id-1', month: String.fromCharCode(0x200b) + '2026-03', amount_cents: 100, status: 'pending' };
+  assert.equal(SheetDb.insert('RENT_PAYMENTS', payment, 'rp1-chosen-by-the-caller').payment_id, 'rp1-chosen-by-the-caller');
+  assert.equal(spreadsheet.getSheetByName('RENT_PAYMENTS').values[1][0], 'rp1-chosen-by-the-caller');
+  for (const bad of ['', 'has space', 'x'.repeat(65), '=HYPERLINK', null]) assert.throws(() => SheetDb.insert('RENT_PAYMENTS', payment, bad), /not a usable row ID/);
+  assert.throws(() => SheetDb.insert('RENT_PAYMENTS', { ...payment, payment_id: 'sneaky' }), /set automatically/);
+  assert.equal(spreadsheet.getSheetByName('RENT_PAYMENTS').values.length, 2, 'only the first insert was stored');
+});
 
 test('insert assigns a stable ID and created_at and maps by the sheet header order', () => {
   const spreadsheet = new FakeSpreadsheet(DEV_SPREADSHEET_ID, {

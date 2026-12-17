@@ -1,15 +1,18 @@
 /**
- * The scheduled Friday reminder: one weekly time-driven trigger (Friday, REMINDER_HOUR, Europe/Berlin) runs
- * runFridayReminder, which reuses Telegram.js for the message and the send.
+ * The scheduled Friday cleaning reminder: one weekly time-driven trigger (Friday, REMINDER_HOUR, Europe/Berlin) runs
+ * runFridayReminder, which reuses Telegram.js for the message and the send. The message is private: it goes to the
+ * roommate who holds the current turn (swaps, vacation skips and the rotation applied), in their own chat from
+ * RENT_TELEGRAM_CHATS. Without such a chat nothing is sent, and it never falls back to a group. The handler keeps its
+ * name from when the reminder went to a household chat, so the installed trigger still points at it.
  *
  * Exactly once per reminder week. The week is the Berlin date of that Friday. Before sending, the run claims the week
  * in the Script Property REMINDER_STATE under the script lock ({ week, status, at }), so a second or concurrent
  * execution for the same week sends nothing. After the send the claim becomes:
  *   sent         Telegram confirmed it.
- *   failed       certainly not delivered (not configured, rejected, 4xx, the message could not be built): the week is
- *                released, so running it again may send.
+ *   failed       certainly not delivered (not configured, rejected, 4xx, no private chat for the recipient, the message
+ *                could not be built): the week is released, so running it again may send.
  *   unconfirmed  it may have been delivered (no answer, 5xx, unreadable answer): never retried automatically. The
- *                owner checks the chat and, if nothing arrived, deletes REMINDER_STATE before running it again.
+ *                owner asks the recipient and, if nothing arrived, deletes REMINDER_STATE before running it again.
  * A dry run (DEV by default) never reads or writes REMINDER_STATE, so it cannot use up the real week.
  *
  * It also acts only on a Berlin Friday between 08:30 and 12:00, so even a valid trigger event cannot send early or late.
@@ -132,7 +135,7 @@ function runScheduledReminder_(now) {
 
   if (config.dryRun) {
     const dry = sendFridayReminder_();
-    return { ok: dry.ok, week: week, dryRun: true, text: dry.text, error: dry.error, missing: dry.missing };
+    return { ok: dry.ok, week: week, dryRun: true, text: dry.text, button: dry.button, error: dry.error, missing: dry.missing };
   }
 
   const claim = claimReminderWeek_(week, now);

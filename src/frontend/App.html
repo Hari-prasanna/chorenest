@@ -34,6 +34,8 @@ let authBusy = false;
 // Password recovery while signed out: { step: 'email' | 'code' | 'password', email, code, sentAt }. Memory only: the
 // code is never stored in the browser, and the flow is forgotten when it ends.
 let resetFlow = null;
+// Registration while signed out: what was typed, minus the passwords, so a problem can be shown without losing it.
+let registerDraft = null;
 // Bumped whenever the session starts or ends, so answers that arrive for an earlier session are ignored.
 let sessionEpoch = 0;
 let pendingClean = null;
@@ -144,6 +146,7 @@ function focusById(id) {
 function showSignIn(message, username, notice) {
   authBusy = false;
   resetFlow = null;
+  registerDraft = null;
   setSignedIn(false);
   authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '', notice: notice || '' });
   focusById(username ? 'sign-in-password' : 'sign-in-username');
@@ -250,6 +253,58 @@ function completeReset() {
     }
     showResetStep(resetMessage(result));
   });
+}
+
+// ---------- registration with an invitation (signed out) ----------
+
+function showRegister(message) {
+  authBusy = false;
+  setSignedIn(false);
+  authScreen.innerHTML = renderRegister(Object.assign({ message: message || '' }, registerDraft));
+  focusById('register-code');
+}
+
+function startRegister() {
+  if (authBusy) return;
+  resetFlow = null;
+  registerDraft = { code: '', email: '', username: '' };
+  showRegister('');
+}
+
+/** On success the server signs the new roommate in, exactly like signIn. */
+function register() {
+  if (authBusy || !registerDraft) return;
+  registerDraft = {
+    code: document.getElementById('register-code').value.replace(/\s+/g, ''),
+    email: document.getElementById('register-email').value.trim().toLowerCase(),
+    username: document.getElementById('register-username').value.trim().toLowerCase(),
+  };
+  const password = document.getElementById('new-password').value;
+  const problem = registerProblem(registerDraft, password, document.getElementById('repeat-password').value);
+  if (problem) {
+    showRegister(problem);
+    return;
+  }
+  authBusy = true;
+  authScreen.innerHTML = renderRegister(Object.assign({ busy: true }, registerDraft));
+  const draft = registerDraft;
+  const epoch = sessionEpoch;
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || registerDraft !== draft) return;
+      if (result && result.ok === true && result.session && isUsableSession(result.session) && result.viewer) {
+        registerDraft = null;
+        saveSession(result.session);
+        viewer = result.viewer;
+        enterApp();
+        return;
+      }
+      showRegister(withReference(authMessage(errorCodeOf(result)), result));
+    })
+    .withFailureHandler(function () {
+      if (epoch === sessionEpoch && registerDraft === draft) showRegister(authMessage('REQUEST_FAILED'));
+    })
+    .registerWithInvitation({ code: draft.code, email: draft.email, username: draft.username, password: password });
 }
 
 function showPasswordChange(message) {
@@ -925,11 +980,9 @@ function loadLeague() {
   renderHistoryView();
   const epoch = sessionEpoch;
   const requestId = ++leagueRequestId;
-  diagSent('league'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
       restoreLeaderboard(result);
-      diagAnswer('league', result, isValidLeaderboard, { requestedPeriod: leaguePeriod, periodMatches: Boolean(result) && result.period === leaguePeriod }); // diag
       if (epoch !== sessionEpoch || requestId !== leagueRequestId || handleSessionRefusal(result)) return;
       leagueData = isValidLeaderboard(result) && result.period === leaguePeriod ? result : null;
       leagueStatus = leagueData ? 'ready' : 'error';
@@ -941,7 +994,6 @@ function loadLeague() {
       renderHistoryView();
     })
     .withFailureHandler(function (error) {
-      diagFailure('league', error); // diag
       if (epoch !== sessionEpoch || requestId !== leagueRequestId) return;
       leagueData = null;
       leagueStatus = 'network';
@@ -1243,16 +1295,23 @@ photoDialog.addEventListener('cancel', function (event) {
 });
 
 /**
- * The visible area shrinks when a phone keyboard opens. The shell follows the visual viewport then, so a focused field
- * stays above the keyboard, and the section bar makes room (see Styles.html, data-keyboard).
+ * The visible area shrinks when a phone keyboard opens. The shell follows the visual viewport then (its height and, because
+ * a phone pans the visual viewport to reveal the focused field, its offset), so the header never scrolls out of sight, a
+ * focused field stays above the keyboard and the section bar makes room (see Styles.html, data-keyboard). A pinch zoom
+ * also shrinks the visual viewport and is not a keyboard.
  */
 function syncViewport() {
   const viewport = window.visualViewport;
   const root = document.documentElement;
   if (!viewport || !root || !root.style) return;
-  const open = window.innerHeight - viewport.height > 120;
-  if (open) root.style.setProperty('--app-height', Math.round(viewport.height) + 'px');
-  else root.style.removeProperty('--app-height');
+  const open = window.innerHeight - viewport.height > 120 && (viewport.scale || 1) < 1.05;
+  if (open) {
+    root.style.setProperty('--app-height', Math.round(viewport.height) + 'px');
+    root.style.setProperty('--app-top', Math.round(viewport.offsetTop || 0) + 'px');
+  } else {
+    root.style.removeProperty('--app-height');
+    root.style.removeProperty('--app-top');
+  }
   root.setAttribute('data-keyboard', open ? 'open' : 'closed');
 }
 
@@ -1266,13 +1325,61 @@ if (window.visualViewport && window.visualViewport.addEventListener) {
 function newRentState() {
   return {
     status: 'idle', payments: [], isCollector: false, section: 'mine', month: null, loadedAt: 0,
-    amount: '', comment: '', sending: false, busyId: '', confirmId: '', notice: null, error: '',
+    amount: '', comment: '', submission: null, uncertain: false, sending: false, busyId: '', notice: null, error: '',
     statusData: null, statusDraft: null, statusSaving: false, statusNotice: null,
   };
 }
 
 let rent = newRentState();
 let rentRequestId = 0; // an older list never replaces a newer one
+
+// The key of the next payment to be stored. It is kept, on the device too, until a payment under it is known to be
+// stored: every send until then reuses it, so a late copy of an unconfirmed attempt and its replacement can never both
+// be stored. Only the key is kept, never the amount or the comment, per environment and member, so it survives a
+// reload or a new sign-in.
+function rentSubmissionKey() {
+  return 'chorenest-rent-submission:' + (pageElement.getAttribute('data-environment') || '') + ':' + viewerId();
+}
+
+function setRentSubmission(submission) {
+  rent.submission = submission;
+  if (viewerId()) writeStored(rentSubmissionKey(), submission ? submission.id : null);
+}
+
+function restoreRentSubmission() {
+  if (rent.submission || !viewerId()) return;
+  const id = readStored(rentSubmissionKey());
+  if (!/^[0-9a-f]{32}$/.test(id || '')) return;
+  rent.submission = { id: id };
+  rent.uncertain = true; // left by an earlier visit whose answer never arrived
+}
+
+/**
+ * The server's answer about the key: a payment under it is stored (whatever happened to it since), which ends the key,
+ * or none is yet. "None yet" keeps the key, because the unconfirmed request may still arrive.
+ */
+function settleRentSubmission(id, answer) {
+  if (!rent.submission || rent.submission.id !== id || !answer || typeof answer.found !== 'boolean') return;
+  const uncertain = rent.uncertain;
+  rent.uncertain = false;
+  if (!answer.found) {
+    if (uncertain) {
+      rent.error = '';
+      rent.notice = { kind: 'info', text: 'Your last payment wasn’t saved. You can send it again.' };
+    }
+    return;
+  }
+  setRentSubmission(null);
+  if (!uncertain) return; // after a duplicate or a refusal, what is on screen already says what happened
+  const stored = findRent(answer.payment_id);
+  // The draft is cleared only while it is still that payment; one changed since is the payer's next payment.
+  if (stored && stored.month === (rent.month || currentRentMonth(Date.now())) && stored.amount_cents === parseEuroInput(rent.amount) && stored.comment === rent.comment.trim()) {
+    rent.amount = '';
+    rent.comment = '';
+  }
+  rent.error = '';
+  rent.notice = { kind: 'success', text: 'Your last payment was saved. It’s in the list below.' };
+}
 
 function rentView() {
   const nowMonth = currentRentMonth(Date.now());
@@ -1293,7 +1400,6 @@ function rentView() {
     comment: rent.comment,
     sending: rent.sending,
     busyId: rent.busyId,
-    confirmId: rent.confirmId,
     notice: rent.notice,
     error: rent.error,
   };
@@ -1314,7 +1420,7 @@ function findRent(paymentId) {
 
 /** Puts an answered payment into the list. The server answers for the actor, so the collector's own flag is set here. */
 function patchRent(payment) {
-  const next = Object.assign({}, payment, { can_acknowledge: rent.isCollector && payment.status === 'pending' });
+  const next = Object.assign({}, payment);
   const index = rent.payments.findIndex(function (candidate) {
     return candidate.payment_id === payment.payment_id;
   });
@@ -1323,7 +1429,7 @@ function patchRent(payment) {
 }
 
 /**
- * One request for everything the viewer may see; months, totals and the inbox are cut from it in the browser.
+ * One request for everything the viewer may see; months, totals and the household overview are cut from it in the browser.
  * `withStatus` follows with the month's statuses once the list is in, so they are only asked for when the page opens.
  */
 function loadRent(withStatus) {
@@ -1331,11 +1437,13 @@ function loadRent(withStatus) {
   renderRent();
   const epoch = sessionEpoch;
   const requestId = ++rentRequestId;
-  diagSent('rent.list'); // diag
+  restoreRentSubmission();
+  const asked = rent.submission && !rent.sending ? rent.submission.id : null;
+  const request = { token: sessionToken() };
+  if (asked) request.submission_id = asked;
   google.script.run
     .withSuccessHandler(function (result) {
       restoreRentList(result);
-      diagAnswer('rent.list', result, isValidRentList); // diag
       if (epoch !== sessionEpoch || requestId !== rentRequestId || handleSessionRefusal(result)) return;
       if (isValidRentList(result)) {
         rent.payments = result.payments;
@@ -1348,17 +1456,17 @@ function loadRent(withStatus) {
         rent.status = 'error';
       }
       rent.loadedAt = Date.now();
+      if (asked && rent.status === 'ready') settleRentSubmission(asked, result.submission);
       renderRent();
       if (withStatus && rent.status === 'ready') loadRentStatus();
     })
     .withFailureHandler(function (error) {
-      diagFailure('rent.list', error); // diag
       if (epoch !== sessionEpoch || requestId !== rentRequestId) return;
       if (rent.status === 'ready') rent.notice = { kind: 'error', text: 'Couldn’t refresh rent. What is shown may be out of date.' };
       else rent.status = 'network';
       renderRent();
     })
-    .listRentPayments({ token: sessionToken() });
+    .listRentPayments(request);
 }
 
 
@@ -1371,17 +1479,14 @@ function loadRentStatus() {
   renderRent();
   const epoch = sessionEpoch;
   const requestId = ++rentStatusRequestId;
-  diagSent('rent.status'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
       restoreRentStatusList(result);
-      diagAnswer('rent.status', result, function (copy) { return isValidRentStatusList(copy, month); }, { month: month }); // diag
       if (epoch !== sessionEpoch || requestId !== rentStatusRequestId || handleSessionRefusal(result)) return;
       rent.statusData = isValidRentStatusList(result, month) ? { month: month, status: 'ready', list: result.statuses } : { month: month, status: 'error', list: [] };
       renderRent();
     })
     .withFailureHandler(function (error) {
-      diagFailure('rent.status', error); // diag
       if (epoch !== sessionEpoch || requestId !== rentStatusRequestId) return;
       if (rent.statusData.status === 'ready') rent.statusNotice = { kind: 'error', text: 'Couldn’t refresh statuses. What is shown may be out of date.' };
       else rent.statusData = { month: month, status: 'network', list: [] };
@@ -1459,7 +1564,7 @@ function saveRentStatus() {
   runRentStatus(request, 'Status saved.', 'rent-status-open');
 }
 
-// Fetched when Rent is first opened or once stale; adding, cancelling and acknowledging update the list from the answer.
+// Fetched when Rent is first opened or once stale; adding and cancelling update the list from the answer.
 function showRent() {
   const stale = rent.status === 'ready' && Date.now() - rent.loadedAt > STALE_AFTER_MS;
   if ((rent.status === 'idle' || stale) && !rent.sending && !rent.busyId && !rent.statusSaving) {
@@ -1476,17 +1581,25 @@ function sendRent() {
     renderRent('rent-amount');
     return;
   }
+  const request = { token: sessionToken(), month: rent.month || currentRentMonth(Date.now()), amount_cents: cents };
+  if (rent.comment.trim() !== '') request.comment = rent.comment;
+  // Every send reuses the open key (see setRentSubmission), whatever the draft: if an earlier attempt under it was
+  // stored, the server refuses a different payment with RENT_SUBMISSION_USED and answers the same one as a duplicate.
+  restoreRentSubmission();
+  if (!rent.submission) setRentSubmission({ id: newSubmissionId() });
+  request.submission_id = rent.submission.id;
   rent.error = '';
   rent.sending = true;
   renderRent();
   const epoch = sessionEpoch;
-  const request = { token: sessionToken(), month: rent.month || currentRentMonth(Date.now()), amount_cents: cents };
-  if (rent.comment.trim() !== '') request.comment = rent.comment;
-  const failed = function (text) {
+  // No refusal ends the key: only a payment known to be stored under it does.
+  const failed = function (text, uncertain, check) {
     if (epoch !== sessionEpoch) return;
     rent.sending = false;
     rent.error = text;
+    rent.uncertain = uncertain;
     renderRent('rent-amount');
+    if (uncertain || check) loadRent(); // ask the Sheet: the list, and whether a payment under the key is stored
   };
   google.script.run
     .withSuccessHandler(function (result) {
@@ -1494,24 +1607,29 @@ function sendRent() {
       if (result && result.ok === true && isValidRentPayment(restoreRentPayment(result.payment))) {
         patchRent(result.payment);
         rent.sending = false;
+        rent.uncertain = false;
         rent.amount = '';
         rent.comment = '';
         rent.notice = result.duplicate === true
           ? { kind: 'info', text: 'That payment was already sent a moment ago.' }
-          : { kind: 'success', text: 'Payment sent. It stays pending until the collecting admin acknowledges it.' };
+          : { kind: 'success', text: 'Payment reported. You can cancel it for 24 hours.' };
         renderRent('rent-amount');
+        // A new payment was stored under the key, which ends it. A duplicate may be another payment from the last
+        // minute, so the key ends only once the server says one under it is stored.
+        if (result.duplicate === true) loadRent();
+        else setRentSubmission(null);
         return;
       }
       const code = errorCodeOf(result);
-      failed(code ? withReference(rentMessage(code), result) : RENT_UNCONFIRMED);
+      failed(code ? withReference(rentMessage(code), result) : RENT_UNCONFIRMED, !code || code === 'WRITE_FAILED', code === 'RENT_SUBMISSION_USED' || code === 'RENT_RECENTLY_CANCELLED');
     })
     .withFailureHandler(function () {
-      failed(RENT_UNCONFIRMED);
+      failed(RENT_UNCONFIRMED, true);
     })
     .submitRentPayment(request);
 }
 
-/** Cancel (the payer) and acknowledge (the collecting admin) are the same call shape: { token, payment_id }. */
+/** Cancelling a payment: { token, payment_id }. */
 function runRentAction(method, paymentId, successText, focusId) {
   if (rent.status !== 'ready' || rent.sending || rent.busyId) return;
   rent.busyId = paymentId;
@@ -1521,7 +1639,6 @@ function runRentAction(method, paymentId, successText, focusId) {
   const failed = function (text, reload) {
     if (epoch !== sessionEpoch) return;
     rent.busyId = '';
-    rent.confirmId = '';
     rent.notice = { kind: 'error', text: text };
     if (reload) loadRent();
     else renderRent();
@@ -1532,7 +1649,6 @@ function runRentAction(method, paymentId, successText, focusId) {
       if (result && result.ok === true && isValidRentPayment(restoreRentPayment(result.payment))) {
         patchRent(result.payment);
         rent.busyId = '';
-        rent.confirmId = '';
         rent.notice = { kind: 'success', text: successText };
         renderRent(focusId);
         return;
@@ -1597,23 +1713,13 @@ panels.rent.addEventListener('click', function (event) {
     moveRentMonth(1);
   } else if (action === 'rent-section') {
     const picked = source.getAttribute('data-section');
-    if (['mine', 'inbox', 'status'].indexOf(picked) !== -1 && picked !== rent.section && (picked === 'mine' || rent.isCollector)) {
+    if (['mine', 'household', 'status'].indexOf(picked) !== -1 && picked !== rent.section && (picked === 'mine' || rent.isCollector)) {
       rent.section = picked;
       rent.notice = null;
-      rent.confirmId = '';
       renderRent('rent-section-' + picked);
     }
   } else if (action === 'rent-cancel' && payment && payment.can_cancel) {
     runRentAction('cancelRentPayment', payment.payment_id, 'Payment cancelled.', 'rent-history-title');
-  } else if (action === 'rent-ack-ask' && payment && payment.can_acknowledge && !rent.busyId) {
-    rent.confirmId = payment.payment_id;
-    renderRent('rent-confirm-' + payment.payment_id);
-  } else if (action === 'rent-ack-back' && rent.confirmId && !rent.busyId) {
-    const back = rent.confirmId;
-    rent.confirmId = '';
-    renderRent('rent-ack-' + back);
-  } else if (action === 'rent-ack-confirm' && payment && payment.can_acknowledge && rent.confirmId === payment.payment_id) {
-    runRentAction('adminAcknowledgeRentPayment', payment.payment_id, 'Payment acknowledged.', 'rent-inbox-title');
   }
 });
 
@@ -2120,11 +2226,9 @@ function loadFeedbackAdmin(keepNotice) {
   if (!keepNotice) feedbackAdmin.notice = null;
   if (feedbackAdmin.status !== 'ready') feedbackAdmin.status = 'loading';
   renderAdminView();
-  diagSent('feedback.list'); // diag
   google.script.run
     .withSuccessHandler(function (result) {
       restoreFeedbackList(result);
-      diagAnswer('feedback.list', result, isValidFeedbackList); // diag
       if (epoch !== sessionEpoch || requestId !== feedbackRequestId || handleSessionRefusal(result)) return;
       if (errorCodeOf(result) === 'FORBIDDEN') {
         leaveAdminForbidden();
@@ -2139,7 +2243,6 @@ function loadFeedbackAdmin(keepNotice) {
       renderAdminView();
     })
     .withFailureHandler(function (error) {
-      diagFailure('feedback.list', error); // diag
       if (epoch !== sessionEpoch || requestId !== feedbackRequestId) return;
       feedbackAdmin.status = 'network';
       renderAdminView();
@@ -2400,6 +2503,11 @@ function runAdminCall(name, request, action, successText, busyText) {
         showAdminDialog(renderTemporaryPassword(result.account, result.temporary_password, result.expires_at));
         return;
       }
+      if (result && result.ok === true && typeof result.invitation_code === 'string' && result.account) {
+        pendingAdmin = { kind: 'shown', added: false };
+        showAdminDialog(renderInvitationCode(result.account, result.invitation_code, result.expires_at));
+        return;
+      }
       closeAdminDialog();
       loadAccounts();
     })
@@ -2443,6 +2551,7 @@ function confirmAdmin() {
   const action = pendingAdmin;
   const id = { roommate_id: action.account.roommate_id };
   const name = action.account.name;
+  if (action.kind === 'invite') runAdminCall('adminCreateInvitation', id, action, 'Invitation created for ' + name + '.', 'Creating the invitation…');
   if (action.kind === 'reset') runAdminCall('adminResetSignIn', id, action, 'New temporary password for ' + name + '.', 'Creating a temporary password. This takes a few seconds…');
   if (action.kind === 'disable') runAdminCall('adminDisableSignIn', id, action, 'Sign-in disabled for ' + name + '.', 'Saving…');
   if (action.kind === 'end') runAdminCall('adminEndSessions', id, action, name + ' is signed out everywhere.', 'Saving…');
@@ -2462,10 +2571,10 @@ function copyTemporaryPassword() {
     navigator.clipboard.writeText(text).then(function () {
       say('Copied.');
     }, function () {
-      say('Copying isn’t allowed here: select the password and copy it.');
+      say('Copying isn’t allowed here: select it and copy it.');
     });
   } catch (error) {
-    say('Copying isn’t allowed here: select the password and copy it.');
+    say('Copying isn’t allowed here: select it and copy it.');
   }
 }
 
@@ -2489,6 +2598,7 @@ authScreen.addEventListener('submit', function (event) {
   if (form === 'reset-request') requestReset(false);
   if (form === 'reset-code') verifyResetCode();
   if (form === 'reset-password') completeReset();
+  if (form === 'register') register();
 });
 
 authScreen.addEventListener('click', function (event) {
@@ -2496,6 +2606,7 @@ authScreen.addEventListener('click', function (event) {
   if (action === 'toggle-password') togglePassword(carrier(event, '[data-action]'));
   if (action === 'sign-out' && !authBusy) signOut();
   if (action === 'forgot-password') startReset();
+  if (action === 'register') startRegister();
   if (action === 'reset-resend') requestReset(true);
   if (action === 'reset-back' && !authBusy) showSignIn('');
 });
@@ -2694,6 +2805,7 @@ panels.admin.addEventListener('click', function (event) {
   if (action === 'admin-back') selectTab('schedule');
   if (action === 'admin-provision') askAdmin('provision', roommateId);
   if (action === 'admin-reset') askAdmin('reset', roommateId);
+  if (action === 'admin-invite') askAdmin('invite', roommateId);
   if (action === 'admin-disable') askAdmin('disable', roommateId);
   if (action === 'admin-end-sessions') askAdmin('end', roommateId);
   if (action === 'admin-role') askAdmin('role', roommateId, source.getAttribute('data-role'));

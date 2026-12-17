@@ -1,11 +1,16 @@
 /**
- * Telegram reminders through the existing Neatify bot. Everything here is private (trailing "_"): nothing is
- * browser-callable. Reminder.js runs it from the weekly trigger.
+ * Telegram messages through the existing Neatify bot. Everything here is private (trailing "_"): nothing is
+ * browser-callable. Reminder.js runs the cleaning reminder from the weekly trigger, RentNotify.js the rent messages.
+ *
+ * Every message goes to one person's private chat, never to a group. The chat IDs are the verified per-member list in
+ * RENT_TELEGRAM_CHATS (see RentNotify.js). A person without a chat is not messaged: there is no fallback.
+ *
+ * Messages are Telegram HTML: a bold heading, a few short lines and one URL button that opens ChoreNest. Dynamic text is
+ * escaped (telegramEscape_), and no message holds an amount or a comment. All actions happen inside ChoreNest.
  *
  * Script Properties:
  *   TELEGRAM_BOT_TOKEN  the bot token (never logged, never returned, never put in an error)
- *   TELEGRAM_CHAT_ID    the household chat: a number such as -1001234567890, or @channelname
- *   APP_URL             the https address of the web app, shown as the link in the message
+ *   APP_URL             the https address of this environment's web app: the target of the button
  *   TELEGRAM_DRY_RUN    "true" or "false". DEV defaults to dry-run (nothing is sent unless it is "false");
  *                       PROD sends unless it is "true".
  *
@@ -15,9 +20,9 @@
  */
 const TELEGRAM_API = 'https://api.telegram.org/bot';
 const TELEGRAM_TOKEN_PATTERN = /^\d{6,}:[A-Za-z0-9_-]{30,}$/;
-const TELEGRAM_CHAT_PATTERN = /^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
 const APP_URL_PATTERN = /^https:\/\/[^\s<>"']{4,200}$/;
-const TELEGRAM_MAX_TEXT = 1000;
+const TELEGRAM_NAME_MAX_CHARS = 30; // a longer name is cut before it is escaped, so no entity or tag is ever split
+const TELEGRAM_BUTTON_LABEL = 'Open ChoreNest';
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -31,7 +36,7 @@ function telegramDryRun_(environment, value) {
 }
 
 /**
- * Reads and checks the configuration. Returns { dryRun, token, chatId, appUrl, missing }, where `missing` names the
+ * Reads and checks the configuration. Returns { dryRun, token, appUrl, missing }, where `missing` names the
  * properties that are absent or malformed (names only, never values).
  */
 function readTelegramConfig_() {
@@ -40,16 +45,13 @@ function readTelegramConfig_() {
     return String(properties.getProperty(key) || '').trim();
   };
   const token = read('TELEGRAM_BOT_TOKEN');
-  const chatId = read('TELEGRAM_CHAT_ID');
   const appUrl = read('APP_URL');
   const missing = [];
   if (!TELEGRAM_TOKEN_PATTERN.test(token)) missing.push('TELEGRAM_BOT_TOKEN');
-  if (!TELEGRAM_CHAT_PATTERN.test(chatId)) missing.push('TELEGRAM_CHAT_ID');
   if (!APP_URL_PATTERN.test(appUrl)) missing.push('APP_URL');
   return {
     dryRun: telegramDryRun_(getEnvironment_(), properties.getProperty('TELEGRAM_DRY_RUN')),
     token: token,
-    chatId: chatId,
     appUrl: APP_URL_PATTERN.test(appUrl) ? appUrl : '',
     missing: missing,
   };
@@ -89,40 +91,60 @@ function reminderTurns_(data, now) {
   return { current: current, next: turns[1] || null, status: status };
 }
 
-function turnPerson_(turn, names) {
-  const assignee = Object.prototype.hasOwnProperty.call(names, turn.assignee_id) ? names[turn.assignee_id] : 'Someone';
-  const owner = Object.prototype.hasOwnProperty.call(names, turn.owner_id) ? names[turn.owner_id] : 'Someone';
-  return { name: assignee, swappedFrom: turn.assignee_id !== turn.owner_id ? owner : null };
+/** Telegram HTML: the three characters that start a tag or an entity. */
+function telegramEscape_(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/** Plain text only (no Markdown or HTML), so a name cannot break the message. */
+/** A name for a message: cut to a safe length, then escaped. */
+function telegramName_(name) {
+  return telegramEscape_(String(name || '').trim().slice(0, TELEGRAM_NAME_MAX_CHARS));
+}
+
+/** The first word of a name, for a greeting. */
+function telegramFirstName_(name) {
+  return telegramName_(String(name || '').trim().split(/\s+/)[0]) || 'there';
+}
+
+/**
+ * One message: a bold heading, then the lines, and the button that opens this environment's ChoreNest (none without a
+ * valid APP_URL). `heading` is fixed text; every dynamic part of `lines` must already be escaped.
+ */
+function telegramMessage_(heading, lines, appUrl) {
+  return { text: '<b>' + heading + '</b>\n' + lines.join('\n'), button: appUrl ? { text: TELEGRAM_BUTTON_LABEL, url: appUrl } : null };
+}
+
+/**
+ * The private cleaning reminder, for whoever holds the current turn once swaps, vacation skips and the rotation have
+ * been applied (reminderTurns_). Returns { recipient: the roommate row or null, message }.
+ */
 function buildFridayReminder_(records, now, appUrl) {
-  const names = {};
-  records.ROOMMATES.forEach(function (roommate) {
-    names[roommate.roommate_id] = String(roommate.name);
-  });
   const picked = reminderTurns_(toRotationData_(records), now);
-  const current = turnPerson_(picked.current, names);
-  const lines = ['🧹 ChoreNest reminder'];
-  if (picked.status === 'overdue') {
-    lines.push('⚠️ ' + current.name + ' hasn’t cleaned yet: the turn for ' + weekendLabel_(picked.current) + ' is overdue.');
-  } else {
-    lines.push('Cleaning weekend ' + weekendLabel_(picked.current) + ': ' + current.name + ' is up.');
+  const turn = picked.current;
+  const byId = function (id) {
+    return records.ROOMMATES.filter(function (roommate) {
+      return roommate.roommate_id === id;
+    })[0] || null;
+  };
+  const recipient = byId(turn.assignee_id);
+  const weekend = weekendLabel_(turn);
+  const lines = [
+    'Hi ' + telegramFirstName_(recipient && recipient.name) + ', ' +
+      (picked.status === 'overdue' ? 'your turn for ' + weekend + ' is overdue.' : 'it’s your turn to clean: ' + weekend + '.'),
+  ];
+  if (turn.assignee_id !== turn.owner_id) {
+    const owner = byId(turn.owner_id);
+    lines.push('You’re covering ' + (owner ? telegramName_(owner.name) + '’s' : 'a swapped') + ' turn.');
   }
-  if (current.swappedFrom) lines.push('(Swapped turn: it is normally ' + current.swappedFrom + '’s.)');
-  if (picked.next) {
-    const next = turnPerson_(picked.next, names);
-    lines.push((picked.status === 'overdue' ? 'After that: ' : 'Next: ') + next.name + ' (' + weekendLabel_(picked.next) + ').');
-  }
-  if (appUrl) lines.push('Mark it done: ' + appUrl);
-  const text = lines.join('\n');
-  return text.length > TELEGRAM_MAX_TEXT ? text.slice(0, TELEGRAM_MAX_TEXT - 1) + '…' : text;
+  lines.push('Mark it as cleaned in ChoreNest when you’re done.');
+  return { recipient: recipient, message: telegramMessage_(picked.status === 'overdue' ? 'Cleaning turn overdue' : 'Your cleaning turn', lines, appUrl) };
 }
 
 // ---------- sending ----------
 
 /**
- * Sends one text message. Never throws. Returns { ok, delivered, error? }:
+ * Sends one message ({ text, button } from telegramMessage_) to config.chatId, a private chat. Never throws.
+ * Returns { ok, delivered, error? }:
  *   delivered 'yes'      Telegram confirmed it.
  *   delivered 'no'       certainly not delivered: TELEGRAM_NOT_CONFIGURED, TELEGRAM_RATE_LIMITED, TELEGRAM_REJECTED
  *                        (Telegram answered ok: false) or TELEGRAM_HTTP_<4xx>. Safe to try again.
@@ -131,23 +153,25 @@ function buildFridayReminder_(records, now, appUrl) {
  *                        send the message twice, so callers must not retry blindly.
  * The token only ever appears in the request URL; no message, log line or result contains it.
  */
-function sendTelegramMessage_(config, text) {
+function sendTelegramMessage_(config, message) {
   const started = Date.now();
-  const result = deliverTelegramMessage_(config, text);
+  const result = deliverTelegramMessage_(config, message);
   // Fixed codes only, never the token, the chat or the text.
   monitorService_('telegram', Date.now() - started, result.ok ? '' : result.error);
   if (!result.ok) monitorEvent_('telegram_send_failed', { outcome: 'error', error_code: result.error, service: 'telegram', detail: 'delivered=' + result.delivered });
   return result;
 }
 
-function deliverTelegramMessage_(config, text) {
+function deliverTelegramMessage_(config, message) {
   if (config.missing.length || !config.token || !config.chatId) return { ok: false, delivered: 'no', error: 'TELEGRAM_NOT_CONFIGURED' };
+  const payload = { chat_id: config.chatId, text: message.text, parse_mode: 'HTML', disable_web_page_preview: true };
+  if (message.button) payload.reply_markup = { inline_keyboard: [[{ text: message.button.text, url: message.button.url }]] };
   let response;
   try {
     response = UrlFetchApp.fetch(TELEGRAM_API + config.token + '/sendMessage', {
       method: 'post',
       contentType: 'application/json',
-      payload: JSON.stringify({ chat_id: config.chatId, text: text, disable_web_page_preview: true }),
+      payload: JSON.stringify(payload),
       muteHttpExceptions: true,
     });
   } catch (error) {
@@ -175,40 +199,61 @@ function deliverTelegramMessage_(config, text) {
   return { ok: false, delivered: 'unknown', error: 'TELEGRAM_UNCONFIRMED' };
 }
 
+/** The sender's target: one private chat. A bot token that is absent or malformed is reported by deliverTelegramMessage_. */
+function telegramTarget_(token, chatId) {
+  return { token: token, chatId: chatId, missing: TELEGRAM_TOKEN_PATTERN.test(token) ? [] : ['TELEGRAM_BOT_TOKEN'] };
+}
+
+/** The private chat of the reminder's recipient from the shared list, or '' (nothing is sent then, and never to a group). */
+function reminderChatOf_(recipient) {
+  return rentChatOf_({ chats: readRentChats_(PropertiesService.getScriptProperties().getProperty(RENT_CHATS_PROPERTY)) }, recipient);
+}
+
 /**
- * Builds the Friday reminder from the Sheet and sends it once (or, in a dry run, returns it). Never throws and never
- * writes to the Sheet. It does not deduplicate: the scheduled run (Reminder.js) does that around it.
- * Returns { ok, dryRun, delivered?, text?, error?, missing? }:
- *   dry run  -> { ok: true, dryRun: true, text, missing } (missing: properties a real send would need)
+ * Builds the cleaning reminder from the Sheet and sends it once, to the private chat of whoever holds the current turn
+ * (or, in a dry run, returns it). Never throws and never writes to the Sheet. It does not deduplicate: the scheduled run
+ * (Reminder.js) does that around it.
+ * Returns { ok, dryRun, delivered?, text?, button?, error?, missing? }:
+ *   dry run  -> { ok: true, dryRun: true, text, button, missing } (missing: properties a real send would need)
  *   sent     -> { ok: true, dryRun: false, delivered: 'yes', text }
  *   failed   -> { ok: false, dryRun, delivered: 'no' | 'unknown', error: <fixed code>, missing? }
+ *              NO_RECIPIENT_CHAT: the person whose turn it is has no private chat in RENT_TELEGRAM_CHATS.
  */
 function sendFridayReminder_() {
   let config;
-  let text;
+  let built;
+  let chatId;
   try {
     config = readTelegramConfig_();
-    text = buildFridayReminder_(SheetDb.listMany(ROTATION_SHEETS), new Date(), config.appUrl);
+    built = buildFridayReminder_(SheetDb.listMany(ROTATION_SHEETS), new Date(), config.appUrl);
+    chatId = reminderChatOf_(built.recipient);
   } catch (error) {
     console.error(error.code || 'REMINDER_NOT_BUILT');
     return { ok: false, dryRun: config ? config.dryRun : true, delivered: 'no', error: 'REMINDER_NOT_BUILT' };
   }
+  const missing = chatId ? config.missing : config.missing.concat([RENT_CHATS_PROPERTY]);
   if (config.dryRun) {
     console.log('Telegram dry run: nothing sent.');
-    return { ok: true, dryRun: true, text: text, missing: config.missing };
+    return { ok: true, dryRun: true, text: built.message.text, button: built.message.button, missing: missing };
   }
-  const sent = sendTelegramMessage_(config, text);
+  if (!chatId) {
+    console.log('Telegram reminder skipped: NO_RECIPIENT_CHAT');
+    return { ok: false, dryRun: false, delivered: 'no', error: 'NO_RECIPIENT_CHAT', missing: missing };
+  }
+  const sent = sendTelegramMessage_(telegramTarget_(config.token, chatId), built.message);
   console.log(sent.ok ? 'Telegram reminder sent.' : 'Telegram reminder failed: ' + sent.error);
   return sent.ok
-    ? { ok: true, dryRun: false, delivered: 'yes', text: text }
-    : { ok: false, dryRun: false, delivered: sent.delivered, error: sent.error, missing: config.missing };
+    ? { ok: true, dryRun: false, delivered: 'yes', text: built.message.text }
+    : { ok: false, dryRun: false, delivered: sent.delivered, error: sent.error, missing: missing };
 }
 
-/** Owner-only preview for the editor: the message exactly as it would be sent, never sent. */
+/** Owner-only preview for the editor: the message exactly as it would be sent, never sent. No chat ID is shown. */
 function previewFridayReminder_() {
   assertMaintenanceAllowed_();
   const config = readTelegramConfig_();
-  const text = buildFridayReminder_(SheetDb.listMany(ROTATION_SHEETS), new Date(), config.appUrl);
-  console.log(text);
-  return { text: text, wouldSend: !config.dryRun && config.missing.length === 0, missing: config.missing };
+  const built = buildFridayReminder_(SheetDb.listMany(ROTATION_SHEETS), new Date(), config.appUrl);
+  const hasChat = reminderChatOf_(built.recipient) !== '';
+  const missing = hasChat ? config.missing : config.missing.concat([RENT_CHATS_PROPERTY]);
+  console.log(built.message.text);
+  return { text: built.message.text, button: built.message.button, hasChat: hasChat, wouldSend: !config.dryRun && hasChat && config.missing.indexOf('TELEGRAM_BOT_TOKEN') === -1, missing: missing };
 }

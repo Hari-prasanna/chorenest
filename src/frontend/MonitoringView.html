@@ -113,7 +113,7 @@ function renderMonitoringFilters(view) {
 function renderMonitoringQuality(data) {
   const state = data.monitoring.state;
   if (state === 'not_configured') {
-    return '<p class="notice notice-info" role="status">Monitoring isn’t set up yet, so there are no figures. Add a monitoring Sheet (MONITOR_SPREADSHEET_ID, see the README); until then only the log is kept.</p>';
+    return '<p class="notice notice-info" role="status">Monitoring isn’t set up yet, so there are no figures. Add a monitoring Sheet (MONITOR_SPREADSHEET_ID, see docs/SETUP.md); until then only the log is kept.</p>';
   }
   if (state === 'unavailable') {
     return '<p class="notice notice-warning" role="status">The monitoring Sheet couldn’t be used' + (data.monitoring.code ? ' (' + escapeHtml(data.monitoring.code) + ')' : '') +

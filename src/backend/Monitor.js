@@ -22,7 +22,7 @@ const MONITOR_STACK_LIMIT = 600;
 const MONITOR_CLIENT_CODES = [
   'UNAUTHENTICATED', 'PASSWORD_CHANGE_REQUIRED', 'FORBIDDEN', 'LOGIN_FAILED', 'PASSWORD_WEAK', 'PASSWORD_REUSED',
   'TEMP_PASSWORD_EXPIRED', 'PASSWORD_CHANGE_FAILED', 'INVALID_REQUEST', 'BUSY', 'NOT_A_TRIGGER',
-  'RESET_CODE_INVALID', 'RESET_RATE_LIMITED', 'RESET_UNAVAILABLE',
+  'RESET_CODE_INVALID', 'RESET_RATE_LIMITED', 'RESET_UNAVAILABLE', 'INVITATION_INVALID', 'REGISTRATION_RATE_LIMITED',
 ];
 // Public codes that mean the server, its configuration or a Google service failed. Unknown codes (an unexpected
 // exception, TELEGRAM_*, REMINDER_*) count as faults too; the other public codes are refusals of a request.
@@ -40,10 +40,10 @@ const monitorState_ = { current: null, writing: false, warned: false };
 
 // Faults are always stored. Refusals only when someone may be probing, and the important operations (sign-in and
 // sign-out, password changes, admin actions, the reminder) whatever their outcome, apart from a malformed request.
-const MONITOR_SECURITY_CODES = ['LOGIN_FAILED', 'PASSWORD_CHANGE_FAILED', 'FORBIDDEN', 'RESET_CODE_INVALID', 'RESET_RATE_LIMITED'];
+const MONITOR_SECURITY_CODES = ['LOGIN_FAILED', 'PASSWORD_CHANGE_FAILED', 'FORBIDDEN', 'RESET_CODE_INVALID', 'RESET_RATE_LIMITED', 'INVITATION_INVALID', 'REGISTRATION_RATE_LIMITED'];
 const MONITOR_IMPORTANT_OPERATIONS = [
-  'signIn', 'signOut', 'changePassword', 'runFridayReminder', 'runRentReminder', 'adminAddRoommate', 'adminProvisionAccount',
-  'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminSetFeedbackStatus', 'adminAcknowledgeRentPayment',
+  'signIn', 'signOut', 'changePassword', 'registerWithInvitation', 'runFridayReminder', 'runRentReminder', 'adminAddRoommate', 'adminProvisionAccount', 'adminCreateInvitation',
+  'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminSetFeedbackStatus',
 ];
 
 // ---------- the request frame ----------

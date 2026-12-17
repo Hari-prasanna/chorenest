@@ -1,17 +1,21 @@
 'use strict';
 
-// The scheduled Friday reminder (src/backend/Reminder.js): trigger, Berlin Fridays, vacations, overdue turns,
-// once-per-week delivery, concurrency and failures. No real trigger, no network.
+// The scheduled Friday cleaning reminder (src/backend/Reminder.js): trigger, Berlin Fridays, vacations, overdue turns,
+// the private recipient, once-per-week delivery, concurrency and failures. No real trigger, no network.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { DEV_SPREADSHEET_ID, FIXTURES, FakeSpreadsheet, fixtureSheet, loadProject, plain } = require('./support/appsScript');
 
 const TOKEN = '123456789:AAFakeTokenForTestsOnly_abcdefghijklmnop';
-const LIVE = { TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_ID: '-1001234567890', APP_URL: 'https://chorenest.example.com/app', TELEGRAM_DRY_RUN: 'false' };
+const GROUP = '-1001234567890'; // the old household chat: never used any more
+const CHATS = Object.fromEntries(FIXTURES.ROOMMATES.map((r, i) => [r.member_code, String(9100000000 + (i + 1) * 100)]));
+const LIVE = { TELEGRAM_BOT_TOKEN: TOKEN, APP_URL: 'https://chorenest.example.com/app', TELEGRAM_DRY_RUN: 'false', RENT_TELEGRAM_CHATS: JSON.stringify(CHATS) };
 const FRIDAY = new Date('2026-01-16T08:30:00Z'); // Friday 09:30 Berlin (winter time)
 const NEXT_FRIDAY = new Date('2026-01-23T08:30:00Z');
 const [ALEX, SAM] = FIXTURES.ROOMMATES.map((r) => r.roommate_id);
+const [ALEX_CODE, SAM_CODE, JO_CODE] = FIXTURES.ROOMMATES.map((r) => r.member_code);
+const sentTo = (project) => project.fetches.map((f) => JSON.parse(f.options.payload).chat_id);
 const SHEETS = Object.keys(FIXTURES);
 const rowFor = (sheet, record) => fixtureSheet(sheet)[0].map((h) => (h in record ? record[h] : ''));
 const alexDone = rowFor('CLEANING_LOGS', { log_id: 'l1', rotation_id: '33333333-3333-4333-8333-333333333333', roommate_id: ALEX, due_date: new Date('2026-01-11T23:00:00Z'), outcome: 'completed', resolved_at: new Date('2026-01-11T12:00:00Z'), completed_at: new Date('2026-01-11T12:00:00Z') });
@@ -128,11 +132,12 @@ test('a vacation skip is recorded under the lock before the message is built, so
   const result = run(project);
   assert.equal(result.status, 'sent');
   const text = JSON.parse(project.fetches[0].options.payload).text;
-  assert.match(text, /Cleaning weekend Sat 17 – Sun 18 Jan: Jo Example is up\.\nNext: Kim Example \(Sat 24 – Sun 25 Jan\)\./);
+  assert.match(text, /Hi Jo, it’s your turn to clean: Sat 17 – Sun 18 Jan\./);
+  assert.deepEqual(sentTo(project), [CHATS[JO_CODE]], 'and it goes to Jo’s private chat');
   // The page, after the same reconciliation, agrees.
   const page = plain(project.get('getRotationSchedule')({ token: project.get('issueSessionToken_')(project.get('SheetDb').list('ROOMMATES').find((r) => r.roommate_id === SAM), project.get('new Date()')) }));
   assert.equal(page.current.assignee.name, 'Jo Example');
-  assert.doesNotMatch(text, /Sam Example/);
+  assert.doesNotMatch(text, /Sam/);
   const [, ...logs] = spreadsheet.getSheetByName('CLEANING_LOGS').values;
   const headers = spreadsheet.getSheetByName('CLEANING_LOGS').values[0];
   assert.deepEqual(logs.map((row) => row[headers.indexOf('outcome')]), ['completed', 'vacation_skipped'], 'the skip is in the Sheet, once');
@@ -142,7 +147,7 @@ test('a vacation skip is recorded under the lock before the message is built, so
 test('an overdue turn on a Friday is reported as overdue, and still only once that week', () => {
   const project = app(database({ logs: [] })); // Alex's weekend of 10–11 Jan was never marked
   assert.equal(run(project).status, 'sent');
-  assert.match(JSON.parse(project.fetches[0].options.payload).text, /⚠️ Alex Example hasn’t cleaned yet: the turn for Sat 10 – Sun 11 Jan is overdue\./);
+  assert.match(JSON.parse(project.fetches[0].options.payload).text, /Hi Alex, your turn for Sat 10 – Sun 11 Jan is overdue\./);
   assert.equal(run(project).skipped, 'ALREADY_SENT');
   assert.equal(project.fetches.length, 1);
 });
@@ -183,6 +188,35 @@ test('a busy lock sends nothing and claims nothing', () => {
   assert.deepEqual(run(project), { ok: false, week: '2026-01-16', skipped: 'BUSY' });
   assert.deepEqual(project.fetches, []);
   assert.equal(state(project), null);
+});
+
+// ---------- the private recipient ----------
+
+test('the week’s message goes to the private chat of whoever holds the current turn, and to no one else', () => {
+  const project = app(database(), { properties: { ...LIVE, TELEGRAM_CHAT_ID: GROUP } });
+  assert.equal(run(project).status, 'sent');
+  assert.deepEqual(sentTo(project), [CHATS[SAM_CODE]], 'Sam holds the 17–18 Jan turn');
+  assert.equal(JSON.stringify(project.fetches).includes(GROUP), false);
+});
+
+test('a person without a private chat is not messaged and the week is released; once the chat is added, a rerun sends', () => {
+  const without = { ...CHATS };
+  delete without[SAM_CODE];
+  const project = app(database(), { properties: { ...LIVE, TELEGRAM_CHAT_ID: GROUP, RENT_TELEGRAM_CHATS: JSON.stringify(without) } });
+  assert.deepEqual(run(project), { ok: false, week: '2026-01-16', dryRun: false, status: 'failed', error: 'NO_RECIPIENT_CHAT' });
+  assert.deepEqual(project.fetches, [], 'no fallback to the group or to another person');
+  assert.equal(state(project).status, 'failed');
+  project.properties.RENT_TELEGRAM_CHATS = JSON.stringify(CHATS);
+  assert.equal(run(project).status, 'sent');
+  assert.deepEqual(sentTo(project), [CHATS[SAM_CODE]]);
+  assert.equal(run(project).skipped, 'ALREADY_SENT', 'and still only once that week');
+});
+
+test('a DEV dry run says when the recipient has no chat, and never sends', () => {
+  const project = app(database(), { properties: { ...LIVE, TELEGRAM_DRY_RUN: '', RENT_TELEGRAM_CHATS: JSON.stringify({ [ALEX_CODE]: CHATS[ALEX_CODE] }) } });
+  const result = run(project);
+  assert.deepEqual([result.ok, result.dryRun, result.missing], [true, true, ['RENT_TELEGRAM_CHATS']]);
+  assert.deepEqual(project.fetches, []);
 });
 
 // ---------- failures ----------
@@ -244,7 +278,7 @@ test('a DEV dry run builds the message but never touches the weekly claim, so th
   const dry = app(spreadsheet, { properties: { ...LIVE, TELEGRAM_DRY_RUN: '' } });
   const result = run(dry);
   assert.equal(result.dryRun, true);
-  assert.match(result.text, /Sam Example is up/);
+  assert.match(result.text, /Hi Sam,/);
   assert.deepEqual(dry.fetches, []);
   assert.equal(state(dry), null, 'nothing claimed');
   assert.equal(run(dry).dryRun, true, 'and it can be repeated');
