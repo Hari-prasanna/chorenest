@@ -44,6 +44,7 @@ function renderStatusBadge(status) {
 // Written out in full, so every action the page can send is visible here (and checked by the tests).
 const ACCOUNT_BUTTONS = {
   provision: '<button class="button button-small" type="button" data-action="admin-provision" data-roommate-id="{id}">Create account</button>',
+  invite: '<button class="button button-small button-quiet" type="button" data-action="admin-invite" data-roommate-id="{id}">Invite to sign up</button>',
   reset: '<button class="button button-small button-quiet" type="button" data-action="admin-reset" data-roommate-id="{id}">New temporary password</button>',
   enable: '<button class="button button-small button-quiet" type="button" data-action="admin-reset" data-roommate-id="{id}">Enable with a temporary password</button>',
   end: '<button class="button button-small button-quiet" type="button" data-action="admin-end-sessions" data-roommate-id="{id}">Sign out everywhere</button>',
@@ -59,7 +60,7 @@ function actionButton(kind, account) {
 /** Only what makes sense for this account; your own account cannot be disabled, demoted or signed out here. */
 function renderAccountActions(account) {
   if (account.status === 'inactive') return '<p class="account-hint">Moved out: change this in the Google Sheet.</p>';
-  if (account.status === 'none') return '<div class="account-actions">' + actionButton('provision', account) + '</div>';
+  if (account.status === 'none') return '<div class="account-actions">' + actionButton('provision', account) + actionButton('invite', account) + '</div>';
   const actions = [actionButton(account.status === 'disabled' ? 'enable' : 'reset', account)];
   if (!account.is_you) {
     if (account.status !== 'disabled') {
@@ -159,6 +160,7 @@ function renderProvisionForm(account, draft, error) {
 }
 
 const ADMIN_CONFIRM = {
+  invite: { title: 'Invite NAME to sign up?', text: 'You’ll see a one-time code once. With it and the email address on file for them, they choose their own username and password within 72 hours. Any earlier code for them stops working.', button: 'Create invitation' },
   reset: { title: 'New temporary password for NAME?', text: 'Their current password stops working and they are signed out everywhere. You’ll see the new temporary password once.', button: 'Create temporary password' },
   disable: { title: 'Disable sign-in for NAME?', text: 'They are signed out everywhere and can’t sign in until you issue a new temporary password. They stay in the rotation.', button: 'Disable sign-in' },
   end: { title: 'Sign NAME out everywhere?', text: 'Their password stays the same; they just need to sign in again on each device.', button: 'Sign out everywhere' },
@@ -189,6 +191,19 @@ function renderTemporaryPassword(account, password, expiresAt) {
     '<p>Username <strong>' + escapeHtml(account.username || '') + '</strong>. Give them this password in person. It is shown only now.</p>' +
     '<p class="temp-password" id="temp-password" translate="no">' + escapeHtml(password) + '</p>' +
     '<p class="who-note">It works until ' + escapeHtml(formatTimestamp(expiresAt)) + ' (Berlin), only to choose their own password.</p>' +
+    '<p class="copy-status" id="copy-status" role="status"></p>' +
+    '<div class="dialog-actions"><button class="button button-quiet" type="button" data-action="admin-copy">Copy</button>' +
+    '<button class="button" type="button" data-action="admin-done" autofocus>Done</button></div></div>';
+}
+
+/** Like the temporary password: shown once, kept nowhere by the page. The same ids, so Copy works the same way. */
+function renderInvitationCode(account, code, expiresAt) {
+  return '<div class="dialog-body">' +
+    '<h2 id="admin-title">Invitation code for ' + escapeHtml(account.name) + '</h2>' +
+    '<p>Give them this code in person or in a private message. It is shown only now.</p>' +
+    '<p class="temp-password" id="temp-password" translate="no">' + escapeHtml(code) + '</p>' +
+    '<p class="who-note">They enter it under “Have an invitation?” on the sign-in page, with the email address on file for them. It works once, until ' +
+    escapeHtml(formatTimestamp(expiresAt)) + ' (Berlin), and always makes a roommate account.</p>' +
     '<p class="copy-status" id="copy-status" role="status"></p>' +
     '<div class="dialog-actions"><button class="button button-quiet" type="button" data-action="admin-copy">Copy</button>' +
     '<button class="button" type="button" data-action="admin-done" autofocus>Done</button></div></div>';

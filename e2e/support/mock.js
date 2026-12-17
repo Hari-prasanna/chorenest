@@ -170,10 +170,10 @@ async function installMock(page, config = {}) {
           }
           if (Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
             const answer = window.__mock.responses[name];
-            if ((name === 'signIn' || name === 'changePassword') && answer && answer.ok === true) window.__mock.viewer = answer.viewer;
+            if ((name === 'signIn' || name === 'changePassword' || name === 'registerWithInvitation') && answer && answer.ok === true) window.__mock.viewer = answer.viewer;
             return answer;
           }
-          if (name === 'signIn') {
+          if (name === 'signIn' || name === 'registerWithInvitation') {
             const username = String(args[0] && args[0].username);
             const display = username.charAt(0).toUpperCase() + username.slice(1);
             window.__mock.viewer = { roommate_id: `id-${display}`, name: display, role: 'ROOMMATE', must_change_password: false };
@@ -251,37 +251,43 @@ async function installMock(page, config = {}) {
             return { ok: true, feedback: item };
           }
           // Rent: payments are kept per payer; a member sees their own, the collector (window.__mock.rentCollector) sees everyone's.
-          if (/^(listRentPayments|submitRentPayment|cancelRentPayment|adminAcknowledgeRentPayment)$/.test(name) && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+          if (/^(listRentPayments|submitRentPayment|cancelRentPayment)$/.test(name) && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
             const mock = window.__mock;
             mock.rentPayments = mock.rentPayments || [];
             const me = mock.viewer.roommate_id;
             const collector = mock.rentCollector === true;
-            const shape = (row) => ({ payment_id: row.payment_id, month: row.month, amount_cents: row.amount_cents, comment: row.comment, status: row.status, created_at: row.created_at,
-              acknowledged_at: row.acknowledged_at || null, cancelled_at: row.cancelled_at || null, is_yours: row.payer.roommate_id === me,
-              can_cancel: row.payer.roommate_id === me && row.status === 'pending', can_acknowledge: collector && row.status === 'pending', payer: row.payer });
+            // Stored as on the server: a report is 'pending' and answered as 'reported'; its payer may cancel it for 24 hours.
+            const cancellable = (row) => row.status === 'pending' && Date.now() - Date.parse(row.created_at) < 24 * 3600 * 1000;
+            const shape = (row) => ({ payment_id: row.payment_id, month: row.month, amount_cents: row.amount_cents, comment: row.comment, status: row.status === 'pending' ? 'reported' : row.status,
+              created_at: row.created_at, acknowledged_at: row.acknowledged_at || null, cancelled_at: row.cancelled_at || null, is_yours: row.payer.roommate_id === me,
+              can_cancel: row.payer.roommate_id === me && cancellable(row), payer: row.payer });
             const fail = (code) => ({ ok: false, error: { code, message: 'x', reference: 'ref-mock' } });
-            if (name === 'listRentPayments') return { ok: true, is_collector: collector, payments: mock.rentPayments.filter((row) => collector || row.payer.roommate_id === me).map(shape) };
+            if (name === 'listRentPayments') {
+              const answer = { ok: true, is_collector: collector, payments: mock.rentPayments.filter((row) => collector || row.payer.roommate_id === me).map(shape) };
+              const key = args[0].submission_id;
+              const stored = key && mock.rentPayments.find((row) => row.payer.roommate_id === me && row.submission_id === key);
+              if (key) answer.submission = stored ? { found: true, payment_id: stored.payment_id } : { found: false };
+              return answer;
+            }
             if (name === 'submitRentPayment') {
-              const { month, amount_cents, comment } = args[0];
-              const dup = mock.rentPayments.find((row) => row.payer.roommate_id === me && row.month === month && row.amount_cents === amount_cents && row.comment === (comment || '') && Date.now() - Date.parse(row.created_at) < 60000);
+              const { month, amount_cents, comment, submission_id } = args[0];
+              const same = (row) => row.month === month && row.amount_cents === amount_cents && row.comment === (comment || '');
+              const known = mock.rentPayments.find((row) => row.payer.roommate_id === me && row.submission_id === submission_id);
+              if (known && !same(known)) return fail('RENT_SUBMISSION_USED');
+              const dup = known || mock.rentPayments.find((row) => row.payer.roommate_id === me && same(row) && row.status !== 'cancelled' && Date.now() - Date.parse(row.created_at) < 60000);
               if (dup) return { ok: true, duplicate: true, payment: shape(dup) };
-              const row = { payment_id: 'pay-' + (mock.rentPayments.length + 1), month, amount_cents, comment: comment || '', status: 'pending', created_at: new Date().toISOString(), payer: { roommate_id: me, name: mock.viewer.name, avatar: null } };
+              const row = { submission_id, payment_id: 'pay-' + (mock.rentPayments.length + 1), month, amount_cents, comment: comment || '', status: 'pending', created_at: new Date().toISOString(), payer: { roommate_id: me, name: mock.viewer.name, avatar: null } };
               mock.rentPayments.unshift(row);
               return { ok: true, duplicate: false, payment: shape(row) };
             }
-            const row = mock.rentPayments.find((item) => item.payment_id === args[0].payment_id && (collector || item.payer.roommate_id === me));
+            const row = mock.rentPayments.find((item) => item.payment_id === args[0].payment_id && item.payer.roommate_id === me);
             if (!row) return fail('RENT_NOT_FOUND');
-            if (name === 'cancelRentPayment') {
-              if (row.payer.roommate_id !== me) return fail('RENT_NOT_FOUND');
-              if (row.status === 'acknowledged') return fail('RENT_ALREADY_ACKNOWLEDGED');
+            if (row.status === 'acknowledged') return fail('RENT_ALREADY_ACKNOWLEDGED');
+            if (row.status === 'pending' && !cancellable(row)) return fail('RENT_CANCEL_EXPIRED');
+            if (row.status === 'pending') {
               row.status = 'cancelled';
               row.cancelled_at = new Date().toISOString();
-              return { ok: true, payment: shape(row) };
             }
-            if (!collector) return fail('FORBIDDEN');
-            if (row.status === 'cancelled') return fail('RENT_CANCELLED');
-            row.status = 'acknowledged';
-            row.acknowledged_at = new Date().toISOString();
             return { ok: true, payment: shape(row) };
           }
           // Rent status: one per roommate and month; a member gets their own, the collector (window.__mock.rentCollector) every active roommate. "update_needed" is the default.
@@ -321,6 +327,10 @@ async function installMock(page, config = {}) {
             return { ...window.__mock.monitoring, filter: { operation: (args[0] && args[0].operation) || '' } };
           }
           if (name === 'adminHealthCheck' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) return window.__mock.health;
+          if (name === 'adminCreateInvitation') {
+            const account = (window.__mock.accounts.accounts || []).find((a) => a.roommate_id === (args[0] || {}).roommate_id);
+            return { ok: true, account, invitation_code: 'Hq4mT7pWx2KcN9rB', expires_at: '2026-01-16T12:00:00.000Z' };
+          }
           if (name.startsWith('admin')) return { ok: true, account: (window.__mock.accounts.accounts || [])[1] };
           if (name === 'changePassword') {
             window.__mock.viewer = { ...window.__mock.viewer, must_change_password: false };

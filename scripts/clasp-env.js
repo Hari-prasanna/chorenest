@@ -52,9 +52,19 @@ function assertWrappersAreSafe(env, action) {
   }
 }
 
-function git(args) {
-  const result = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
-  return result.status === 0 ? result.stdout.trim() : '';
+/**
+ * The short HEAD commit and the `git status --porcelain` text ('' means a clean tree), or null when Git cannot report
+ * either one (not installed, not a repository, no commit). A guard that reads a failure as "clean" would let an
+ * unverifiable tree through, so callers stop on null.
+ */
+function gitState(run = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' })) {
+  const read = (args) => {
+    const result = run(args);
+    return result.status === 0 && typeof result.stdout === 'string' ? result.stdout.trim() : null;
+  };
+  const commit = read(['rev-parse', '--short', 'HEAD']);
+  const status = read(['status', '--porcelain']);
+  return commit && status !== null ? { commit, status } : null;
 }
 
 function runClasp(env, args) {
@@ -69,7 +79,7 @@ function runClasp(env, args) {
   if (result.status !== 0) fail(`clasp ${args[0]} failed for ${env.toUpperCase()}.`);
 }
 
-function confirmProd(config, action, account) {
+function confirmProd(config, action, account, commit) {
   if (!process.stdin.isTTY) fail(`PROD ${action} requires an interactive terminal.`);
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -81,7 +91,7 @@ function confirmProd(config, action, account) {
     if (fs.existsSync(path.join(ROOT, 'src', 'backend', 'EditorTools.js'))) {
       console.log('WARNING: EditorTools.js is included. Installed triggers run this code until you push the release commit again.');
     }
-    console.log(`Commit:        ${git(['rev-parse', '--short', 'HEAD'])}`);
+    console.log(`Commit:        ${commit}`);
     rl.question('\nType PROD to continue: ', (answer) => {
       rl.close();
       resolve(answer === 'PROD');
@@ -109,18 +119,18 @@ async function main() {
   if (!login.ok) fail(login.reason);
   console.log(`clasp account (${login.label}): ${login.email}`);
 
-  const commit = git(['rev-parse', '--short', 'HEAD']);
+  // Fail closed again: if Git cannot name the commit or report the tree, nothing is pushed or deployed.
+  const git = gitState();
+  if (!git) fail(`${env.toUpperCase()} ${action} needs Git to report the current commit and working tree, and it could not. Nothing was pushed.`);
+  const commit = git.commit;
   // During PROD maintenance the two files written by maintenance.js may differ, exactly as written, and nothing else.
-  const dirty = git(['status', '--porcelain']) !== '' && !(env === 'prod' && action === 'push' && activeMaintenance(ROOT) === 'prod' && onlyMaintenanceChanges(ROOT));
+  const dirty = git.status !== '' && !(env === 'prod' && action === 'push' && activeMaintenance(ROOT) === 'prod' && onlyMaintenanceChanges(ROOT));
 
   // A versioned deployment must be reproducible from a commit, in every environment, and PROD never receives
   // uncommitted code at all. Pushing DEV HEAD from a dirty tree stays allowed.
-  if (action === 'deploy' || env === 'prod') {
-    if (!commit) fail(`${env.toUpperCase()} ${action} requires a git commit.`);
-    if (dirty) fail(`${env.toUpperCase()} ${action} requires a clean working tree. Commit or stash your changes.`);
-  }
+  if ((action === 'deploy' || env === 'prod') && dirty) fail(`${env.toUpperCase()} ${action} requires a clean working tree. Commit or stash your changes.`);
   if (env === 'prod') {
-    if (!(await confirmProd(config, action, login.email))) fail(`PROD ${action} cancelled.`);
+    if (!(await confirmProd(config, action, login.email, commit))) fail(`PROD ${action} cancelled.`);
   }
 
   // --force overwrites the remote manifest without an interactive prompt;
@@ -128,7 +138,7 @@ async function main() {
   runClasp(env, ['push', '--force']);
   if (action === 'push') return;
 
-  const description = `${env.toUpperCase()} ${commit || 'uncommitted'}${dirty ? '-dirty' : ''}`;
+  const description = `${env.toUpperCase()} ${commit}${dirty ? '-dirty' : ''}`;
   const deployArgs = ['deploy', '--description', description];
   if (config.deploymentId) deployArgs.push('--deploymentId', config.deploymentId);
   runClasp(env, deployArgs);
@@ -141,4 +151,6 @@ async function main() {
   }
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { gitState };

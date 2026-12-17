@@ -173,7 +173,7 @@
       "category": "bug",
       "message": "​The Swaps list is empty after I accept",
       "page": "plans",
-      "app_version": "1.1.0-dev",
+      "app_version": "​1.1.0-dev",
       "status": "open",
       "created_at": "2026-01-07T09:00:00.000Z",
       "resolved_at": ""
@@ -184,7 +184,7 @@
       "category": "suggestion",
       "message": "​Show the next weekend in the reminder",
       "page": "schedule",
-      "app_version": "1.1.0-dev",
+      "app_version": "​1.1.0-dev",
       "status": "resolved",
       "created_at": "2026-01-07T10:00:00.000Z",
       "resolved_at": "2026-01-08T08:00:00.000Z"
@@ -236,6 +236,16 @@
       "comment": "",
       "created_at": "2026-02-03T10:00:00.000Z",
       "updated_at": "2026-02-03T10:00:00.000Z"
+    }
+  ],
+  "INVITATIONS": [
+    {
+      "invitation_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
+      "roommate_id": "77777777-7777-4777-8777-777777777777",
+      "token_hash": "",
+      "expires_at": "",
+      "attempts": 0,
+      "created_at": "2026-01-04T10:00:00.000Z"
     }
   ]
 }

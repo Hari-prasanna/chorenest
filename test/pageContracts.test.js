@@ -46,18 +46,19 @@ const ZWSP = String.fromCharCode(0x200b);
 
 test('a stored rent payment and the month statuses reach the page as plain data it accepts', () => {
   const payment = { payment_id: 'pay-1', roommate_id: SAM, month: ZWSP + '2026-12', amount_cents: 45000, comment: '', status: 'pending', created_at: stamp('2026-12-14T08:00:00Z'), acknowledged_by: '', acknowledged_at: '', cancelled_at: '' };
-  const project = projectWith({ RENT_PAYMENTS: [payment], RENT_STATUS: [] });
+  const legacy = { ...payment, payment_id: 'pay-2', status: 'acknowledged', acknowledged_by: ALEX, acknowledged_at: stamp('2026-12-15T08:00:00Z') }; // from the retired approval step
+  const project = projectWith({ RENT_PAYMENTS: [payment, legacy], RENT_STATUS: [] });
   const run = page();
   for (const who of [SAM, ALEX]) {
     const list = call(project, who, 'listRentPayments');
     const statuses = call(project, who, 'listRentStatuses', { month: '2026-12' });
     assertTransportable(list, 'listRentPayments');
     assertTransportable(statuses, 'listRentStatuses');
-    assert.equal(list.payments.length, 1);
+    assert.deepEqual(list.payments.map((p) => p.status).sort(), ['acknowledged', 'reported']);
     assert.equal(run('isValidRentList', list), true, JSON.stringify(list));
     assert.equal(run('isValidRentStatusList', statuses, '2026-12'), true, JSON.stringify(statuses));
   }
-  const sent = call(project, JO, 'submitRentPayment', { month: '2026-12', amount_cents: 1050 });
+  const sent = call(project, JO, 'submitRentPayment', { submission_id: 'page-contract-0000001', month: '2026-12', amount_cents: 1050 });
   assertTransportable(sent, 'submitRentPayment');
   assert.equal(run('isValidRentPayment', sent.payment), true, JSON.stringify(sent));
 });

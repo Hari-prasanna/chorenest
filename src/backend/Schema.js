@@ -51,8 +51,8 @@ const SCHEMAS = {
     required: ['roommate_id', 'category', 'message', 'page', 'app_version', 'status'],
   },
   // Rent payments (see RentApi.js). month and comment are stored with MESSAGE_PREFIX; amount_cents is a whole number of
-  // euro cents. Rows are never deleted: a payer cancels a pending one, the collecting admin acknowledges it, and an
-  // acknowledged row never changes (SheetDb refuses it).
+  // euro cents. A reported payment is stored as 'pending'; its payer may cancel it within a day. 'acknowledged' rows come
+  // from the retired approval step. Rows are never deleted, and acknowledged and cancelled rows never change (SheetDb refuses it).
   RENT_PAYMENTS: {
     idColumn: 'payment_id',
     columns: ['payment_id', 'roommate_id', 'month', 'amount_cents', 'comment', 'status', 'created_at', 'acknowledged_by', 'acknowledged_at', 'cancelled_at'],
@@ -65,6 +65,13 @@ const SCHEMAS = {
     idColumn: 'status_id',
     columns: ['status_id', 'roommate_id', 'month', 'status', 'pause_until', 'comment', 'created_at', 'updated_at'],
     required: ['roommate_id', 'month', 'status', 'updated_at'],
+  },
+  // Registration invitations (see Invitations.js): at most one row per roommate, rewritten for each new invitation.
+  // token_hash is a keyed hash (never the code), blank once the code is used, replaced or exhausted by wrong emails.
+  INVITATIONS: {
+    idColumn: 'invitation_id',
+    columns: ['invitation_id', 'roommate_id', 'token_hash', 'expires_at', 'attempts', 'created_at'],
+    required: ['roommate_id'],
   },
 };
 
@@ -153,6 +160,7 @@ function validateRecord_(sheetName, record) {
   if (sheetName === 'RENT_PAYMENTS') assertRent_(record);
   if (sheetName === 'RENT_STATUS') assertRentStatus_(record);
   if (sheetName === 'PASSWORD_RESETS') assertPasswordReset_(record);
+  if (sheetName === 'INVITATIONS') assertInvitation_(record);
 }
 
 /** A reset row holds a roommate ID, a keyed hash (or blank), an attempt count and dates; never a code or an email. */
@@ -167,6 +175,18 @@ function assertPasswordReset_(reset) {
   }
   if (!isBlank_(reset.expires_at) && !isDate(reset.expires_at)) throw new Error('PASSWORD_RESETS: expires_at must be a date.');
   if (!isDate(reset.sent_at)) throw new Error('PASSWORD_RESETS: sent_at must be a date.');
+}
+
+/** An invitation row holds a roommate ID, a keyed hash (or blank), a wrong-email count and an expiry; never a code. */
+function assertInvitation_(invitation) {
+  if (typeof invitation.roommate_id !== 'string' || invitation.roommate_id === '') throw new Error('INVITATIONS: roommate_id must be a roommate ID.');
+  if (!isBlank_(invitation.token_hash) && !/^i1\.[A-Za-z0-9_-]{43}$/.test(String(invitation.token_hash))) throw new Error('INVITATIONS: token_hash must be a keyed hash.');
+  if (!isBlank_(invitation.attempts) && !(typeof invitation.attempts === 'number' && invitation.attempts >= 0 && invitation.attempts === Math.floor(invitation.attempts))) {
+    throw new Error('INVITATIONS: attempts must be a whole number.');
+  }
+  if (!isBlank_(invitation.expires_at) && !(Object.prototype.toString.call(invitation.expires_at) === '[object Date]' && !isNaN(invitation.expires_at.getTime()))) {
+    throw new Error('INVITATIONS: expires_at must be a date.');
+  }
 }
 
 /** A retired House Talk row: its text is stored as MESSAGE_PREFIX + 1-1000 characters of text, and a deletion time is a date. */
@@ -252,6 +272,8 @@ function assertRowUpdate_(sheetName, current, merged) {
   } else if (sheetName === 'RENT_STATUS') {
     if (merged.roommate_id !== current.roommate_id || merged.month !== current.month) throw new Error('RENT_STATUS: roommate_id and month cannot change.');
     assertRentStatus_(merged);
+  } else if (sheetName === 'INVITATIONS') {
+    assertInvitation_(merged);
   }
 }
 

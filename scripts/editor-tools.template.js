@@ -44,14 +44,15 @@ function resolveOverdueTurnLogged() {
   return resolveOverdueTurn_();
 }
 
-// Logs the reminder text and whether a real send would happen. Never sends.
+// Logs the cleaning reminder text (for whoever holds the current turn), whether that person has a private chat and
+// whether a real send would happen. Never sends.
 function previewFridayReminderLogged() {
   const result = previewFridayReminder_();
-  console.log(JSON.stringify({ wouldSend: result.wouldSend, missing: result.missing }));
+  console.log(JSON.stringify({ hasChat: result.hasChat, wouldSend: result.wouldSend, missing: result.missing }));
   return result;
 }
 
-// Replaces any reminder trigger with exactly one (Friday, 09:00-10:00 Berlin). Sends nothing.
+// Replaces any cleaning reminder trigger with exactly one (Friday, 09:00-10:00 Berlin). Sends nothing.
 function installFridayReminderLogged() {
   return installFridayReminder_();
 }

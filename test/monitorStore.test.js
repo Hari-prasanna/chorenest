@@ -317,6 +317,28 @@ test('a spreadsheet with foreign monitoring sheets or a changed header is never 
   }
 });
 
+test('an unrelated populated spreadsheet is never claimed, while a new one with a blank sheet still is', () => {
+  const populated = [
+    ['a budget', { Budget: [['month', 'amount'], ['2026-01', 100]] }],
+    ['a default sheet with data', { Sheet1: [['name'], ['Alex']] }],
+    ['one cell only', { Notes: [['hello']] }],
+  ];
+  for (const [label, sheets] of populated) {
+    const monitor = new FakeSpreadsheet(DEV_MONITOR_ID, { sheets });
+    const before = monitor.snapshot();
+    const { project } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), monitor });
+    call(project, 'listVacations', asSam(project));
+    assert.equal(project.events.find((e) => e.event === 'monitor_unavailable').error_code, 'MONITOR_NOT_EMPTY', label);
+    assert.equal(monitor.snapshot(), before, `${label}: nothing was added, and no marker was set`);
+  }
+  const fresh = new FakeSpreadsheet(DEV_MONITOR_ID, { sheets: { Sheet1: [] } });
+  const { project } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), monitor: fresh });
+  call(project, 'listVacations', asSam(project));
+  assert.equal(project.events.filter((e) => e.event === 'monitor_unavailable').length, 0);
+  assert.deepEqual([...fresh.sheets.keys()].sort(), ['ACTIVITY', 'EVENTS', 'HOURLY', 'Sheet1']);
+  assert.deepEqual(fresh.getDeveloperMetadata().map((m) => m.getKey()), ['chorenest_monitoring_environment']);
+});
+
 test('without MONITOR_SPREADSHEET_ID nothing is counted, nothing is opened and the log still has everything', () => {
   const { project, monitor } = app({ db: database({ without: ['VACATIONS', 'FEEDBACK'] }), configure: false });
   call(project, 'listVacations', asSam(project));

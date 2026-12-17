@@ -51,9 +51,9 @@ test('the browser can call exactly the page and sign-in functions; maintenance l
   const files = backendFiles().filter((file) => file !== WRAPPERS);
   // Sign-in, password change and sign-out; then the schedule, cleaning and vacations, each behind a session.
   assert.deepEqual(browserCallable(files), [
-    'acceptSwap', 'adminAcknowledgeRentPayment', 'adminAddRoommate', 'adminChangeRole', 'adminDisableSignIn', 'adminEndSessions', 'adminHealthCheck', 'adminListAccounts', 'adminListFeedback', 'adminMonitoringSummary', 'adminProvisionAccount', 'adminResetSignIn', 'adminSetFeedbackStatus',
+    'acceptSwap', 'adminAddRoommate', 'adminChangeRole', 'adminCreateInvitation', 'adminDisableSignIn', 'adminEndSessions', 'adminHealthCheck', 'adminListAccounts', 'adminListFeedback', 'adminMonitoringSummary', 'adminProvisionAccount', 'adminResetSignIn', 'adminSetFeedbackStatus',
     'attachCleaningPhoto', 'cancelRentPayment', 'cancelSwap', 'cancelVacation', 'changePassword', 'completePasswordReset', 'declineSwap', 'deleteCleaningPhoto', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRotationSchedule', 'listCleaningHistory', 'listRentPayments', 'listRentStatuses', 'listSwaps', 'listVacations',
-    'markCleaned', 'requestPasswordReset', 'requestSwap', 'runFridayReminder', 'runRentReminder', 'saveVacation', 'setMyAvatar', 'setRentStatus', 'signIn', 'signOut', 'submitFeedback', 'submitRentPayment', 'updateVacation', 'verifyPasswordReset',
+    'markCleaned', 'registerWithInvitation', 'requestPasswordReset', 'requestSwap', 'runFridayReminder', 'runRentReminder', 'saveVacation', 'setMyAvatar', 'setRentStatus', 'signIn', 'signOut', 'submitFeedback', 'submitRentPayment', 'updateVacation', 'verifyPasswordReset',
   ]);
   for (const file of backendFiles()) {
     assert.doesNotMatch(read(`src/backend/${file}`), /^(const|let|var) [A-Za-z0-9]+ = (async )?(function|\()/m, `${file}: functions must be declarations`);
@@ -186,8 +186,8 @@ test('PROD never deploys the wrappers, and push:prod is the maintenance path: HE
 
   const script = read('scripts/clasp-env.js');
   assert.match(read('package.json'), /"push:prod": "node scripts\/clasp-env\.js prod push"/);
-  assert.match(script, /if \(action === 'deploy' \|\| env === 'prod'\) \{[\s\S]*?requires a clean working tree/, 'PROD push needs a clean tree');
-  assert.match(script, /if \(env === 'prod'\) \{\s*if \(!\(await confirmProd\(config, action, login\.email\)\)\)/, 'PROD push needs the typed confirmation');
+  assert.match(script, /if \(\(action === 'deploy' \|\| env === 'prod'\) && dirty\) fail\(`[^`]*requires a clean working tree/, 'PROD push needs a clean tree');
+  assert.match(script, /if \(env === 'prod'\) \{\s*if \(!\(await confirmProd\(config, action, login\.email(, commit)?\)\)\)/, 'PROD push needs the typed confirmation');
   assert.match(script, /runClasp\(env, \['push', '--force'\]\);\s*if \(action === 'push'\) return;/, 'push returns before any deploy call');
   assert.doesNotMatch(script.split("if (action === 'push') return;")[0], /\['deploy'/, 'no deploy call before the push-only return');
 });

@@ -93,6 +93,10 @@ class FakeSpreadsheet {
     return this.sheets.get(name) || null;
   }
 
+  getSheets() {
+    return [...this.sheets.values()];
+  }
+
   insertSheet(name) {
     if (this.sheets.has(name)) throw new Error('Sheet already exists: ' + name);
     const sheet = new FakeSheet(name);

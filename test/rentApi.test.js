@@ -1,6 +1,6 @@
 'use strict';
 
-// Rent payments (RentApi.js): who may submit, see, cancel and acknowledge, what is stored, and what is refused.
+// Rent payments (RentApi.js): who may report, see and cancel, what is stored, and what is refused.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -23,10 +23,13 @@ const server = (spreadsheet, { now = NOW, collector = COLLECTOR_CODE } = {}) => 
   return loadProject({ properties, spreadsheets: [spreadsheet], now, maintenance: false });
 };
 const tokenOf = (project, who) => asSignedIn(project, { roommate_id: who }).token;
-const pay = (project, who, request = {}) => plain(project.get('submitRentPayment')({ token: tokenOf(project, who), month: '2026-03', amount_cents: 45000, ...request }));
+let submissions = 0;
+const newKey = () => 'sub-' + String(++submissions).padStart(16, '0'); // each call without a key is a new payment, as a page makes one key per payment
+const pay = (project, who, request = {}) => plain(project.get('submitRentPayment')({ token: tokenOf(project, who), submission_id: newKey(), month: '2026-03', amount_cents: 45000, ...request }));
 const list = (project, who, request = {}) => plain(project.get('listRentPayments')({ token: tokenOf(project, who), ...request }));
 const cancel = (project, who, paymentId) => plain(project.get('cancelRentPayment')({ token: tokenOf(project, who), payment_id: paymentId }));
-const acknowledge = (project, who, paymentId) => plain(project.get('adminAcknowledgeRentPayment')({ token: tokenOf(project, who), payment_id: paymentId }));
+const legacyAcknowledge = (project, paymentId) => project.get('SheetDb').update('RENT_PAYMENTS', paymentId, { status: 'acknowledged', acknowledged_by: ALEX, acknowledged_at: new Date(NOW) }); // as the retired approval step left it
+const JUST_AFTER_PENDING = new Date('2026-01-03T12:00:00Z'); // two hours after the fixture's pending payment was sent
 const rows = (spreadsheet) => {
   const [headers, ...body] = spreadsheet.getSheetByName('RENT_PAYMENTS').values;
   return body.map((row) => Object.fromEntries(headers.map((header, i) => [header, row[i]])));
@@ -42,7 +45,7 @@ const makeAdmin = (who) => (sheets) => {
 
 // Submitting
 
-test('a roommate submits a payment: stored pending, from the session, as whole cents, behind the text prefix', () => {
+test('a roommate reports a payment: stored as pending, answered as reported, from the session, as whole cents, behind the text prefix', () => {
   const spreadsheet = database();
   const project = server(spreadsheet);
   const before = rows(spreadsheet).length;
@@ -50,9 +53,10 @@ test('a roommate submits a payment: stored pending, from the session, as whole c
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.duplicate, false);
   assert.deepEqual(
-    [result.payment.month, result.payment.amount_cents, result.payment.comment, result.payment.status, result.payment.is_yours, result.payment.can_cancel, result.payment.can_acknowledge],
-    ['2026-03', 45050, 'March, half', 'pending', true, true, false]
+    [result.payment.month, result.payment.amount_cents, result.payment.comment, result.payment.status, result.payment.is_yours, result.payment.can_cancel],
+    ['2026-03', 45050, 'March, half', 'reported', true, true]
   );
+  assert.equal('can_acknowledge' in result.payment, false, 'nothing waits for approval');
   assert.deepEqual(result.payment.payer, { roommate_id: JO, name: 'Jo Example', avatar: null });
   const stored = rows(spreadsheet);
   assert.equal(stored.length, before + 1);
@@ -86,18 +90,119 @@ test('several partial payments for one month are allowed and each stays its own 
   assert.equal(new Set(mine.payments.map((p) => p.payment_id)).size, 3);
 });
 
-test('the same payment twice within a minute is stored once; the same amount later is a second partial payment', () => {
+test('a retry with the same submission key is stored once, however late; another key is a separate partial payment', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const key = 'retry-key-0000000001';
+  const first = pay(project, JO, { submission_id: key, amount_cents: 30000, comment: 'rent' });
+  assert.equal(first.duplicate, false);
+  assert.match(first.payment.payment_id, /^rp1-[A-Za-z0-9_-]{32}$/);
+  assert.equal(first.payment.payment_id.includes(key), false, 'the key is not readable from the stored ID');
+  const again = pay(project, JO, { submission_id: key, amount_cents: 30000, comment: 'rent' });
+  assert.equal(again.duplicate, true);
+  assert.equal(again.payment.payment_id, first.payment.payment_id);
+  const before = rows(spreadsheet).length;
+  for (const later of [61 * 1000, 60 * 60 * 1000, 40 * 24 * 3600 * 1000]) {
+    const retry = pay(server(spreadsheet, { now: new Date(NOW.getTime() + later) }), JO, { submission_id: key, amount_cents: 30000, comment: 'rent' });
+    assert.deepEqual([retry.ok, retry.duplicate, retry.payment.payment_id], [true, true, first.payment.payment_id], `a retry ${later} ms later`);
+  }
+  assert.equal(rows(spreadsheet).length, before, 'no retry stored anything');
+  const separate = pay(server(spreadsheet, { now: new Date(NOW.getTime() + 61 * 1000) }), JO, { amount_cents: 30000, comment: 'rent' });
+  assert.deepEqual([separate.duplicate, separate.payment.payment_id === first.payment.payment_id], [false, false], 'after a minute, the same amount under a new key is a second partial payment');
+  assert.equal(rows(spreadsheet).length, before + 1);
+});
+
+test('the 60-second rule still holds across keys: the same payment from another tab is stored once', () => {
   const spreadsheet = database();
   const project = server(spreadsheet);
   const first = pay(project, JO, { amount_cents: 30000, comment: 'rent' });
-  const again = pay(project, JO, { amount_cents: 30000, comment: 'rent' });
-  assert.equal(again.duplicate, true);
-  assert.equal(again.payment.payment_id, first.payment.payment_id);
+  const again = pay(project, JO, { amount_cents: 30000, comment: 'rent' }); // a new key
+  assert.deepEqual([again.duplicate, again.payment.payment_id], [true, first.payment.payment_id]);
   assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length + 1);
   assert.equal(pay(project, JO, { amount_cents: 30000, comment: 'other note' }).duplicate, false, 'a different comment is a different payment');
+  assert.equal(pay(project, JO, { amount_cents: 30001, comment: 'rent' }).duplicate, false, 'and so is a different amount');
+  assert.equal(pay(project, SAM, { amount_cents: 30000, comment: 'rent' }).duplicate, false, 'the rule is per payer');
+  const later = pay(server(spreadsheet, { now: new Date(NOW.getTime() + 61 * 1000) }), JO, { amount_cents: 30000, comment: 'rent' });
+  assert.equal(later.duplicate, false, 'after the window it is a separate partial payment');
+  assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length + 5);
+});
+
+test('a submission key reaches only its own payer’s payment, and the same key with other details is refused as used', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const key = 'shared-key-000000001';
+  const mine = pay(project, JO, { submission_id: key, amount_cents: 700 });
+  const theirs = pay(project, SAM, { submission_id: key, amount_cents: 700 });
+  assert.deepEqual([theirs.ok, theirs.duplicate], [true, false], 'another payer with the same key gets their own payment');
+  assert.notEqual(theirs.payment.payment_id, mine.payment.payment_id);
+  assert.equal(list(project, SAM).payments.some((p) => p.payment_id === mine.payment.payment_id), false);
+  const before = JSON.stringify(rows(spreadsheet));
+  for (const changed of [{ amount_cents: 701 }, { month: '2026-04' }, { comment: 'other' }]) {
+    failed(pay(project, JO, { submission_id: key, amount_cents: 700, ...changed }), 'RENT_SUBMISSION_USED');
+  }
+  assert.equal(JSON.stringify(rows(spreadsheet)), before, 'nothing was stored or changed');
+});
+
+test('a retry of a payment that was cancelled is refused, not brought back; a new key sends it again', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const key = 'cancelled-key-00000001';
+  const first = pay(project, JO, { submission_id: key, amount_cents: 3000, comment: 'rent' });
+  assert.equal(cancel(project, JO, first.payment.payment_id).ok, true);
+  const before = rows(spreadsheet).length;
+  const retry = pay(project, JO, { submission_id: key, amount_cents: 3000, comment: 'rent' });
+  failed(retry, 'RENT_RECENTLY_CANCELLED');
+  assert.equal(retry.payment, undefined, 'no payment is presented as sent');
+  assert.equal(rows(spreadsheet).length, before);
+  failed(pay(project, JO, { amount_cents: 3000, comment: 'rent' }), 'RENT_RECENTLY_CANCELLED'); // a new key, within the minute
+  assert.equal(rows(spreadsheet).length, before, 'the 60-second rule covers cancelled payments too');
   const later = server(spreadsheet, { now: new Date(NOW.getTime() + 61 * 1000) });
-  assert.equal(pay(later, JO, { amount_cents: 30000, comment: 'rent' }).duplicate, false);
-  assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length + 3);
+  failed(pay(later, JO, { submission_id: key, amount_cents: 3000, comment: 'rent' }), 'RENT_RECENTLY_CANCELLED'); // the old key, however late
+  const fresh = pay(later, JO, { amount_cents: 3000, comment: 'rent' });
+  assert.deepEqual([fresh.ok, fresh.duplicate], [true, false], 'after the window a new key is a new payment');
+  assert.equal(rows(spreadsheet).length, before + 1);
+  const pending = pay(later, JO, { amount_cents: 3000, comment: 'rent' });
+  assert.deepEqual([pending.duplicate, pending.payment.payment_id], [true, fresh.payment.payment_id], 'a reported twin is still answered as the existing payment');
+});
+
+test('listing settles an unconfirmed submission key: found for the payer’s own stored payment only', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const key = 'settle-key-0000000001';
+  assert.deepEqual(list(project, JO, { submission_id: key }).submission, { found: false }, 'never stored');
+  const stored = pay(project, JO, { submission_id: key, amount_cents: 4200 });
+  assert.deepEqual(list(project, JO, { submission_id: key }).submission, { found: true, payment_id: stored.payment.payment_id });
+  assert.deepEqual(list(project, JO, { submission_id: key, month: '2026-01' }).submission, { found: true, payment_id: stored.payment.payment_id }, 'a month filter does not hide it');
+  assert.deepEqual(list(project, SAM, { submission_id: key }).submission, { found: false }, 'another member with the same key learns nothing');
+  assert.deepEqual(list(project, ALEX, { submission_id: key }).submission, { found: false }, 'not even the collecting admin');
+  assert.equal(cancel(project, JO, stored.payment.payment_id).ok, true);
+  assert.deepEqual(list(project, JO, { submission_id: key }).submission, { found: true, payment_id: stored.payment.payment_id }, 'cancelled since, but it was stored');
+  assert.equal(list(project, JO).submission, undefined, 'only asked for, never volunteered');
+  for (const bad of ['short', 'x'.repeat(65), 'has a space 0123456789', 42]) failed(list(project, JO, { submission_id: bad }), 'INVALID_REQUEST');
+});
+
+test('a retry is answered under the lock without a write; a legacy acknowledged payment is answered as it is', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const key = 'locked-key-0000000001';
+  const first = pay(project, JO, { submission_id: key, amount_cents: 810 });
+  const retried = eventsOf(project, () => pay(project, JO, { submission_id: key, amount_cents: 810 }));
+  assert.deepEqual(retried.events, ['lock', 'unlock'], 'checked inside the lock, with nothing written or flushed');
+  assert.equal(retried.result.duplicate, true);
+  legacyAcknowledge(project, first.payment.payment_id);
+  const afterReceipt = pay(project, JO, { submission_id: key, amount_cents: 810 });
+  assert.deepEqual([afterReceipt.duplicate, afterReceipt.payment.status], [true, 'acknowledged']);
+});
+
+test('the submission key is required and must be 16 to 64 letters, digits, dashes or underscores', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const send = (extra) => plain(project.get('submitRentPayment')({ token: tokenOf(project, JO), month: '2026-03', amount_cents: 100, ...extra }));
+  failed(send({}), 'INVALID_REQUEST');
+  for (const bad of ['short', 'x'.repeat(65), 'has a space 0123456789', 'semi;colon;0123456789', '', 12345678901234567, null, ['sub-0000000000000001']]) failed(send({ submission_id: bad }), 'INVALID_REQUEST');
+  assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length);
+  assert.equal(send({ submission_id: 'a'.repeat(16) }).ok, true);
+  assert.equal(send({ submission_id: 'B'.repeat(64) }).ok, true);
 });
 
 test('amounts must be whole cents from 1 to 1,000,000: nothing else is stored', () => {
@@ -137,7 +242,7 @@ test('the identity comes from the session: a request that names a roommate is re
     failed(pay(project, JO, extra), 'INVALID_REQUEST');
   }
   failed(plain(project.get('submitRentPayment')({ month: '2026-03', amount_cents: 100 })), 'INVALID_REQUEST'); // no token at all
-  failed(plain(project.get('submitRentPayment')({ token: 'v1.forged.token', month: '2026-03', amount_cents: 100 })), 'UNAUTHENTICATED');
+  failed(plain(project.get('submitRentPayment')({ token: 'v1.forged.token', submission_id: newKey(), month: '2026-03', amount_cents: 100 })), 'UNAUTHENTICATED');
   failed(plain(project.get('submitRentPayment')(null)), 'INVALID_REQUEST');
   assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length);
 });
@@ -152,35 +257,38 @@ test('more than 10 new payments in ten minutes are refused, and that holds for t
   assert.equal(pay(later, JO, { month: '2026-03', amount_cents: 2001 }).ok, true);
 });
 
-test('without a collecting admin nothing can be submitted, because nobody could acknowledge it', () => {
+test('a payment is stored without a collecting admin: nobody needs to approve it', () => {
   const spreadsheet = database();
-  failed(pay(server(spreadsheet, { collector: '' }), JO), 'RENT_NOT_CONFIGURED');
-  failed(pay(server(spreadsheet, { collector: 'XXX-999' }), JO), 'RENT_NOT_CONFIGURED');
-  failed(pay(server(spreadsheet, { collector: FIXTURES.ROOMMATES[1].member_code }), JO), 'RENT_NOT_CONFIGURED'); // a member code of a ROOMMATE, not an ADMIN
-  assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length);
+  for (const [collector, cents] of [['', 100], ['XXX-999', 101], [FIXTURES.ROOMMATES[1].member_code, 102]]) { // none, unknown, and a ROOMMATE's code
+    const result = pay(server(spreadsheet, { collector }), JO, { amount_cents: cents });
+    assert.deepEqual([result.ok, result.duplicate, result.payment.status], [true, false, 'reported'], JSON.stringify(result));
+  }
+  assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length + 3);
+  assert.deepEqual(list(server(spreadsheet, { collector: '' }), JO).payments.map((p) => p.amount_cents), [102, 101, 100]);
 });
 
 // Who sees what
 
-test('a roommate sees only their own payments; the collecting admin sees everyone\'s and may acknowledge the pending ones', () => {
+test('a roommate sees only their own payments; the collecting admin sees everyone\'s, read only', () => {
   const project = server(database());
   pay(project, JO, { amount_cents: 7000 });
   const sam = list(project, SAM);
   assert.equal(sam.ok, true);
   assert.equal(sam.is_collector, false);
   assert.deepEqual(sam.payments.map((p) => p.payment_id).sort(), [PAID, PENDING].sort());
-  assert.ok(sam.payments.every((p) => p.is_yours && p.payer.roommate_id === SAM && !p.can_acknowledge));
+  assert.ok(sam.payments.every((p) => p.is_yours && p.payer.roommate_id === SAM && !('can_acknowledge' in p)));
   assert.deepEqual(list(project, KIM).payments, [], 'a roommate with no payments sees nothing, not other people\'s');
   assert.deepEqual(list(project, JO).payments.map((p) => p.amount_cents), [7000]);
 
   const collector = list(project, ALEX);
   assert.equal(collector.is_collector, true);
   assert.equal(collector.payments.length, 3);
-  assert.deepEqual(collector.payments.map((p) => [p.payer.name, p.status, p.can_acknowledge, p.can_cancel]).sort(), [
-    ['Jo Example', 'pending', true, false],
-    ['Sam Example', 'acknowledged', false, false],
-    ['Sam Example', 'pending', true, false],
-  ]);
+  assert.deepEqual(collector.payments.map((p) => [p.payer.name, p.status, p.can_cancel]).sort(), [
+    ['Jo Example', 'reported', false],
+    ['Sam Example', 'acknowledged', false],
+    ['Sam Example', 'reported', false],
+  ], 'a legacy pending payment counts as reported, and nobody else\'s payment can be cancelled');
+  assert.equal(list(project, JO).payments[0].can_cancel, true, 'only its payer may cancel it');
 });
 
 test('listing never carries more than the payment: no email, no hashes, no other roommate fields', () => {
@@ -216,20 +324,48 @@ test('the month filter returns that month only, and a malformed month is refused
 
 // Cancelling
 
-test('the payer cancels a pending payment: it is kept, marked cancelled, and cancelling again changes nothing', () => {
+test('the payer cancels a reported payment: it is kept, marked cancelled, and cancelling again changes nothing, even days later', () => {
   const spreadsheet = database();
   const project = server(spreadsheet);
-  const result = cancel(project, SAM, PENDING);
+  const id = pay(project, JO, { amount_cents: 600 }).payment.payment_id;
+  const result = cancel(project, JO, id);
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.deepEqual([result.payment.status, result.payment.can_cancel, result.payment.can_acknowledge], ['cancelled', false, false]);
-  assert.ok(result.payment.cancelled_at);
-  const row = rows(spreadsheet).find((r) => r.payment_id === PENDING);
+  assert.deepEqual([result.payment.status, result.payment.can_cancel, result.payment.cancelled_at], ['cancelled', false, NOW.toISOString()]);
+  const row = rows(spreadsheet).find((r) => r.payment_id === id);
   assert.equal(row.status, 'cancelled');
-  assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length, 'nothing is deleted');
+  assert.equal(rows(spreadsheet).length, FIXTURES.RENT_PAYMENTS.length + 1, 'nothing is deleted');
   const stamp = row.cancelled_at.getTime();
-  const again = cancel(server(spreadsheet, { now: new Date(NOW.getTime() + 3600 * 1000) }), SAM, PENDING);
-  assert.equal(again.ok, true);
-  assert.equal(rows(spreadsheet).find((r) => r.payment_id === PENDING).cancelled_at.getTime(), stamp);
+  for (const later of [3600 * 1000, 3 * 24 * 3600 * 1000]) {
+    const again = cancel(server(spreadsheet, { now: new Date(NOW.getTime() + later) }), JO, id);
+    assert.deepEqual([again.ok, again.payment.status], [true, 'cancelled']);
+  }
+  assert.equal(rows(spreadsheet).find((r) => r.payment_id === id).cancelled_at.getTime(), stamp);
+});
+
+test('a payment can be cancelled for 24 hours after it was sent, judged under the lock by the server clock', () => {
+  const spreadsheet = database();
+  const sent = pay(server(spreadsheet), JO, { amount_cents: 650 }).payment;
+  const at = (ms) => server(spreadsheet, { now: new Date(NOW.getTime() + ms) });
+  const almost = at(24 * 3600 * 1000 - 1000);
+  assert.equal(list(almost, JO).payments[0].can_cancel, true, 'a second before the deadline');
+  const late = at(24 * 3600 * 1000);
+  assert.equal(list(late, JO).payments[0].can_cancel, false, 'at the deadline the page no longer offers it');
+  const before = JSON.stringify(rows(spreadsheet));
+  const refused = eventsOf(late, () => cancel(late, JO, sent.payment_id));
+  failed(refused.result, 'RENT_CANCEL_EXPIRED');
+  assert.deepEqual(refused.events, ['lock', 'unlock'], 'checked inside the lock, nothing written');
+  assert.equal(JSON.stringify(rows(spreadsheet)), before, 'the payment stays reported');
+  assert.equal(cancel(almost, JO, sent.payment_id).ok, true, 'a page left open still works until the deadline');
+});
+
+test('a legacy pending payment is a reported payment past its cancel window', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const legacy = list(project, SAM).payments.find((p) => p.payment_id === PENDING);
+  assert.deepEqual([legacy.status, legacy.can_cancel, legacy.amount_cents], ['reported', false, 45000]);
+  failed(cancel(project, SAM, PENDING), 'RENT_CANCEL_EXPIRED');
+  assert.equal(rows(spreadsheet).find((r) => r.payment_id === PENDING).status, 'pending', 'stored as before');
+  assert.equal(cancel(server(spreadsheet, { now: JUST_AFTER_PENDING }), SAM, PENDING).ok, true, 'within its own first day it could be');
 });
 
 test('only the payer can cancel: another roommate and even the collecting admin get "no such payment"', () => {
@@ -250,52 +386,17 @@ test('an acknowledged payment cannot be cancelled, and its record does not chang
   assert.equal(JSON.stringify(rows(spreadsheet).find((r) => r.payment_id === PAID)), before);
 });
 
-// Acknowledging
+// The retired approval step
 
-test('the collecting admin acknowledges a pending payment: who and when come from the session and the clock', () => {
+test('nobody can acknowledge any more; acknowledged payments from before stay visible, counted and final', () => {
   const spreadsheet = database();
   const project = server(spreadsheet);
-  const result = acknowledge(project, ALEX, PENDING);
-  assert.equal(result.ok, true, JSON.stringify(result));
-  assert.deepEqual([result.payment.status, result.payment.can_cancel, result.payment.can_acknowledge, result.payment.is_yours], ['acknowledged', false, false, false]);
-  assert.equal(result.payment.acknowledged_at, NOW.toISOString());
-  const row = rows(spreadsheet).find((r) => r.payment_id === PENDING);
-  assert.deepEqual([row.status, row.acknowledged_by, row.acknowledged_at.toISOString(), row.roommate_id, row.amount_cents], ['acknowledged', ALEX, NOW.toISOString(), SAM, 45000]);
-  const seen = list(project, SAM).payments.find((p) => p.payment_id === PENDING);
-  assert.deepEqual([seen.status, seen.can_cancel], ['acknowledged', false], 'the payer sees the receipt and can no longer cancel');
-});
-
-test('acknowledging again changes nothing, and a cancelled payment cannot be acknowledged', () => {
-  const spreadsheet = database();
-  const project = server(spreadsheet);
-  const first = acknowledge(project, ALEX, PENDING);
-  const again = acknowledge(server(spreadsheet, { now: new Date(NOW.getTime() + 3600 * 1000) }), ALEX, PENDING);
-  assert.equal(again.ok, true);
-  assert.equal(again.payment.acknowledged_at, first.payment.acknowledged_at);
-  assert.equal(acknowledge(project, ALEX, PAID).payment.acknowledged_at, FIXTURES.RENT_PAYMENTS[0].acknowledged_at, 'an old receipt keeps its time');
-  const paid = pay(project, JO, { amount_cents: 900 });
-  assert.equal(cancel(project, JO, paid.payment.payment_id).ok, true);
-  failed(acknowledge(project, ALEX, paid.payment.payment_id), 'RENT_CANCELLED');
-  assert.equal(rows(spreadsheet).find((r) => r.payment_id === paid.payment.payment_id).status, 'cancelled');
-});
-
-test('nobody but the collecting admin can acknowledge: roommates, another admin and a former collector are refused', () => {
-  const spreadsheet = database({ edit: makeAdmin(JO) });
-  const project = server(spreadsheet);
-  for (const who of [SAM, KIM, JO]) failed(acknowledge(project, who, PENDING), 'FORBIDDEN');
-  failed(plain(project.get('adminAcknowledgeRentPayment')({ token: tokenOf(project, ALEX), payment_id: PENDING, acknowledged_by: ALEX })), 'INVALID_REQUEST');
-  failed(plain(project.get('adminAcknowledgeRentPayment')({ token: 'v1.forged.token', payment_id: PENDING })), 'UNAUTHENTICATED');
-  failed(acknowledge(server(spreadsheet, { collector: '' }), ALEX, PENDING), 'FORBIDDEN');
-  failed(acknowledge(project, ALEX, '99999999-9999-4999-8999-000000000000'), 'RENT_NOT_FOUND');
-  assert.equal(rows(spreadsheet).find((r) => r.payment_id === PENDING).status, 'pending');
-  assert.equal(acknowledge(server(spreadsheet, { collector: FIXTURES.ROOMMATES[2].member_code }), JO, PENDING).ok, true, 'the designated admin can, whoever it is');
-});
-
-test('the collecting admin can acknowledge in any month, and it is a record in the monitoring list of important operations', () => {
-  const project = server(database());
-  const paid = pay(project, SAM, { month: '2026-04', amount_cents: 5 });
-  assert.equal(acknowledge(project, ALEX, paid.payment.payment_id).payment.month, '2026-04');
-  assert.ok(project.get('MONITOR_IMPORTANT_OPERATIONS').includes('adminAcknowledgeRentPayment'));
+  assert.equal(project.get('typeof adminAcknowledgeRentPayment'), 'undefined', 'no public endpoint');
+  assert.equal(project.get('typeof adminAcknowledgeRentPayment_'), 'undefined');
+  assert.equal(project.get('MONITOR_IMPORTANT_OPERATIONS').includes('adminAcknowledgeRentPayment'), false);
+  const seen = list(project, SAM).payments.find((p) => p.payment_id === PAID);
+  assert.deepEqual([seen.status, seen.acknowledged_at, seen.can_cancel], ['acknowledged', FIXTURES.RENT_PAYMENTS[0].acknowledged_at, false]);
+  assert.equal(list(project, ALEX).payments.find((p) => p.payment_id === PAID).status, 'acknowledged');
 });
 
 // Storage guards
@@ -369,26 +470,21 @@ const eventsOf = (project, run) => {
   return { result, events: project.lock.events.slice() };
 };
 
-test('cancelling and acknowledging each write the row with one setValues, and a failed write changes nothing', () => {
+test('cancelling writes the row with one setValues, and a failed write changes nothing', () => {
   const spreadsheet = database();
-  const project = server(spreadsheet);
+  const project = server(spreadsheet, { now: JUST_AFTER_PENDING });
   const writes = watchWrites(spreadsheet);
   assert.equal(cancel(project, SAM, PENDING).ok, true);
   assert.equal(writes.length, 1, 'cancelling is one write');
   assert.equal(writes[0].args[2], 1, 'one row');
-  const other = pay(project, JO, { amount_cents: 700 });
-  writes.length = 0;
-  assert.equal(acknowledge(project, ALEX, other.payment.payment_id).ok, true);
-  assert.equal(writes.length, 1, 'acknowledging is one write');
-  const row = rows(spreadsheet).find((r) => r.payment_id === other.payment.payment_id);
-  assert.deepEqual([row.status, row.acknowledged_by, row.acknowledged_at.toISOString(), row.cancelled_at, row.roommate_id, row.amount_cents], ['acknowledged', ALEX, NOW.toISOString(), '', JO, 700]);
+  const row = rows(spreadsheet).find((r) => r.payment_id === PENDING);
+  assert.deepEqual([row.status, row.cancelled_at.toISOString(), row.acknowledged_by, row.roommate_id, row.amount_cents], ['cancelled', JUST_AFTER_PENDING.toISOString(), '', SAM, 45000]);
 
   const broken = database();
-  const brokenProject = server(broken);
+  const brokenProject = server(broken, { now: JUST_AFTER_PENDING });
   watchWrites(broken, { fail: true });
   const before = JSON.stringify(rows(broken));
   failed(cancel(brokenProject, SAM, PENDING), 'WRITE_FAILED');
-  failed(acknowledge(brokenProject, ALEX, PENDING), 'WRITE_FAILED');
   assert.equal(JSON.stringify(rows(broken)), before, 'a failed write leaves the row exactly as it was');
   assert.deepEqual(brokenProject.lock.events.filter((e) => e === 'lock').length, brokenProject.lock.events.filter((e) => e === 'unlock').length, 'the lock is always released');
 });
@@ -396,12 +492,9 @@ test('cancelling and acknowledging each write the row with one setValues, and a 
 test('a successful write is flushed before the script lock is released; a write that changes nothing is not', () => {
   const spreadsheet = database();
   const project = server(spreadsheet);
-  const paid = eventsOf(project, () => pay(project, JO, { amount_cents: 800 }));
+  const paid = eventsOf(project, () => pay(project, JO, { submission_id: 'flushed-key-000000001', amount_cents: 800 }));
   assert.deepEqual(paid.events, ['lock', 'flush', 'unlock']);
-  const id = paid.result.payment.payment_id;
-  assert.deepEqual(eventsOf(project, () => pay(project, JO, { amount_cents: 800 })).events, ['lock', 'unlock'], 'a duplicate writes nothing, so nothing is flushed');
-  assert.deepEqual(eventsOf(project, () => acknowledge(project, ALEX, id)).events, ['lock', 'flush', 'unlock']);
-  assert.deepEqual(eventsOf(project, () => acknowledge(project, ALEX, id)).events, ['lock', 'unlock'], 'acknowledging again changes nothing');
+  assert.deepEqual(eventsOf(project, () => pay(project, JO, { submission_id: 'flushed-key-000000001', amount_cents: 800 })).events, ['lock', 'unlock'], 'a duplicate writes nothing, so nothing is flushed');
   const more = pay(project, JO, { amount_cents: 900 }).payment.payment_id;
   assert.deepEqual(eventsOf(project, () => cancel(project, JO, more)).events, ['lock', 'flush', 'unlock']);
   assert.deepEqual(eventsOf(project, () => cancel(project, JO, more)).events, ['lock', 'unlock']);
@@ -413,12 +506,12 @@ test('a failed flush is an error, the lock is still released, and a retry is saf
   const project = server(spreadsheet);
   project.flush.fail = true;
   const before = rows(spreadsheet).length;
-  const lost = eventsOf(project, () => pay(project, JO, { amount_cents: 1234, comment: 'retry me' }));
+  const lost = eventsOf(project, () => pay(project, JO, { submission_id: 'flush-key-0000000001', amount_cents: 1234, comment: 'retry me' }));
   failed(lost.result, 'WRITE_FAILED');
   assert.deepEqual(lost.events, ['lock', 'flush', 'unlock']);
   assert.equal(JSON.stringify(lost.result).includes('Spreadsheets'), false, 'no internal detail reaches the page');
   project.flush.fail = false;
-  const retried = pay(project, JO, { amount_cents: 1234, comment: 'retry me' });
+  const retried = pay(project, JO, { submission_id: 'flush-key-0000000001', amount_cents: 1234, comment: 'retry me' });
   assert.equal(retried.ok, true, JSON.stringify(retried));
   assert.equal(retried.duplicate, true, 'the retry finds the payment the failed call wrote, so it is stored once');
   assert.equal(rows(spreadsheet).length, before + 1);
@@ -430,12 +523,6 @@ test('a failed flush is an error, the lock is still released, and a retry is saf
   const cancelled = cancel(project, JO, id);
   assert.deepEqual([cancelled.ok, cancelled.payment.status], [true, 'cancelled']);
   assert.equal(rows(spreadsheet).filter((r) => r.payment_id === id).length, 1);
-
-  project.flush.fail = true;
-  failed(acknowledge(project, ALEX, PENDING), 'WRITE_FAILED');
-  project.flush.fail = false;
-  const receipt = acknowledge(project, ALEX, PENDING);
-  assert.deepEqual([receipt.ok, receipt.payment.status, receipt.payment.acknowledged_at], [true, 'acknowledged', NOW.toISOString()]);
 });
 
 test('a failed append stores nothing, skips the flush, releases the lock and can be retried at once', () => {
@@ -444,35 +531,15 @@ test('a failed append stores nothing, skips the flush, releases the lock and can
   const writes = watchWrites(spreadsheet, { failAppend: true });
   const before = rows(spreadsheet).length;
   project.flush.calls = 0;
-  failed(pay(project, JO, { amount_cents: 555 }), 'WRITE_FAILED');
+  failed(pay(project, JO, { submission_id: 'append-key-000000001', amount_cents: 555 }), 'WRITE_FAILED');
   assert.equal(rows(spreadsheet).length, before);
   assert.equal(project.flush.calls, 0, 'nothing was written, so nothing is flushed');
   assert.equal(project.lock.held, false);
   writes.length = 0;
   sheetOf(spreadsheet).appendRow = Object.getPrototypeOf(sheetOf(spreadsheet)).appendRow.bind(sheetOf(spreadsheet));
-  const again = pay(project, JO, { amount_cents: 555 });
+  const again = pay(project, JO, { submission_id: 'append-key-000000001', amount_cents: 555 });
   assert.deepEqual([again.ok, again.duplicate], [true, false]);
   assert.equal(rows(spreadsheet).length, before + 1);
-});
-
-test('the 60-second duplicate rule covers cancelled payments: the same payment is not stored again or reported as new', () => {
-  const spreadsheet = database();
-  const project = server(spreadsheet);
-  const first = pay(project, JO, { amount_cents: 3000, comment: 'rent' });
-  assert.equal(cancel(project, JO, first.payment.payment_id).ok, true);
-  const before = rows(spreadsheet).length;
-  const second = pay(project, JO, { amount_cents: 3000, comment: 'rent' });
-  failed(second, 'RENT_RECENTLY_CANCELLED');
-  assert.equal(second.payment, undefined, 'no payment is presented as sent');
-  assert.equal(rows(spreadsheet).length, before, 'nothing is stored');
-  assert.equal(list(project, JO).payments.filter((p) => p.status === 'pending' && p.amount_cents === 3000).length, 0);
-  assert.equal(pay(project, JO, { amount_cents: 3001, comment: 'rent' }).duplicate, false, 'a different amount is a different payment');
-  assert.equal(pay(project, SAM, { amount_cents: 3000, comment: 'rent' }).duplicate, false, 'the rule is per payer');
-  const later = server(spreadsheet, { now: new Date(NOW.getTime() + 61 * 1000) });
-  const fresh = pay(later, JO, { amount_cents: 3000, comment: 'rent' });
-  assert.deepEqual([fresh.ok, fresh.duplicate], [true, false], 'after the window it is a new payment');
-  const pending = pay(later, JO, { amount_cents: 3000, comment: 'rent' });
-  assert.deepEqual([pending.duplicate, pending.payment.payment_id], [true, fresh.payment.payment_id], 'a pending twin is still reported as the existing payment');
 });
 
 test('the storage layer validates the merged row and treats acknowledged and cancelled payments as final', () => {
@@ -517,7 +584,7 @@ test('the storage layer validates the merged row and treats acknowledged and can
   assert.equal(JSON.stringify(rows(spreadsheet).find((r) => r.payment_id === other)), closed, 'a cancelled payment is never reopened');
 });
 
-test('listing is never capped: more than 500 payments all come back, so totals and the pending inbox stay complete', () => {
+test('listing is never capped: more than 500 payments all come back, so totals and the household overview stay complete', () => {
   const MANY = 620;
   const SAMS = 560; // more than 500 of them are one roommate's own
   const spreadsheet = database({
@@ -532,7 +599,7 @@ test('listing is never capped: more than 500 payments all come back, so totals a
         row[at('month')] = PREFIX + '2026-02';
         row[at('amount_cents')] = 100;
         row[at('comment')] = '';
-        row[at('status')] = i === 0 ? 'pending' : 'cancelled'; // the oldest is the only one still pending
+        row[at('status')] = i === 0 ? 'pending' : 'cancelled'; // the oldest is the only one not cancelled
         row[at('created_at')] = new Date(Date.UTC(2025, 0, 1) + i * 60000);
         row[at('acknowledged_by')] = '';
         row[at('acknowledged_at')] = '';
@@ -545,14 +612,14 @@ test('listing is never capped: more than 500 payments all come back, so totals a
   const mine = list(project, SAM);
   assert.equal(mine.ok, true, JSON.stringify(mine).slice(0, 200));
   assert.equal(mine.payments.length, SAMS + FIXTURES.RENT_PAYMENTS.length, 'every one of Sam\'s payments, with no cut-off');
-  assert.ok(mine.payments.some((p) => p.payment_id === '00000000-0000-4000-8000-000000000000' && p.status === 'pending'), 'the oldest pending payment is still there');
+  assert.ok(mine.payments.some((p) => p.payment_id === '00000000-0000-4000-8000-000000000000' && p.status === 'reported'), 'the oldest reported payment is still there');
   assert.ok(mine.payments.every((p) => p.is_yours), 'only their own');
   const february = list(project, SAM, { month: '2026-02' }).payments;
   assert.equal(february.length, SAMS);
-  assert.equal(february.filter((p) => p.status === 'pending').length, 1);
+  assert.equal(february.filter((p) => p.status === 'reported').length, 1);
   const everyone = list(project, ALEX);
   assert.equal(everyone.payments.length, MANY + FIXTURES.RENT_PAYMENTS.length, 'the collecting admin sees everyone\'s');
-  assert.equal(everyone.payments.filter((p) => p.can_acknowledge).length, 2, 'both pending payments are in the inbox');
+  assert.equal(everyone.payments.filter((p) => p.status === 'reported').length, 2, 'both reported payments are in the overview');
   assert.deepEqual(list(project, KIM).payments.map((p) => p.is_yours), new Array(MANY - SAMS).fill(true), 'another roommate gets only their own');
   const times = everyone.payments.map((p) => Date.parse(p.created_at));
   assert.deepEqual(times, times.slice().sort((a, b) => b - a), 'still newest first');
@@ -700,7 +767,7 @@ test('a comment that looks like a formula is stored as text, and the page gets i
   assert.equal(setStatus(project, KIM, { comment: '   ' }).rent_status.comment, '', 'a blank comment is not stored');
 });
 
-test('setting a status never creates, acknowledges or changes a payment', () => {
+test('setting a status never creates or changes a payment', () => {
   const spreadsheet = database();
   const project = server(spreadsheet);
   const before = fixedPayments(spreadsheet);
@@ -709,7 +776,7 @@ test('setting a status never creates, acknowledges or changes a payment', () => 
   }
   assert.equal(fixedPayments(spreadsheet), before);
   assert.equal(list(project, SAM).payments.length, FIXTURES.RENT_PAYMENTS.length);
-  assert.equal(list(project, ALEX).payments.find((p) => p.payment_id === PENDING).status, 'pending', 'still waiting for the collecting admin');
+  assert.equal(list(project, ALEX).payments.find((p) => p.payment_id === PENDING).status, 'reported', 'still as it was reported');
 });
 
 test('status writes are one write each, flushed before the lock is released, and a failure is retry-safe', () => {

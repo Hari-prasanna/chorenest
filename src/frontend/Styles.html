@@ -70,6 +70,9 @@
     --shadow-raised: 0 12px 32px rgba(20, 20, 20, 0.16);
     --backdrop: rgba(12, 12, 13, 0.6);
 
+    /* The logo sits on a light plate in both themes: its brown and orange would sink into the dark one. */
+    --logo-plate: #ffffff;
+
     /* The current-turn card: warm yellow with black text in both themes. Overdue swaps in coral. */
     --hero-bg: #f5c542;
     --hero-border: #e3b22e;
@@ -143,6 +146,7 @@
     --input-bg: #111112;
     --input-border: #3a3a3f;
     --focus: #f5c542;
+    --logo-plate: #f4f2ed;
 
     --solid: #f5c542;
     --solid-hover: #ffd466;
@@ -246,7 +250,7 @@
 
   /* The shell is a column: header, (bar on wide screens), then the one scrolling region. */
   .page {
-    --gutter: max(var(--space-4), calc((100% - 728px) / 2));
+    --gutter: max(var(--space-4), env(safe-area-inset-left), env(safe-area-inset-right), calc((100% - 728px) / 2));
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -288,20 +292,12 @@
   }
 
   .logo {
+    flex: none;
     width: 32px;
     height: 32px;
-  }
-
-  .logo-bg {
-    fill: var(--hero-bg);
-  }
-
-  .logo-mark {
-    fill: var(--on-hero);
-  }
-
-  .logo-door {
-    fill: var(--hero-bg);
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--logo-plate) var(--logo-mark) center / contain no-repeat;
   }
 
   .env-badge {
@@ -417,7 +413,7 @@
     z-index: 5;
     display: flex;
     gap: var(--space-1);
-    padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
+    padding: var(--space-1) max(var(--space-2), env(safe-area-inset-right)) calc(var(--space-1) + env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left));
     border-top: var(--border-width) solid var(--border);
     background: var(--surface);
   }
@@ -982,6 +978,11 @@
 
   html[data-keyboard="open"] .tabs {
     display: none;
+  }
+
+  /* A phone pans the visual viewport to a focused field: the shell moves with it, so the header stays on screen. */
+  html[data-keyboard="open"] body {
+    transform: translateY(var(--app-top, 0px));
   }
 
   /* Cleaning photos: the offer after a cleaning, the buttons in History and profiles, the dialog and the gallery */
@@ -1644,6 +1645,14 @@
     padding: 28px var(--space-6);
   }
 
+  .auth-logo {
+    width: 168px;
+    height: 132px;
+    margin: 0 auto var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--logo-plate) var(--logo-full) center / calc(100% - 24px) no-repeat;
+  }
+
   .auth-head {
     text-align: center;
   }
@@ -1688,6 +1697,28 @@
     margin-top: 18px;
     font-size: var(--fs-sm);
     text-align: center;
+  }
+
+  /* Short phones: a smaller logo and less air above it keep "Have an invitation?" on the first screen. */
+  @media (max-width: 479px) and (max-height: 760px) {
+    .auth-screen {
+      padding-top: var(--space-3);
+    }
+
+    .auth-card {
+      padding-top: var(--space-5);
+    }
+
+    .auth-logo {
+      width: 112px;
+      height: 88px;
+      margin-bottom: var(--space-2);
+      background-size: calc(100% - 16px);
+    }
+
+    .auth-help {
+      margin-top: var(--space-2);
+    }
   }
 
   /* While the server checks the password the button stays readable and plainly busy. */
@@ -1978,6 +2009,11 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
+  }
+
+  /* A single figure (the Rent total) uses the whole row */
+  .stat-primary > :only-child {
+    grid-column: 1 / -1;
   }
 
   .stat-primary .stat-value {
@@ -2789,12 +2825,6 @@
     margin-top: var(--space-3);
   }
 
-  .rent-confirm {
-    flex-basis: 100%;
-    margin: 0;
-    font-size: var(--fs-sm);
-  }
-
   @media (max-width: 639px) {
     .history-table thead {
       position: absolute;
@@ -3004,6 +3034,11 @@
     .note,
     .button {
       transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.12s ease;
+    }
+
+    /* The shell follows a keyboard pan as it happens. */
+    html[data-keyboard="open"] body {
+      transition: none;
     }
 
     .hero {

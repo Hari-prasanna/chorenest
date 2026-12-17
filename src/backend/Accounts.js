@@ -70,7 +70,8 @@ function accountTarget_(roommates, request, action) {
   if (roommate.active !== true) throw invalidAccount_(label + ' is deactivated.');
   if (action === 'create') {
     if (hasAccount_(roommate)) throw appError_('ACCOUNT_EXISTS', label + ' already has an account. Reset its password instead. Nothing was changed.');
-    if (usernameTaken_(roommates, request.username, roommate.roommate_id)) {
+    // An invitation names no username yet: the roommate picks one when registering (Invitations.js).
+    if (request.username !== undefined && usernameTaken_(roommates, request.username, roommate.roommate_id)) {
       throw appError_('USERNAME_TAKEN', 'The username ' + request.username + ' is already taken. Nothing was changed.');
     }
   } else if (!hasAccount_(roommate) || !USERNAME_PATTERN.test(String(roommate.username)) || AUTH_ROLES.indexOf(roommate.role) === -1) {

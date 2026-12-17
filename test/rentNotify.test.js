@@ -13,12 +13,11 @@ const [ALEX, SAM, JO, KIM] = FIXTURES.ROOMMATES.map((r) => r.roommate_id); // Al
 const [ALEX_CODE, SAM_CODE, JO_CODE, KIM_CODE] = FIXTURES.ROOMMATES.map((r) => r.member_code);
 const CHATS = { [ALEX_CODE]: '1001', [SAM_CODE]: '1002', [JO_CODE]: '1003', [KIM_CODE]: '1004' };
 const LIVE = {
-  TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_ID: GROUP, APP_URL: 'https://chorenest.example.com/app', TELEGRAM_DRY_RUN: 'false',
+  TELEGRAM_BOT_TOKEN: TOKEN, APP_URL: 'https://chorenest.example.com/app', TELEGRAM_DRY_RUN: 'false',
   RENT_NOTIFICATIONS_ENABLED: 'true', RENT_TELEGRAM_CHATS: JSON.stringify(CHATS), RENT_COLLECTOR_MEMBER_CODE: ALEX_CODE,
 };
 const MARCH_10 = new Date('2026-03-10T08:30:00Z'); // 09:30 Berlin, winter time
 const PREFIX = String.fromCharCode(0x200b);
-const PENDING = FIXTURES.RENT_PAYMENTS[1].payment_id; // Sam's pending payment for January 2026
 
 const at = (date) => new Date(Date.parse(`${date}T09:30:00Z`) - (date >= '2026-03-29' && date < '2026-10-25' ? 2 : 1) * 3600 * 1000); // 09:30 Berlin
 const rowFrom = (headers, record) => headers.map((header) => (header in record ? record[header] : ''));
@@ -45,8 +44,9 @@ const chatsReached = (project) => sends(project).map((m) => m.chat_id).sort();
 const remind = (project) => plain(project.get('runScheduledRentReminder_')(project.get('new Date()')));
 const state = (project) => (project.properties.RENT_REMINDER_STATE ? JSON.parse(project.properties.RENT_REMINDER_STATE) : null);
 const tokenOf = (project, who) => asSignedIn(project, { roommate_id: who }).token;
-const pay = (project, who, request = {}) => plain(project.get('submitRentPayment')({ token: tokenOf(project, who), month: '2026-03', amount_cents: 45000, ...request }));
-const acknowledge = (project, who, id) => plain(project.get('adminAcknowledgeRentPayment')({ token: tokenOf(project, who), payment_id: id }));
+let submissions = 0;
+const pay = (project, who, request = {}) => plain(project.get('submitRentPayment')({ token: tokenOf(project, who), submission_id: 'sub-' + String(++submissions).padStart(16, '0'), month: '2026-03', amount_cents: 45000, ...request }));
+const cancel = (project, who, id) => plain(project.get('cancelRentPayment')({ token: tokenOf(project, who), payment_id: id }));
 const payments = (spreadsheet) => JSON.stringify(spreadsheet.getSheetByName('RENT_PAYMENTS').values);
 
 // ---------- the monthly reminder: when ----------
@@ -133,13 +133,33 @@ test('inactive roommates and roommates without a private chat are skipped', () =
   assert.deepEqual(chatsReached(project), ['1001', '1002']);
 });
 
-test('the message asks for a status update, links the app and names no one', () => {
-  const project = app(database());
+test('the message greets the person, asks for a status update and offers one button into ChoreNest; no amount or comment', () => {
+  const project = app(database({ payments: [{ roommate_id: SAM, month: PREFIX + '2026-03', amount_cents: 31337, comment: PREFIX + 'Secret payment note' }] }), { properties: { ...LIVE, TELEGRAM_CHAT_ID: GROUP } });
   remind(project);
-  const [message] = sends(project);
-  assert.equal(message.text, 'ChoreNest rent reminder\nYour rent status for Mar 2026 is still "update needed". Update it, or pause reminders, in Rent.\nOpen ChoreNest: https://chorenest.example.com/app');
-  assert.equal(message.disable_web_page_preview, true);
-  assert.equal(new Set(sends(project).map((m) => m.text)).size, 1, 'the same text for everyone');
+  const messages = sends(project);
+  const alex = messages.find((m) => m.chat_id === CHATS[ALEX_CODE]);
+  assert.equal(alex.text, '<b>Rent reminder</b>\nHi Alex, your rent status for Mar 2026 is still “update needed”.\nUpdate it, or pause reminders, in Rent.');
+  for (const message of messages) {
+    assert.equal(message.parse_mode, 'HTML');
+    assert.equal(message.disable_web_page_preview, true);
+    assert.deepEqual(message.reply_markup, { inline_keyboard: [[{ text: 'Open ChoreNest', url: 'https://chorenest.example.com/app' }]] });
+    assert.doesNotMatch(message.text, /313|Secret|http/);
+  }
+  assert.ok(!messages.some((m) => m.chat_id === GROUP), 'never the group');
+  assert.equal(new Set(messages.map((m) => m.text)).size, messages.length, 'each person gets their own greeting');
+});
+
+test('a name is escaped for Telegram HTML and cut to a safe length', () => {
+  const spreadsheet = database();
+  const roommates = spreadsheet.getSheetByName('ROOMMATES');
+  const name = roommates.values[0].indexOf('name');
+  roommates.values[1][name] = '<i>Al&ex</i>';
+  roommates.values[2][name] = 'X'.repeat(80);
+  const project = app(spreadsheet);
+  remind(project);
+  const text = (code) => sends(project).find((m) => m.chat_id === CHATS[code]).text;
+  assert.match(text(ALEX_CODE), /Hi &lt;i&gt;Al&amp;ex&lt;\/i&gt;, your/);
+  assert.match(text(SAM_CODE), new RegExp('Hi X{30}, your'));
 });
 
 // ---------- once per recipient and date ----------
@@ -192,7 +212,7 @@ test('a dry run (the DEV default) builds the message and sends, claims and write
     const project = app(database(), { properties });
     const result = remind(project);
     assert.deepEqual([result.ok, result.dryRun, result.due, project.fetches.length, state(project)], [true, true, 4, 0, null]);
-    assert.match(result.text, /^ChoreNest rent reminder\n/);
+    assert.match(result.text, /^<b>Rent reminder<\/b>\nHi there, your rent status/, 'no real name in a dry run');
   }
 });
 
@@ -289,36 +309,51 @@ test('a new payment report tells the collecting admin privately, once, without a
   const result = pay(project, JO, { amount_cents: 31337, comment: 'Secret note' });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(sends(project).map((m) => m.chat_id), ['1001'], 'only the collector’s private chat');
-  assert.equal(sends(project)[0].text, 'ChoreNest rent\nJo Example reported a rent payment for Mar 2026. Review it in Rent, Inbox.\nOpen ChoreNest: https://chorenest.example.com/app');
+  assert.equal(sends(project)[0].text, '<b>Rent payment reported</b>\nHi Alex, Jo Example reported a payment for Mar 2026.\nYou can see it in Rent, Household.');
+  assert.equal(sends(project)[0].parse_mode, 'HTML');
+  assert.equal(sends(project)[0].disable_web_page_preview, true);
+  assert.deepEqual(sends(project)[0].reply_markup, { inline_keyboard: [[{ text: 'Open ChoreNest', url: 'https://chorenest.example.com/app' }]] });
   assert.doesNotMatch(JSON.stringify(sends(project)), /313|Secret/);
   assert.deepEqual(lock.events.slice(-4), ['lock', 'flush', 'unlock', 'telegram'], 'sent after the write is flushed and the lock released');
   assert.ok(!JSON.stringify([project.logs, project.events]).match(/1001|Jo Example|313|Secret|123456789:AA/));
 });
 
 test('a duplicate, refused or invalid report sends nothing, and neither does the collecting admin’s own', () => {
-  const project = app(database());
-  assert.equal(pay(project, JO, { amount_cents: 100 }).duplicate, false);
-  assert.equal(pay(project, JO, { amount_cents: 100 }).duplicate, true);
+  const spreadsheet = database();
+  const project = app(spreadsheet);
+  assert.equal(pay(project, JO, { submission_id: 'notice-key-000000001', amount_cents: 100 }).duplicate, false);
+  assert.equal(pay(project, JO, { submission_id: 'notice-key-000000001', amount_cents: 100 }).duplicate, true);
   assert.equal(project.fetches.length, 1, 'the repeat is not a new report');
+  const later = app(spreadsheet, { now: new Date(MARCH_10.getTime() + 3600 * 1000) });
+  assert.equal(pay(later, JO, { submission_id: 'notice-key-000000001', amount_cents: 100 }).duplicate, true, 'a retry long after the first report is still the same payment');
+  assert.equal(later.fetches.length, 0, 'and it sends nothing');
+  assert.equal(pay(project, JO, { amount_cents: 100 }).duplicate, true, 'the same payment under a new key within the minute');
+  assert.equal(project.fetches.length, 1, 'is not a new report either');
   for (const bad of [{ month: '2020-01' }, { amount_cents: 0 }, { amount_cents: 1.5 }, { comment: 'x'.repeat(1001) }, { extra: true }]) assert.equal(pay(project, KIM, bad).ok, false);
   assert.equal(pay(project, ALEX, { amount_cents: 200 }).ok, true, 'the collector may report their own payment');
   assert.equal(project.fetches.length, 1, 'but is not told about it');
 });
 
-test('an acknowledgement tells the payer privately, once; a repeat, a cancelled payment or a refusal sends nothing', () => {
-  const project = app(database());
-  assert.equal(acknowledge(project, ALEX, PENDING).ok, true);
-  assert.deepEqual(sends(project).map((m) => [m.chat_id, m.text]), [['1002', 'ChoreNest rent\nThe collecting admin acknowledged your rent payment for Jan 2026.\nOpen ChoreNest: https://chorenest.example.com/app']]);
-  assert.equal(acknowledge(project, ALEX, PENDING).ok, true, 'acknowledging again is allowed and changes nothing');
-  assert.equal(project.fetches.length, 1, 'so it does not notify again');
-  assert.equal(acknowledge(project, ALEX, FIXTURES.RENT_PAYMENTS[0].payment_id).ok, true, 'already acknowledged in the fixture');
+test('one key is one message: a late retry, a reused key, a cancel and a retry of a cancelled payment send nothing more', () => {
+  const spreadsheet = database();
+  const project = app(spreadsheet);
+  const key = 'one-message-key-00001';
+  const sent = pay(project, JO, { submission_id: key, amount_cents: 2500 });
   assert.equal(project.fetches.length, 1);
-  assert.equal(acknowledge(project, SAM, PENDING).ok, false, 'a roommate cannot acknowledge');
-  assert.equal(project.fetches.length, 1);
-  const cancelled = app(database({ payments: [{ roommate_id: SAM, month: PREFIX + '2026-03', amount_cents: 100, status: 'cancelled', cancelled_at: new Date('2026-03-03T00:00:00Z') }] }));
-  const id = 'cccccccc-cccc-4ccc-8ccc-000000000000';
-  assert.equal(acknowledge(cancelled, ALEX, id).ok, false);
-  assert.equal(cancelled.fetches.length, 0);
+  const late = app(spreadsheet, { now: new Date(MARCH_10.getTime() + 2 * 3600 * 1000) }); // the unconfirmed request arriving long after
+  assert.equal(pay(late, JO, { submission_id: key, amount_cents: 2500 }).duplicate, true);
+  assert.equal(pay(late, JO, { submission_id: key, amount_cents: 9900 }).error.code, 'RENT_SUBMISSION_USED', 'the page reused the key for its next draft');
+  assert.equal(late.fetches.length, 0);
+  assert.equal(cancel(project, JO, sent.payment.payment_id).ok, true);
+  assert.equal(pay(project, JO, { submission_id: key, amount_cents: 2500 }).error.code, 'RENT_RECENTLY_CANCELLED');
+  assert.equal(project.fetches.length, 1, 'only the report itself was sent');
+  assert.equal(project.get('typeof adminAcknowledgeRentPayment'), 'undefined', 'and nobody is told about an acknowledgement any more');
+});
+
+test('without a collecting admin a payment is stored and nobody is messaged', () => {
+  const project = app(database(), { properties: { ...LIVE, RENT_COLLECTOR_MEMBER_CODE: '' } });
+  assert.equal(pay(project, JO).ok, true);
+  assert.equal(project.fetches.length, 0);
 });
 
 test('a Telegram failure changes nothing that was stored and does not change the answer', () => {
@@ -331,8 +366,6 @@ test('a Telegram failure changes nothing that was stored and does not change the
     assert.equal(project.fetches.length, 1, 'a send was attempted');
     assert.deepEqual([result.ok, result.duplicate, result.payment.status, result.payment.amount_cents], [quietResult.ok, quietResult.duplicate, quietResult.payment.status, quietResult.payment.amount_cents]);
     assert.equal(spreadsheet.getSheetByName('RENT_PAYMENTS').values.length, quiet.getSheetByName('RENT_PAYMENTS').values.length, 'the payment is stored');
-    const ack = acknowledge(project, ALEX, PENDING);
-    assert.deepEqual([ack.ok, ack.payment.status], [true, 'acknowledged']);
   }
 });
 
@@ -349,20 +382,12 @@ test('off by default, quiet in a dry run, and nothing without a private chat or 
     assert.equal(pay(project, JO).ok, true);
     assert.equal(project.fetches.length, 0, JSON.stringify(Object.keys(properties).filter((k) => properties[k] === undefined)));
   }
-  const noChat = app(database(), { properties: { ...LIVE, RENT_TELEGRAM_CHATS: JSON.stringify({ [ALEX_CODE]: '1001' }) } });
-  assert.equal(acknowledge(noChat, ALEX, PENDING).ok, true, 'a payer without a chat is simply not told');
-  assert.equal(noChat.fetches.length, 0);
 });
 
-test('an inactive payer is not told, and changing a status never sends a message', () => {
-  const spreadsheet = database();
-  const roommates = spreadsheet.getSheetByName('ROOMMATES').values;
-  const project = app(spreadsheet);
+test('changing a status never sends a message', () => {
+  const project = app(database());
   assert.equal(plain(project.get('setRentStatus')({ token: tokenOf(project, SAM), month: '2026-03', status: 'rent_handled' })).ok, true);
   assert.equal(project.fetches.length, 0);
-  roommates.find((row) => row[0] === SAM)[roommates[0].indexOf('active')] = false;
-  assert.equal(acknowledge(project, ALEX, PENDING).ok, true);
-  assert.equal(project.fetches.length, 0, 'Sam was deactivated');
 });
 
 test('payments are unchanged by a reminder run', () => {

@@ -11,16 +11,16 @@ function acceptSwap(request) {
   return observe_('acceptSwap', acceptSwap_, request);
 }
 
-function adminAcknowledgeRentPayment(request) {
-  return observe_('adminAcknowledgeRentPayment', adminAcknowledgeRentPayment_, request);
-}
-
 function adminAddRoommate(request) {
   return observe_('adminAddRoommate', adminAddRoommate_, request);
 }
 
 function adminChangeRole(request) {
   return observe_('adminChangeRole', adminChangeRole_, request);
+}
+
+function adminCreateInvitation(request) {
+  return observe_('adminCreateInvitation', adminCreateInvitation_, request);
 }
 
 function adminDisableSignIn(request) {
@@ -165,6 +165,10 @@ function setRentStatus(request) {
 
 function signIn(request) {
   return observe_('signIn', signIn_, request);
+}
+
+function registerWithInvitation(request) {
+  return observe_('registerWithInvitation', registerWithInvitation_, request);
 }
 
 function requestPasswordReset(request) {

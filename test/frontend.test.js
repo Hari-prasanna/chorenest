@@ -245,7 +245,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     },
   };
   for (const name of ['getRotationSchedule', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
-    'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminMonitoringSummary', 'adminHealthCheck', 'submitFeedback', 'adminListFeedback', 'adminSetFeedbackStatus', 'listRentPayments', 'submitRentPayment', 'cancelRentPayment', 'adminAcknowledgeRentPayment', 'listRentStatuses', 'setRentStatus']) {
+    'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminMonitoringSummary', 'adminHealthCheck', 'submitFeedback', 'adminListFeedback', 'adminSetFeedbackStatus', 'listRentPayments', 'submitRentPayment', 'cancelRentPayment', 'listRentStatuses', 'setRentStatus']) {
     run[name] = function (...args) {
       calls.push(name);
       callArguments.push(JSON.parse(JSON.stringify(args))); // plain data, as google.script.run would send it
@@ -352,7 +352,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   vm.runInContext(scriptOf('AdminView.html'), context);
   vm.runInContext(scriptOf('MonitoringView.html'), context);
   vm.runInContext(scriptOf('Shell.html'), context);
-  vm.runInContext(scriptOf('Diagnostics.html'), context); // temporary, with the console diagnostics
   vm.runInContext(scriptOf('App.html'), context);
 
   return {
@@ -904,6 +903,7 @@ test('the page includes only frontend files that exist', () => {
   const includes = [...read('Index.html').matchAll(/include_\('([^']+)'\)/g)].map((m) => m[1]);
   assert.deepEqual(includes, [
     'frontend/Styles',
+    'frontend/Brand',
     'frontend/Storage',
     'frontend/Theme',
     'frontend/ScheduleView',
@@ -921,7 +921,6 @@ test('the page includes only frontend files that exist', () => {
     'frontend/AdminView',
     'frontend/MonitoringView',
     'frontend/Shell',
-    'frontend/Diagnostics',
     'frontend/App',
   ]);
   for (const name of includes) assert.ok(fs.existsSync(path.join(FRONTEND_DIR, `${name.replace('frontend/', '')}.html`)), name);
@@ -1124,7 +1123,7 @@ test('the only buttons are the known ones, and the only navigation is the four-s
     for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
       assert.match(
         button,
-        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|rent)"|id="profile-button"|class="button auth-submit" type="submit"|class="button" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|retry-rent|retry-rent-status|rent-status-open|rent-status-cancel|rent-status-pick|rent-status-pause|rent-status-resume|rent-month-prev|rent-month-next|rent-section|rent-cancel|rent-ack-ask|rent-ack-back|rent-ack-confirm|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
+        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|rent)"|id="profile-button"|class="button auth-submit" type="submit"|class="button" type="submit"|data-action="(dismiss-beta|close-profile|sign-out|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-invite|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|register|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|retry-rent|retry-rent-status|rent-status-open|rent-status-cancel|rent-status-pick|rent-status-pause|rent-status-resume|rent-month-prev|rent-month-next|rent-section|rent-cancel|rent-ack-ask|rent-ack-back|rent-ack-confirm|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
         `${file}: ${button}`
       );
     }
@@ -1145,8 +1144,29 @@ test('the only buttons are the known ones, and the only navigation is the four-s
 test('the design uses no external assets or frameworks', () => {
   for (const [file, source] of frontendSources()) {
     // Photos are the one place images appear: PhotoView draws only data: URIs built from our own bytes (see safePhotoSrc).
-    assert.doesNotMatch(source, file === 'PhotoView.html' ? /https?:|url\(|@import|<link|<iframe|<script src|blob:/ : /https?:|url\(|@import|<link|<img|<iframe|<script src|\bsrc=/, file);
+    // The logo is the other: Brand.html inlines two WebP data: URIs, and url() is allowed nowhere else.
+    const checked = file === 'Brand.html' ? source.replace(/url\("data:image\/webp;base64,[A-Za-z0-9+/=]+"\)/g, '') : source;
+    assert.doesNotMatch(checked, file === 'PhotoView.html' ? /https?:|url\(|@import|<link|<iframe|<script src|blob:/ : /https?:|url\(|@import|<link|<img|<iframe|<script src|\bsrc=/, file);
   }
+});
+
+test('the logo is inlined once, stays light, and only the header symbol and the sign-in card use it', () => {
+  const images = [...read('Brand.html').matchAll(/--logo-(mark|full): url\("data:image\/webp;base64,([A-Za-z0-9+/=]+)"\);/g)];
+  assert.deepEqual(images.map((m) => m[1]), ['mark', 'full']);
+  const [mark, full] = images.map((m) => Buffer.from(m[2], 'base64'));
+  for (const bytes of [mark, full]) assert.equal(bytes.subarray(0, 4).toString() + bytes.subarray(8, 12).toString(), 'RIFFWEBP', 'a WebP file');
+  assert.ok(mark.length <= 8 * 1024 && full.length <= 32 * 1024, `the logo stays light: ${mark.length} and ${full.length} bytes`);
+  const index = read('Index.html');
+  assert.match(index, /include_\('frontend\/Styles'\) \?>\s+<\?!= include_\('frontend\/Brand'\)/);
+  assert.match(index, /<span class="logo" aria-hidden="true"><\/span>/);
+  assert.doesNotMatch(index, /<svg class="logo"/, 'the old drawn house is gone');
+  const css = read('Styles.html');
+  assert.match(css, /\.logo \{[^}]*var\(--logo-plate\) var\(--logo-mark\)/);
+  assert.match(css, /\.auth-logo \{[^}]*var\(--logo-plate\) var\(--logo-full\)/);
+  assert.equal(css.match(/--logo-plate:/g).length, 2, 'one plate colour per theme');
+  const shortPhone = css.indexOf('@media (max-width: 479px) and (max-height: 760px)');
+  assert.ok(shortPhone > css.indexOf('.auth-help {'), 'the short-phone rules come after the base ones they override');
+  assert.match(css.slice(shortPhone, shortPhone + 700), /\.auth-logo \{[^}]*height: 88px[^}]*\}[^]*\.auth-help \{[^}]*margin-top: var\(--space-2\)/, 'a smaller logo and tighter links keep the registration link on the first screen');
 });
 
 test('colours live in the theme tokens: one dark block, no stray colours, system preference handled in JS', () => {
@@ -1256,7 +1276,8 @@ test('signed out, the page shows only the sign-in card and asks the server for n
   assert.equal(page.authScreen.hidden, false);
   assert.equal(page.mainContent.hidden, true);
   assert.equal(page.profileButton.hidden, true);
-  assert.match(textOf(page.authScreen.innerHTML), /^Welcome home Sign in to see whose turn it is\. Username Password Show Sign in Forgot password\?$/);
+  assert.match(page.authScreen.innerHTML, /^<section class="card auth-card" aria-labelledby="auth-title"><div class="auth-logo" role="img" aria-label="ChoreNest"><\/div><div class="auth-head">/, 'the full logo heads the sign-in card');
+  assert.match(textOf(page.authScreen.innerHTML), /^Welcome home Sign in to see whose turn it is\. Username Password Show Sign in Forgot password\? Have an invitation\? Create your account$/);
   assert.match(page.authScreen.innerHTML, /autocomplete="username"/);
   assert.match(page.authScreen.innerHTML, /type="password" autocomplete="current-password"/);
   assert.equal(page.authInputs['sign-in-username'].focused, 1);
@@ -4172,6 +4193,7 @@ function openReset() {
 test('Forgot password leads to the email screen; Back returns to sign-in; nothing is asked until an address is given', () => {
   const page = openReset();
   assert.match(authText(page), /^Reset your password Enter the email address your household registered for you\. We’ll send a 6-digit code to it\. Email Send code Back to sign in$/);
+  assert.doesNotMatch(page.authScreen.innerHTML, /auth-logo/, 'the full logo is only on the sign-in card');
   assert.match(page.authScreen.innerHTML, /id="reset-email" type="email" autocomplete="email"/);
   assert.equal(page.authInputs['reset-email'].focused, 1);
   page.authInputs['reset-email'].value = 'not an address';
@@ -4548,12 +4570,12 @@ test('the numbers in Help & Guide are still in the business rules', () => {
   for (const rule of [/15 on time, 10 late/, /Sunday 23:59:59 is on time/, /1 to 1,000 characters/, /5 reports per 10 minutes/, /last 14 days, with 30, 90 and all-time/, /session is signed, fixed at 30 days/]) assert.match(rules, rule);
 });
 
-// Rent: loaded on the first visit, then updated from each answer; amounts are whole cents; the collecting admin gets an inbox
+// Rent: loaded on the first visit, then updated from each answer; amounts are whole cents; the collecting admin gets a read-only household overview
 
 const NOW_MONTH = (page) => page.view('currentRentMonth(Date.now())');
 const rentPayment = (n, extra = {}) => ({
-  payment_id: `pay-${n}`, month: '2026-01', amount_cents: 45000, comment: '', status: 'pending', created_at: '2026-01-05T09:00:00.000Z',
-  acknowledged_at: null, cancelled_at: null, is_yours: true, can_cancel: true, can_acknowledge: false, payer: { roommate_id: 'id-Hari', name: 'Hari', avatar: null }, ...extra,
+  payment_id: `pay-${n}`, month: '2026-01', amount_cents: 45000, comment: '', status: 'reported', created_at: '2026-01-05T09:00:00.000Z',
+  acknowledged_at: null, cancelled_at: null, is_yours: true, can_cancel: true, payer: { roommate_id: 'id-Hari', name: 'Hari', avatar: null }, ...extra,
 });
 const rentList = (payments, isCollector = false) => ({ ok: true, is_collector: isCollector, payments });
 const rentText = (page) => textOf(page.panels.rent.innerHTML);
@@ -4620,10 +4642,10 @@ test('Rent shows an error with a retry, and a malformed answer is not trusted', 
   page.rentClick('retry-rent');
   page.succeed(rentList([]));
   assert.match(rentText(page), /Nothing sent yet/);
-  assert.doesNotMatch(page.panels.rent.innerHTML, /Inbox/, 'a member has no inbox');
+  assert.doesNotMatch(page.panels.rent.innerHTML, /Household/, 'a member has no household overview');
 });
 
-test('Rent totals count only your own pending and acknowledged payments for the chosen month', () => {
+test('the Rent total counts your own reported and earlier acknowledged payments for the chosen month, not cancelled ones', () => {
   const month = '2026-01';
   const page = withHari();
   page.tabClick('rent');
@@ -4636,11 +4658,13 @@ test('Rent totals count only your own pending and acknowledged payments for the 
     rentPayment(5, { amount_cents: 31000, is_yours: false, payer: { roommate_id: 'id-Sam', name: 'Sam', avatar: null } }),
   ]));
   const text = rentText(page);
-  assert.match(text, /Acknowledged €120\.50 1 payment Pending €450\.00 1 payment/);
-  assert.match(text, /Payments (€|Pending|Acknowledged|Cancelled)/);
+  assert.match(text, /Reported for January 2026 €570\.50 2 payments/);
+  assert.doesNotMatch(text, /Pending|waiting|Acknowledge /, 'nothing waits for approval');
+  assert.match(text, /Reported/);
+  assert.match(text, /Acknowledged/, 'an acknowledged payment from before keeps its label');
   assert.match(text, /Cancelled/, 'a cancelled payment stays in the history');
   assert.doesNotMatch(text, /€310\.00|Sam|€777\.00/, 'someone else’s payment and another month do not appear');
-  assert.equal((page.panels.rent.innerHTML.match(/data-action="rent-cancel"/g) || []).length, 1, 'only the pending payment can be cancelled');
+  assert.equal((page.panels.rent.innerHTML.match(/data-action="rent-cancel"/g) || []).length, 1, 'only what the server allows can be cancelled');
 });
 
 test('a rent payment is validated, sent once with whole cents, and clears the draft', () => {
@@ -4656,20 +4680,23 @@ test('a rent payment is validated, sent once with whole cents, and clears the dr
   page.rentSubmit();
   page.rentSubmit();
   assert.equal(rentCalls(page).length, 2, 'a second submit while sending is ignored');
-  assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-Hari', month, amount_cents: 45050, comment: 'January <b>rent</b>' }]);
+  const sent = page.callArguments[page.calls.length - 1][0];
+  assert.match(sent.submission_id, /^[0-9a-f]{32}$/, 'one random key per payment');
+  assert.deepEqual(sent, { token: 'token-Hari', submission_id: sent.submission_id, month, amount_cents: 45050, comment: 'January <b>rent</b>' });
   assert.match(page.panels.rent.innerHTML, /Sending…/);
   assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* disabled/);
   page.succeed({ ok: true, duplicate: false, payment: rentPayment(9, { month, amount_cents: 45050, comment: 'January <b>rent</b>' }) });
   const html = page.panels.rent.innerHTML;
-  assert.match(textOf(html), /Payment sent\. It stays pending until the collecting admin acknowledges it\./);
+  assert.match(textOf(html), /Payment reported\. You can cancel it for 24 hours\./);
   assert.match(html, /id="rent-amount"[^>]* value=""/);
-  assert.match(textOf(html), /Pending €450\.50 1 payment/);
+  assert.match(textOf(html), /Reported for \w+ \d{4} €450\.50 1 payment/);
+  assert.equal(page.storage.has(PENDING_KEY), false, 'a payment stored under the key ends it');
   assert.doesNotMatch(html, /<b>rent<\/b>/, 'the comment is escaped');
   assert.match(html, /January &lt;b&gt;rent&lt;\/b&gt;/);
   assert.equal(rentCalls(page).length, 2, 'the list is updated from the answer, with no refetch');
 });
 
-test('a failed rent payment keeps what was typed, and an unconfirmed one says to check the list', () => {
+test('a failed rent payment keeps what was typed, an unconfirmed one says to check the list, and no refusal ends the key', () => {
   const page = openRent();
   page.rentType('rent-amount', '450');
   page.rentType('rent-comment', 'January');
@@ -4684,7 +4711,7 @@ test('a failed rent payment keeps what was typed, and an unconfirmed one says to
   assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* value="450"/);
   page.rentSubmit();
   page.succeed({ ok: false, error: { code: 'RENT_RECENTLY_CANCELLED' } });
-  assert.match(textOf(page.panels.rent.innerHTML), /You cancelled that exact payment a moment ago/);
+  assert.match(textOf(page.panels.rent.innerHTML), /You cancelled that payment a moment ago\. Wait a minute, then press Send/);
   assert.equal(page.view('rent.payments.length'), 0, 'a refused duplicate adds nothing to the list');
   page.rentSubmit();
   page.succeed({ ok: false, error: { code: 'WRITE_FAILED' } });
@@ -4692,6 +4719,169 @@ test('a failed rent payment keeps what was typed, and an unconfirmed one says to
   page.rentSubmit();
   page.succeed({ ok: false, error: { code: 'SOMETHING_NEW' } });
   assert.match(textOf(page.panels.rent.innerHTML), /Something went wrong\. Nothing was changed/);
+  const keys = page.calls.map((name, i) => (name === 'submitRentPayment' ? page.callArguments[i][0].submission_id : null)).filter(Boolean);
+  assert.deepEqual([keys.length, new Set(keys).size], [5, 1], 'every attempt went out under the one open key');
+  assert.equal(page.storage.get(PENDING_KEY), keys[0]);
+});
+
+const PENDING_KEY = 'chorenest-rent-submission:DEV:id-Hari';
+const lastArgs = (page) => page.callArguments[page.calls.length - 1][0];
+const sendRentDraft = (page, amount, comment) => {
+  page.rentType('rent-amount', amount);
+  if (comment !== undefined) page.rentType('rent-comment', comment);
+  page.rentSubmit();
+};
+
+test('an unconfirmed payment keeps its key, stored without amount or comment, and a retry of the same draft reuses it', () => {
+  const page = openRent();
+  sendRentDraft(page, '450', 'January');
+  const key = lastArgs(page).submission_id;
+  assert.match(key, /^[0-9a-f]{32}$/);
+  assert.equal(page.storage.get(PENDING_KEY), key, 'only the key is kept on the device: no amount, comment or token');
+  page.fail();
+  assert.equal(page.calls[page.calls.length - 1], 'listRentPayments');
+  assert.deepEqual(lastArgs(page), { token: 'token-Hari', submission_id: key }, 'the reload asks the server about that attempt');
+  page.succeed(rentList([])); // an answer that says nothing about the attempt settles nothing
+  assert.equal(page.storage.get(PENDING_KEY), key);
+  page.rentSubmit();
+  assert.equal(page.calls[page.calls.length - 1], 'submitRentPayment');
+  assert.equal(lastArgs(page).submission_id, key, 'a delayed retry of the same payment carries the same key');
+  page.succeed({ ok: false, error: { code: 'WRITE_FAILED' } });
+  page.succeed(rentList([]));
+  page.rentSubmit();
+  assert.equal(lastArgs(page).submission_id, key, 'still the same key after a second unconfirmed save');
+  page.succeed({ ok: true, duplicate: true, payment: rentPayment(1, { month: NOW_MONTH(page), comment: 'January' }) });
+  assert.match(rentText(page), /That payment was already sent a moment ago\./);
+  assert.equal(page.storage.get(PENDING_KEY), key, 'a duplicate may be another payment from the last minute, so the key stays');
+  assert.deepEqual([page.calls[page.calls.length - 1], lastArgs(page).submission_id], ['listRentPayments', key]);
+  page.succeed({ ...rentList([rentPayment(1, { month: NOW_MONTH(page), comment: 'January' })]), submission: { found: true, payment_id: 'pay-1' } });
+  assert.equal(page.storage.has(PENDING_KEY), false, 'the server says a payment under the key is stored: it ends');
+  assert.match(rentText(page), /That payment was already sent a moment ago\./, 'and the notice stays as it was');
+});
+
+test('a changed draft goes out under the unconfirmed key, so the server stores at most one of the two', () => {
+  const page = openRent();
+  const month = NOW_MONTH(page);
+  sendRentDraft(page, '450');
+  const key = lastArgs(page).submission_id;
+  page.fail();
+  page.succeed(rentList([])); // the reload itself could not settle it
+  sendRentDraft(page, '120');
+  assert.deepEqual([page.calls[page.calls.length - 1], lastArgs(page).submission_id, lastArgs(page).amount_cents], ['submitRentPayment', key, 12000], 'the key is not dropped because the draft changed');
+  page.succeed({ ok: false, error: { code: 'RENT_SUBMISSION_USED' } }); // the 450 had been stored after all
+  assert.match(rentText(page), /Your earlier payment was saved, so this one wasn’t sent\./);
+  assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* value="120"/, 'the new draft is kept');
+  assert.deepEqual([page.calls[page.calls.length - 1], lastArgs(page).submission_id], ['listRentPayments', key], 'the list is reloaded to show it');
+  page.succeed({ ...rentList([rentPayment(7, { month })]), submission: { found: true, payment_id: 'pay-7' } });
+  assert.equal(page.storage.has(PENDING_KEY), false);
+  assert.match(rentText(page), /Your earlier payment was saved, so this one wasn’t sent\./, 'the explanation stays');
+  assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* value="120"/, 'a different draft stays for the payer to decide');
+  page.rentSubmit();
+  assert.equal(page.calls[page.calls.length - 1], 'submitRentPayment');
+  assert.notEqual(lastArgs(page).submission_id, key, 'only now does a separate payment get its own key');
+  assert.equal(lastArgs(page).amount_cents, 12000);
+});
+
+test('"not found" keeps the key: the request may still arrive, so the next send reuses it and no new key is made', () => {
+  const page = openRent();
+  sendRentDraft(page, '450');
+  const key = lastArgs(page).submission_id;
+  page.fail();
+  page.succeed({ ...rentList([]), submission: { found: false } });
+  assert.match(rentText(page), /Your last payment wasn’t saved\. You can send it again\./);
+  assert.doesNotMatch(rentText(page), /couldn’t confirm/, 'the uncertain message is replaced by the answer');
+  assert.equal(page.storage.get(PENDING_KEY), key);
+  page.rentSubmit();
+  assert.deepEqual([lastArgs(page).submission_id, lastArgs(page).amount_cents], [key, 45000]);
+  page.fail();
+  page.succeed({ ...rentList([]), submission: { found: false } });
+  sendRentDraft(page, '99');
+  assert.equal(lastArgs(page).submission_id, key, 'still the same key, whatever the draft');
+  page.succeed({ ok: true, duplicate: false, payment: rentPayment(5, { month: NOW_MONTH(page), amount_cents: 9900 }) });
+  assert.equal(page.storage.has(PENDING_KEY), false, 'a payment stored under it ends the key');
+  page.rentType('rent-amount', '10');
+  page.rentSubmit();
+  assert.notEqual(lastArgs(page).submission_id, key, 'and the next payment gets its own');
+});
+
+test('after a browser reload the unconfirmed key is asked about and reused, and ends once its payment is found', () => {
+  const first = openRent();
+  sendRentDraft(first, '450', 'January');
+  const key = lastArgs(first).submission_id; // the page goes away before any answer
+  const page = loadFrontend({ storage: first.storage, as: 'Hari' });
+  page.succeed(schedule());
+  page.tabClick('rent');
+  assert.deepEqual(lastArgs(page), { token: 'token-Hari', submission_id: key }, 'the first list request carries the old key');
+  page.succeed(rentList([])); // no verdict (for example an older server): the attempt stays open
+  sendRentDraft(page, '450', 'January');
+  assert.deepEqual([page.calls[page.calls.length - 1], lastArgs(page).submission_id], ['submitRentPayment', key], 'sent under the old key');
+  page.succeed({ ok: true, duplicate: true, payment: rentPayment(3, { month: NOW_MONTH(page), comment: 'January' }) });
+  assert.equal(page.storage.get(PENDING_KEY), key);
+  page.succeed({ ...rentList([rentPayment(3, { month: NOW_MONTH(page), comment: 'January' })]), submission: { found: true, payment_id: 'pay-3' } });
+  assert.match(rentText(page), /already sent a moment ago/, 'the answer to the send stays on screen');
+  assert.equal(page.storage.has(PENDING_KEY), false, 'and the key ends once the server finds its payment');
+});
+
+test('an unconfirmed attempt survives sign-out and is settled at the next sign-in of the same member only', () => {
+  const page = openRent();
+  sendRentDraft(page, '450');
+  const key = lastArgs(page).submission_id;
+  page.openProfile();
+  page.profileClick('sign-out');
+  assert.equal(page.storage.has(SESSION_KEY), false);
+  assert.equal(page.storage.get(PENDING_KEY), key, 'signing out keeps the key, and only the key');
+  const other = loadFrontend({ storage: page.storage, as: 'Jijo' });
+  other.succeed(schedule());
+  other.tabClick('rent');
+  assert.deepEqual(other.callArguments[other.calls.length - 1], [{ token: 'token-Jijo' }], 'another member never sees or sends it');
+  page.authInputs['sign-in-username'].value = 'hari';
+  page.authInputs['sign-in-password'].value = 'a long enough passphrase';
+  page.authSubmit('sign-in');
+  page.succeed({ ok: true, session: { token: 'token-again', expires_at: FAR_FUTURE }, viewer: viewerOf('Hari') });
+  page.succeed(schedule());
+  page.tabClick('rent');
+  assert.deepEqual(lastArgs(page), { token: 'token-again', submission_id: key });
+  page.succeed({ ...rentList([]), submission: { found: false } });
+  assert.equal(page.storage.get(PENDING_KEY), key, 'not found is not an end: the key waits for the next send');
+  assert.match(rentText(page), /Your last payment wasn’t saved/);
+});
+
+test('a settled attempt that was cancelled since is reported as saved; resending meets the server’s cancelled rule and keeps the key', () => {
+  const page = openRent();
+  const month = NOW_MONTH(page);
+  sendRentDraft(page, '450');
+  page.fail();
+  page.succeed({ ...rentList([rentPayment(4, { month, status: 'cancelled', cancelled_at: '2026-01-06T10:00:00.000Z', can_cancel: false })]), submission: { found: true, payment_id: 'pay-4' } });
+  assert.match(rentText(page), /Your last payment was saved.*Cancelled/);
+  assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* value=""/, 'the draft that was that payment is cleared');
+  page.rentType('rent-amount', '450');
+  page.rentSubmit();
+  const key = lastArgs(page).submission_id;
+  page.succeed({ ok: false, error: { code: 'RENT_RECENTLY_CANCELLED' } });
+  assert.match(rentText(page), /You cancelled that payment a moment ago/);
+  assert.deepEqual([page.calls[page.calls.length - 1], lastArgs(page).submission_id], ['listRentPayments', key]);
+  page.succeed({ ...rentList([rentPayment(4, { month, status: 'cancelled', cancelled_at: '2026-01-06T10:00:00.000Z', can_cancel: false })]), submission: { found: false } });
+  assert.equal(page.storage.get(PENDING_KEY), key, 'that key stored nothing, so the next send reuses it');
+  assert.match(rentText(page), /You cancelled that payment a moment ago/, 'the refusal stays on screen');
+  assert.match(page.panels.rent.innerHTML, /id="rent-amount"[^>]* value="450"/);
+});
+
+test('without browser storage an unconfirmed attempt is still kept for this visit', () => {
+  const page = loadFrontend({ storageBlocked: true, as: null });
+  page.authInputs['sign-in-username'].value = 'hari';
+  page.authInputs['sign-in-password'].value = 'a long enough passphrase';
+  page.authSubmit('sign-in');
+  page.succeed({ ok: true, session: { token: 'token-Hari', expires_at: FAR_FUTURE }, viewer: viewerOf('Hari') });
+  page.succeed(schedule());
+  openRent(page);
+  sendRentDraft(page, '450');
+  const key = lastArgs(page).submission_id;
+  page.fail();
+  assert.deepEqual(lastArgs(page), { token: 'token-Hari', submission_id: key });
+  page.succeed(rentList([]));
+  page.rentSubmit();
+  assert.equal(lastArgs(page).submission_id, key);
+  assert.equal(page.storage.size, 0);
 });
 
 test('a duplicate answer shows a notice instead of a second payment', () => {
@@ -4702,9 +4892,10 @@ test('a duplicate answer shows a notice instead of a second payment', () => {
   page.succeed({ ok: true, duplicate: true, payment: rentPayment(1, { month }) });
   assert.match(rentText(page), /That payment was already sent a moment ago\./);
   assert.equal((page.panels.rent.innerHTML.match(/class="card rent-item"/g) || []).length, 1);
+  assert.equal(page.calls[page.calls.length - 1], 'listRentPayments', 'the key is checked before it ends');
 });
 
-test('a pending payment can be cancelled, and a stale one reloads the list', () => {
+test('a reported payment can be cancelled, and a stale or expired one reloads the list', () => {
   const page = withHari();
   const month = NOW_MONTH(page);
   openRent(page, [rentPayment(1, { month })]);
@@ -4716,7 +4907,7 @@ test('a pending payment can be cancelled, and a stale one reloads the list', () 
   page.succeed({ ok: true, payment: rentPayment(1, { month, status: 'cancelled', cancelled_at: '2026-01-06T10:00:00.000Z', can_cancel: false }) });
   assert.match(rentText(page), /Payment cancelled\./);
   assert.match(rentText(page), /Cancelled/);
-  assert.match(rentText(page), /Pending €0\.00 None yet/);
+  assert.match(rentText(page), /Reported for \w+ \d{4} €0\.00 None yet/);
   assert.doesNotMatch(page.panels.rent.innerHTML, /data-action="rent-cancel"/);
   const other = withHari();
   openRent(other, [rentPayment(2, { month })]);
@@ -4724,9 +4915,17 @@ test('a pending payment can be cancelled, and a stale one reloads the list', () 
   const before = other.calls.length;
   other.succeed({ ok: false, error: { code: 'RENT_ALREADY_ACKNOWLEDGED' } });
   assert.equal(other.calls[before], 'listRentPayments', 'the list is fetched again when it was out of date');
-  assert.match(rentText(other), /already acknowledged/, 'the list stays on screen while it reloads');
+  assert.match(rentText(other), /was acknowledged, so it can’t be cancelled/, 'the list stays on screen while it reloads');
   other.succeed(rentList([rentPayment(2, { month, status: 'acknowledged', can_cancel: false })]));
-  assert.match(rentText(other), /already acknowledged.*Acknowledged/);
+  assert.match(rentText(other), /was acknowledged.*Acknowledged/);
+  const expired = withHari();
+  openRent(expired, [rentPayment(3, { month })]); // the page was left open past the deadline
+  expired.rentClick('rent-cancel', { 'data-payment-id': 'pay-3' });
+  expired.succeed({ ok: false, error: { code: 'RENT_CANCEL_EXPIRED' } });
+  assert.equal(expired.calls[expired.calls.length - 1], 'listRentPayments');
+  assert.match(rentText(expired), /can only be cancelled within 24 hours of sending it/);
+  expired.succeed(rentList([rentPayment(3, { month, can_cancel: false })]));
+  assert.doesNotMatch(expired.panels.rent.innerHTML, /data-action="rent-cancel"/);
   other.tabClick('plans');
   other.view('Date.now = (real => () => real() + 6 * 60 * 1000)(Date.now)');
   other.tabClick('rent');
@@ -4734,39 +4933,35 @@ test('a pending payment can be cancelled, and a stale one reloads the list', () 
   assert.match(rentText(other), /Couldn’t refresh rent\. What is shown may be out of date\..*Acknowledged/);
 });
 
-test('the collecting admin gets an inbox, and acknowledging asks for a second tap', () => {
+test('the collecting admin gets a read-only household overview with one total', () => {
   const month = '2026-01';
   const sam = { roommate_id: 'id-Sam', name: 'Sam', avatar: null };
-  const waiting = rentPayment(7, { month, amount_cents: 52000, is_yours: false, can_cancel: false, can_acknowledge: true, payer: sam, comment: 'Rent <script>' });
-  const page = openRent(withHari(), [waiting, rentPayment(8, { month, amount_cents: 1000, status: 'acknowledged', is_yours: false, can_cancel: false, payer: sam })], true);
-  assert.match(page.panels.rent.innerHTML, /id="rent-section-inbox" data-action="rent-section" data-section="inbox" aria-pressed="false"><span>Inbox \(1\)<\/span>/);
-  assert.doesNotMatch(rentText(page), /Sam/, 'My rent shows only your own payments');
-  page.rentClick('rent-section', { 'data-section': 'inbox' });
+  const theirs = { is_yours: false, can_cancel: false, payer: sam };
+  const page = openRent(withHari(), [
+    rentPayment(7, { month, amount_cents: 52000, comment: 'Rent <script>', ...theirs }),
+    rentPayment(8, { month, amount_cents: 1000, status: 'acknowledged', acknowledged_at: '2026-01-04T09:00:00.000Z', ...theirs }),
+    rentPayment(9, { month, amount_cents: 7000, status: 'cancelled', cancelled_at: '2026-01-06T10:00:00.000Z', ...theirs }),
+    rentPayment(10, { month: '2026-02', amount_cents: 3000, ...theirs }),
+  ], true);
+  page.view(`rent.month = '${month}'`);
+  assert.match(page.panels.rent.innerHTML, /id="rent-section-household" data-action="rent-section" data-section="household" aria-pressed="false"><span>Household<\/span>/);
+  page.rentClick('rent-section', { 'data-section': 'household' });
   const text = rentText(page);
-  assert.match(text, /1 payment waiting, €520\.00 in total/);
+  assert.match(text, /Household reported, January 2026 €530\.00 2 payments/, 'reported and acknowledged count, cancelled does not');
   assert.match(text, /Sam/);
-  assert.doesNotMatch(text, /€10\.00/, 'acknowledged payments are not in the inbox');
+  assert.match(text, /Reported.*Acknowledged.*Cancelled/);
+  assert.doesNotMatch(text, /€30\.00/, 'another month is not shown');
   assert.doesNotMatch(page.panels.rent.innerHTML, /<script>/, 'the comment is escaped');
-  page.rentClick('rent-ack-ask', { 'data-payment-id': 'pay-7' });
-  assert.equal(rentCalls(page).length, 1, 'the first tap only asks');
-  assert.match(rentText(page), /Received €520\.00 from Sam\? An acknowledged payment can’t be changed\./);
-  page.rentClick('rent-ack-back');
-  assert.doesNotMatch(rentText(page), /Received €520/);
-  page.rentClick('rent-ack-ask', { 'data-payment-id': 'pay-7' });
-  page.rentClick('rent-ack-confirm', { 'data-payment-id': 'pay-7' });
-  assert.equal(page.calls[page.calls.length - 1], 'adminAcknowledgeRentPayment');
-  assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-Hari', payment_id: 'pay-7' }]);
-  page.succeed({ ok: true, payment: { ...waiting, status: 'acknowledged', acknowledged_at: '2026-01-06T09:00:00.000Z', can_acknowledge: false } });
-  assert.match(rentText(page), /Payment acknowledged\. Nothing is waiting/);
-  assert.match(page.panels.rent.innerHTML, /id="rent-section-inbox"[^>]*><span>Inbox<\/span>/);
+  assert.doesNotMatch(page.panels.rent.innerHTML, /data-action="rent-(cancel|ack)/, 'read only');
+  assert.equal(rentCalls(page).length, 1, 'switching sections asks for nothing');
 });
 
-test('a member cannot reach the inbox, even by sending the action', () => {
+test('a member cannot reach the household overview, even by sending the action', () => {
   const page = openRent();
-  page.rentClick('rent-section', { 'data-section': 'inbox' });
-  assert.doesNotMatch(rentText(page), /waiting|Inbox/);
+  page.rentClick('rent-section', { 'data-section': 'household' });
+  assert.doesNotMatch(rentText(page), /Household/);
   page.rentClick('rent-ack-confirm', { 'data-payment-id': 'pay-1' });
-  assert.equal(rentCalls(page).filter((name) => name === 'adminAcknowledgeRentPayment').length, 0);
+  assert.equal(rentCalls(page).length, 1, 'the retired acknowledge action does nothing');
 });
 
 test('signing out clears rent data, and an answer for the old session is ignored', () => {
@@ -4986,7 +5181,7 @@ test('a malformed status answer is not trusted, and the card offers a retry', ()
   assert.match(rentText(page), /Update needed Reminders on/);
 });
 
-test('the collecting admin sees every roommate on a separate Status page that cannot acknowledge a payment', () => {
+test('the collecting admin sees every roommate on a separate Status page with no payment actions', () => {
   const { page, month } = openStatus(true, [
     statusEntry('2026-01', { status: 'later_arrangement', pause_until: '2099-01-31', comment: 'After <b>payday</b>', updated_at: '2026-01-09T08:00:00.000Z' }, STATUS_MEMBER),
   ]);
@@ -4997,7 +5192,7 @@ test('the collecting admin sees every roommate on a separate Status page that ca
   assert.match(text, /Everyone’s status Hari Update needed Reminders on Sam Later arrangement Reminders paused until 31 Jan 2099 After <b>payday<\/b> Updated/);
   assert.doesNotMatch(html, /<b>payday/, 'comments are escaped');
   assert.doesNotMatch(html, /data-action="rent-ack|rent-cancel|rent-status-open|rent-status-resume/, 'read only, and no payment actions');
-  assert.match(text, /Acknowledge payments in the Inbox/);
+  assert.match(text, /Payments are under Household/);
   assert.equal(statusCalls(page).length, 1, 'switching sections makes no request');
   page.rentClick('rent-section', { 'data-section': 'mine' });
   assert.match(rentText(page), /Rent status/, 'the collector also has a status of their own');
@@ -5036,8 +5231,8 @@ test('Rent shows payments whose null dates were dropped in transit, and still re
     rentPayment(3, { month, amount_cents: 500, status: 'cancelled', cancelled_at: '2026-01-07T09:00:00.000Z', can_cancel: false, payer: { roommate_id: 'id-Hari', name: null, avatar: null } }),
   ])));
   assert.doesNotMatch(rentText(page), /Couldn’t load rent/);
-  assert.match(rentText(page), /Pending €450\.00 1 payment/);
-  assert.match(rentText(page), /Acknowledged €10\.00 1 payment/);
+  assert.match(rentText(page), /Reported for \w+ \d{4} €460\.00 2 payments/, 'reported and acknowledged count, cancelled does not');
+  assert.match(rentText(page), /Acknowledged/);
   for (const broken of [{ created_at: undefined }, { comment: undefined }, { acknowledged_at: 'not a date' }, { cancelled_at: 'not a date' }, { status: 'lost' }]) {
     const bad = openRent(withHari(), []);
     bad.view('loadRent(false)');
@@ -5051,7 +5246,7 @@ test('a rent payment answer and the status answers still work when their null pr
   page.rentType('rent-amount', '450,50');
   page.rentSubmit();
   page.succeed(withoutNulls({ ok: true, duplicate: false, payment: rentPayment(9, { month, amount_cents: 45050 }) }));
-  assert.match(textOf(page.panels.rent.innerHTML), /Payment sent\./);
+  assert.match(textOf(page.panels.rent.innerHTML), /Payment reported\./);
   page.view('loadRentStatus()');
   page.succeed(withoutNulls(statusAnswer(month, [statusEntry(month)])));
   assert.equal(page.view('rent.statusData.status'), 'ready');
@@ -5080,6 +5275,8 @@ test('feedback and member answers whose null properties were dropped are still r
   page.adminPanelClick('admin-section', { 'data-section': 'feedback' });
   page.succeed(withoutNulls({ ok: true, feedback: [feedbackItem('f1', { author: { roommate_id: 'id-Jijo', name: null, avatar: null } })] }));
   assert.match(adminText(page), /Open \(1\)/);
+  page.succeed({ ok: true, feedback: [feedbackItem('f1', { app_version: '' })] });
+  assert.match(adminText(page), /Plans · version unknown Bug/);
   const member = withHari();
   member.cardClick('id-Jijo');
   member.succeedCall(2, withoutNulls(memberResult('Jijo', { stats: { completed: 0, on_time: 0, on_time_percent: null }, recent: [], next: null })));

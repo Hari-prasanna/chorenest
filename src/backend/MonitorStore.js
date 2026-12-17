@@ -107,10 +107,15 @@ function monitorOpen_(spreadsheetId, environment = getEnvironment_()) {
     return entry.getKey() === MONITOR_MARKER_KEY;
   })[0];
   if (!marker) {
+    // Only an empty spreadsheet (a new one holds one blank sheet) may be claimed. Whatever its sheets are called, one
+    // with content in it belongs to someone else, and a sheet already named like ours would fail to be created.
+    const used = spreadsheet.getSheets().some(function (sheet) {
+      return sheet.getLastRow() > 0 || sheet.getLastColumn() > 0;
+    });
     const foreign = Object.keys(MONITOR_TABLES).some(function (name) {
       return spreadsheet.getSheetByName(name) !== null;
     });
-    if (foreign) throw monitorProblem_('MONITOR_NOT_EMPTY', 'The spreadsheet already has monitoring sheets and is not marked for this use.');
+    if (used || foreign) throw monitorProblem_('MONITOR_NOT_EMPTY', 'The spreadsheet already has content and is not marked for this use.');
     Object.keys(MONITOR_TABLES).forEach(function (name) {
       monitorCreateTable_(spreadsheet, name);
     });

@@ -30,14 +30,14 @@ const HELP_TOPICS = [
   ] },
   { id: 'rent', title: 'Rent', items: [
     ['How do I add a rent payment?', 'Open Rent, choose the month, enter what you paid in euros and tap Send payment. A comment is optional. If you pay in parts, add each part as its own payment.'],
-    ['What do Pending and Acknowledged mean?', 'Pending means the collecting admin has not confirmed it yet. Acknowledged means they confirmed they received it. Cancelled payments are left out of the totals.'],
-    ['Can I take a payment back?', 'You can cancel a pending payment. Once it is acknowledged it can’t be changed or cancelled.'],
+    ['Does someone have to approve my payment?', 'No. A payment counts as reported as soon as you send it. Older payments may say Acknowledged, from when the collecting admin confirmed them. Cancelled payments are left out of the total.'],
+    ['Can I take a payment back?', 'Yes, for 24 hours after you send it: tap Cancel payment. After that it stays as it is.'],
     ['What are the limits?', 'A payment can be from 0.01 to 10,000.00 euros, and you can send 10 payments in ten minutes. The month can be up to 24 months back or 12 months ahead.'],
     ['What is the rent status?', 'It tells the household where your rent stands for a month and whether reminders are on. Tap Update rent status and choose a later arrangement, personal circumstances, settling with the landlord, or rent handled. A comment is optional. It does not record a payment.'],
     ['How do I pause or resume reminders?', 'A later arrangement or personal circumstances can pause reminders until a date you pick, or until the end of the month. The other two stop them for the month. Tap Resume reminders to turn them on again. Each month starts with reminders on.'],
     ['Who can see my payments and status?', 'Only you and the collecting admin.'],
-    ['I collect the rent. Where do I confirm payments?', 'Open Rent, then Inbox. Tap Acknowledge on a payment and then Confirm receipt.'],
-    ['I collect the rent. Where do I see everyone’s status?', 'Open Rent, then Status. It lists every active roommate for the month. A status is what they told you, so acknowledge payments in the Inbox.'],
+    ['I collect the rent. Where do I see what everyone paid?', 'Open Rent, then Household. It lists the month’s payments from everyone with the total. You can’t change them there.'],
+    ['I collect the rent. Where do I see everyone’s status?', 'Open Rent, then Status. It lists every active roommate for the month. A status is what they told you, not a payment.'],
   ] },
   { id: 'profile', title: 'Profile', items: [
     ['Where is my profile?', 'Tap your name at the top right. You can pick Light, Dark or System, choose your avatar and see your stats.'],
@@ -70,7 +70,7 @@ function renderWelcomeCard(viewer) {
     '<ul class="welcome-list">' +
     '<li>Schedule shows whose turn it is. When it is yours, tap Mark as cleaned.</li>' +
     '<li>Plans is for vacations and swaps. History lists every cleaning.</li>' +
-    '<li>Rent is where you add what you paid and see when it is acknowledged.</li>' +
+    '<li>Rent is where you report what you paid and see your total for the month.</li>' +
     '<li>Help &amp; Guide and Send feedback are under your name.</li></ul></div>' +
     '<div class="welcome-actions"><button class="button" type="button" data-action="welcome-help">Open Help &amp; Guide</button>' +
     '<button class="button button-quiet" type="button" data-action="dismiss-welcome">Got it</button></div></div>';

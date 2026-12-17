@@ -19,5 +19,5 @@ context-mode-scan.txt
 ponytail-scan.txt
 impeccable-scan.txt
 prototype/
-
-
+# The supplied logo (1 MB): the optimized copies are src/frontend/Brand.html and docs/brand/
+/logo.png

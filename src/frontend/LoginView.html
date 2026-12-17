@@ -17,6 +17,10 @@ const AUTH_MESSAGES = {
   RESET_RATE_LIMITED: 'Too many reset requests for this address. Try again in an hour.',
   RESET_UNAVAILABLE: 'Password recovery isn’t available. Ask an admin for a temporary password.',
   RESET_DONE: 'Your password was changed and you were signed out everywhere. Sign in with the new password.',
+  INVITATION_INVALID: 'That invitation code or email isn’t right, or the invitation has expired. Check both, or ask an admin for a new invitation.',
+  REGISTRATION_RATE_LIMITED: 'Too many sign-up attempts. Try again in an hour.',
+  USERNAME_TAKEN: 'That username is already taken. Choose another one.',
+  ACCOUNT_INVALID: 'Choose a username of 3–32 lower-case letters, digits, dots, dashes or underscores, starting with a letter.',
 };
 const RESET_CODE_MINUTES = 10;
 const RESET_COOLDOWN_SECONDS = 60;
@@ -50,6 +54,7 @@ function renderAuthStatus(state, busyText) {
 function renderSignIn(state) {
   const view = state || {};
   return '<section class="card auth-card" aria-labelledby="auth-title"' + (view.busy ? ' aria-busy="true"' : '') + '>' +
+    '<div class="auth-logo" role="img" aria-label="ChoreNest"></div>' +
     '<div class="auth-head"><h2 id="auth-title">Welcome home</h2>' +
     '<p>Sign in to see whose turn it is.</p></div>' +
     '<form class="auth-form" data-form="sign-in" novalidate>' +
@@ -60,7 +65,44 @@ function renderSignIn(state) {
     renderAuthStatus(view, 'Checking your password. This takes a few seconds…') +
     (view.notice ? '<p class="notice notice-success" role="status">' + escapeHtml(view.notice) + '</p>' : '') +
     '<button class="button auth-submit" type="submit"' + disabledIf(view.busy) + '>' + (view.busy ? 'Signing in…' : 'Sign in') + '</button></form>' +
-    '<p class="auth-help"><button class="link-button" type="button" data-action="forgot-password"' + disabledIf(view.busy) + '>Forgot password?</button></p></section>';
+    '<p class="auth-help"><button class="link-button" type="button" data-action="forgot-password"' + disabledIf(view.busy) + '>Forgot password?</button></p>' +
+    '<p class="auth-help"><button class="link-button" type="button" data-action="register"' + disabledIf(view.busy) + '>Have an invitation? Create your account</button></p></section>';
+}
+
+// ---------- registration with an invitation code from an admin ----------
+
+/** state: { code, email, username, message, busy }. Passwords are never put back into the form. */
+function renderRegister(state) {
+  const view = state || {};
+  const text = function (id, label, type, value, attributes) {
+    return '<div class="field"><label for="' + id + '">' + label + '</label>' +
+      '<input class="text-input" id="' + id + '" type="' + type + '" autocapitalize="none" autocorrect="off" spellcheck="false" required value="' +
+      escapeHtml(value || '') + '"' + attributes + disabledIf(view.busy) + '></div>';
+  };
+  return '<section class="card auth-card" aria-labelledby="auth-title"' + (view.busy ? ' aria-busy="true"' : '') + '>' +
+    '<div class="auth-head"><h2 id="auth-title">Create your account</h2>' +
+    '<p>Use the invitation code an admin gave you and the email address your household has for you.</p></div>' +
+    '<form class="auth-form" data-form="register" novalidate>' +
+    text('register-code', 'Invitation code', 'text', view.code, ' autocomplete="off" maxlength="64"') +
+    text('register-email', 'Email', 'email', view.email, ' autocomplete="email" maxlength="254"') +
+    text('register-username', 'Username', 'text', view.username, ' autocomplete="username" maxlength="32" aria-describedby="username-hint"') +
+    '<p class="field-hint" id="username-hint">Lower-case letters, digits, dots, dashes or underscores. You’ll use it to sign in.</p>' +
+    renderPasswordInput('new-password', 'Password', 'new-password', view.busy, ' aria-describedby="password-hint"') +
+    '<p class="field-hint" id="password-hint">At least ' + PASSWORD_MIN_LENGTH + ' characters. A short sentence is easy to remember.</p>' +
+    renderPasswordInput('repeat-password', 'Repeat password', 'new-password', view.busy) +
+    renderAuthStatus(view, 'Creating your account. This takes about 10 seconds…') +
+    '<button class="button auth-submit" type="submit"' + disabledIf(view.busy) + '>' + (view.busy ? 'Creating…' : 'Create account') + '</button></form>' +
+    renderResetBack(view.busy) + '</section>';
+}
+
+/** The first problem the page can see before asking the server, or ''. The server checks everything again. */
+function registerProblem(draft, password, repeat) {
+  if (!draft.code || !draft.email || !draft.username || !password || !repeat) return 'Fill in all the fields.';
+  if (resetEmailProblem(draft.email)) return resetEmailProblem(draft.email);
+  if (!/^[a-z][a-z0-9._-]{2,31}$/.test(draft.username)) return AUTH_MESSAGES.ACCOUNT_INVALID;
+  if (Array.from(password).length < PASSWORD_MIN_LENGTH) return 'The password needs at least ' + PASSWORD_MIN_LENGTH + ' characters.';
+  if (password !== repeat) return 'The two passwords don’t match.';
+  return '';
 }
 
 // ---------- password recovery: email, then the emailed code, then a new password ----------
