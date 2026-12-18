@@ -2,54 +2,58 @@
 
 # ChoreNest
 
-A cleaning-rotation web app for one household. It decides whose weekend it is, handles vacations and swaps, keeps score and records rent reports. It runs on Google Apps Script with Google Sheets as the database, so there is no server to maintain.
+A household management web app for shared cleaning responsibilities, vacations, swaps and rent reporting. It runs on Google Apps Script with Google Sheets as the database, without a dedicated server to maintain.
+
+ChoreNest is running in production and is currently being tested by members of a shared household.
 
 ## The problem
 
-Shared homes argue about whose turn it is, who is away and who already cleaned. ChoreNest makes the rotation explicit and records what happened, so nobody has to rely on memory or a group chat.
+Keeping track of cleaning turns, absences and completed tasks can be difficult in a group chat. ChoreNest gives roommates one place to see the schedule, record their cleaning and track rent.
 
 ## Features
 
-- **Rotation:** one roommate per weekend. The queue advances when a turn is logged, not by the calendar.
-- **Plans:** vacations skip a roommate, and two roommates can swap weekends.
-- **Scoring:** points for on-time and late turns, streaks, leaderboards, a history with CSV export and optional cleaning photos.
-- **Rent:** members report their own payments and can cancel within 24 hours. The collecting admin sees a read-only household overview. Reports are self-reported, not confirmed payments. Each member also sets a monthly status.
-- **Telegram:** roommates connect their own private chat once, from a bot link. A private reminder goes to whoever holds the turn (Friday, then every second day while it is overdue), plus optional private rent messages. Each has a button into the app, and nothing goes to a group chat.
-- **Household:** sign-up by personal invitation link or code, account management, feedback, in-app help, monitoring and health checks.
+- **Rotation:** one roommate per cleaning weekend. The queue advances when a turn is resolved, not simply when the calendar changes.
+- **Plans:** vacation skips and swaps between roommates.
+- **Scoring:** points, streaks, monthly and all-time leaderboards, cleaning history, CSV export and optional cleaning photos.
+- **Rent:** monthly payment reporting and household payment status. Members can cancel their own reports within 24 hours. Only the collecting admin can see household payment amounts and private comments. Payments are self-reported, not independently verified.
+- **Telegram:** private Friday cleaning reminders, follow-ups every two days while a turn is overdue, and configurable rent notifications. Roommates connect their own Telegram accounts; notifications never fall back to a group chat.
+- **Household:** invitation-based registration, account management, feedback, in-app help, monitoring and health checks.
 
 ## Architecture
 
-- Backend: Apps Script in `src/backend/`. Only `Endpoints.js` is callable from the browser.
-- Frontend: HtmlService with vanilla JS and CSS in `src/frontend/`, no build step.
-- Data: Google Sheets, plus a private Drive folder for photos.
-- Integrations: Telegram Bot API, and MailApp for optional password recovery.
-- DEV and PROD are separate Apps Script projects with separate Sheets and secrets.
+- **Backend:** Google Apps Script (`src/backend/`). Browser API wrappers are defined in `Endpoints.js`.
+- **Frontend:** HtmlService with vanilla JavaScript and CSS (`src/frontend/`), without a build step.
+- **Data:** Google Sheets and a private Google Drive folder for cleaning photos.
+- **Integrations:** Telegram Bot API and MailApp for optional password recovery.
+- **Environments:** separate DEV and PROD Apps Script projects, spreadsheets, secrets and Telegram bots.
 
 ## Engineering decisions
 
-- The server takes the acting roommate from the session token. The browser never sends an ID.
-- Sensitive writes recheck state under the script lock. Slow work such as hashing, mail and Telegram runs outside it.
-- Passwords use PBKDF2 from the bundled `@noble/hashes`.
-- Setup and repair tools are owner-only, time-limited and never ship in a deployment.
-- Node tests use fakes for Google services, and Playwright runs against a mocked backend. Neither shows how Google behaves, so changes that touch Sheets, Drive, Telegram or mail are also checked on DEV.
-- I build this with AI coding agents (Claude Code), following the rules in [AGENTS.md](AGENTS.md).
+- The server derives the acting roommate's identity from an authenticated session and enforces permissions.
+- Sensitive writes recheck state under a script lock. Slow operations such as password hashing and external messaging are performed outside it.
+- Passwords are hashed using PBKDF2 from the bundled `@noble/hashes` library.
+- Maintenance tools are owner-only, time-limited and excluded from deployments.
+- GitHub Actions runs Node tests and Playwright smoke tests on pull requests. The full browser suite is available for release verification. Google service integrations require separate live checks.
+- Development is AI-assisted, following the project conventions in [AGENTS.md](AGENTS.md).
 
 ## Quick start
 
-Needs Node.js 22+.
+Requires Node.js 22+ and Chrome for browser tests.
 
-```
+```bash
 npm ci
 npm test
-npm run test:e2e
+npm run test:e2e:smoke
 ```
 
-Playwright uses your installed Chrome. To run your own copy, follow [docs/SETUP.md](docs/SETUP.md).
+To set up your own running instance, follow [the setup guide](docs/SETUP.md).
 
 ## Documentation
 
-- [docs/SETUP.md](docs/SETUP.md): installation, configuration, Telegram, inviting roommates
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): commands, CI, maintenance mode, migration, deployment, rollback
-- [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md): rules and permissions
-- [docs/DESIGN.md](docs/DESIGN.md): design conventions
-- [PROJECT_STATUS.md](PROJECT_STATUS.md): release state, live checks and open items
+- [Setup](docs/SETUP.md): configuration, Telegram and onboarding
+- [Deployment](docs/DEPLOYMENT.md): CI, release procedures, migrations and rollback
+- [Business rules](docs/BUSINESS_RULES.md): logic and permissions
+- [Data model](docs/DATA_MODEL.md): tables, keys and relationships
+- [Data dictionary](docs/DATA_DICTIONARY.md): column definitions, types and examples
+- [Design](docs/DESIGN.md): UI conventions
+- [Project status](PROJECT_STATUS.md): current release, live verification and open items
