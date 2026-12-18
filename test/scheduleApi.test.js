@@ -16,7 +16,6 @@ const { asSignedIn } = require('./support/appsScript');
 
 const NOW = new Date('2026-01-13T12:00:00Z');
 const SHEETS = Object.keys(FIXTURES);
-const NAME = Object.fromEntries(FIXTURES.ROOMMATES.map((r) => [r.roommate_id, r.name]));
 
 /** A set-up spreadsheet holding the fixtures, with any sheet replaced by `sheets`. */
 function fixtureSpreadsheet({ id = DEV_SPREADSHEET_ID, marker = 'DEV', sheets = {}, ...options } = {}) {
