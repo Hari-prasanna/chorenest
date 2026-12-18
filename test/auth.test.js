@@ -280,7 +280,7 @@ test('the right password signs in, clears earlier failures and returns a token f
   const project = signInApp(household({ failed_logins: 3 }));
   const result = attempt(project, '  ALEX ', GOOD_PASSWORD);
   assert.equal(result.ok, true);
-  assert.deepEqual({ ...result, token: undefined }, { ok: true, token: undefined, roommateId: ALEX_ID, name: 'Alex Example', role: 'ROOMMATE', mustChangePassword: false, expiresAt: at(30 * DAY).toISOString() });
+  assert.deepEqual({ ...result, token: undefined }, { ok: true, token: undefined, roommateId: ALEX_ID, name: 'Alex Example', role: 'ROOMMATE', mustChangePassword: false, telegramConnected: false, expiresAt: at(183 * DAY).toISOString() });
   const row = alexRow(project);
   assert.equal(row.failed_logins, 0);
   assert.equal(row.locked_until, '');
@@ -418,20 +418,26 @@ test('an older, cheaper hash is upgraded on the next successful sign-in', () => 
 
 // ---------- sessions ----------
 
-test('a session token validates for 30 days and identifies the account and role from the server data', () => {
+test('a session token identifies the account and role from the server data, lasts at most six months and ends after 60 idle days', () => {
   const { fn } = auth();
   const alex = account(fn, { role: 'ADMIN' });
   const token = fn('issueSessionToken_')(alex, NOW);
   assert.match(token, /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
   assert.ok(!token.includes(alex.password_hash.split('$')[3]));
-  const session = plain(fn('validateSession_')(token, [alex], at(30 * DAY - 1)));
-  assert.deepEqual(session, { roommateId: alex.roommate_id, role: 'ADMIN', name: 'Alex Example', mustChangePassword: false, temporaryExpired: false, expiresAt: at(30 * DAY).toISOString() });
-  assert.equal(codeOf(() => fn('validateSession_')(token, [alex], at(30 * DAY))), 'UNAUTHENTICATED', 'expired');
+  const session = plain(fn('validateSession_')(token, [alex], at(60 * DAY)));
+  assert.deepEqual(session, { roommateId: alex.roommate_id, role: 'ADMIN', name: 'Alex Example', mustChangePassword: false, temporaryExpired: false, telegramConnected: false, lastActiveMs: NOW.getTime(), expiresAt: at(183 * DAY).toISOString() });
+  assert.equal(codeOf(() => fn('validateSession_')(token, [alex], at(60 * DAY + 1))), 'UNAUTHENTICATED', 'idle for more than 60 days');
+  // Recorded activity moves the idle clock but never the six-month ceiling.
+  const active = (days) => ({ ...alex, last_active_at: at(days * DAY) });
+  assert.equal(fn('validateSession_')(token, [active(120)], at(180 * DAY)).roommateId, alex.roommate_id, 'active 60 days ago');
+  assert.equal(codeOf(() => fn('validateSession_')(token, [active(120)], at(180 * DAY + 1))), 'UNAUTHENTICATED', 'idle again after 60 days');
+  assert.equal(fn('validateSession_')(token, [active(182)], at(183 * DAY - 1)).roommateId, alex.roommate_id, 'used until the last day');
+  assert.equal(codeOf(() => fn('validateSession_')(token, [active(182)], at(183 * DAY))), 'UNAUTHENTICATED', 'the six-month maximum');
   // The role comes from the Sheet now, not from the token.
   assert.equal(fn('validateSession_')(token, [{ ...alex, role: 'ROOMMATE' }], NOW).role, 'ROOMMATE');
 });
 
-test('a token issued under the earlier 14-day policy keeps its own expiry; the fixed 30-day lifetime applies to new tokens only', () => {
+test('a token issued under the earlier 14-day policy keeps its own expiry; the six-month lifetime applies to new tokens only', () => {
   const { fn } = auth();
   const alex = account(fn, { role: 'ADMIN' });
   const [version, payload] = fn('issueSessionToken_')(alex, NOW).split('.');
@@ -439,15 +445,15 @@ test('a token issued under the earlier 14-day policy keeps its own expiry; the f
   const body = Buffer.from(JSON.stringify({ ...decoded, exp: decoded.iat + 14 * DAY })).toString('base64url');
   const old = `${version}.${body}.${fn('signSessionPayload_')(body)}`;
   assert.equal(fn('validateSession_')(old, [alex], at(14 * DAY - 1)).roommateId, alex.roommate_id, 'still valid on its last day');
-  assert.equal(codeOf(() => fn('validateSession_')(old, [alex], at(14 * DAY))), 'UNAUTHENTICATED', 'and not stretched to 30 days');
+  assert.equal(codeOf(() => fn('validateSession_')(old, [alex], at(14 * DAY))), 'UNAUTHENTICATED', 'and not stretched to six months');
 
-  // The limit is exact: a signed token claiming exactly 30 days is accepted, one millisecond more is not.
+  // The limit is exact: a signed token claiming exactly six months is accepted, one millisecond more is not.
   const claim = (lifetimeMs) => {
     const text = Buffer.from(JSON.stringify({ ...decoded, exp: decoded.iat + lifetimeMs })).toString('base64url');
     return `${version}.${text}.${fn('signSessionPayload_')(text)}`;
   };
-  assert.equal(fn('validateSession_')(claim(30 * DAY), [alex], NOW).roommateId, alex.roommate_id);
-  assert.equal(codeOf(() => fn('validateSession_')(claim(30 * DAY + 1), [alex], NOW)), 'UNAUTHENTICATED');
+  assert.equal(fn('validateSession_')(claim(183 * DAY), [alex], NOW).roommateId, alex.roommate_id);
+  assert.equal(codeOf(() => fn('validateSession_')(claim(183 * DAY + 1), [alex], NOW)), 'UNAUTHENTICATED');
 });
 
 test('revocation still ends a long session at any point: sign-out and reset (session_version), deactivation, a forced password change', () => {
@@ -481,7 +487,7 @@ test('forged, altered, foreign and malformed tokens are all rejected the same wa
     `${version}.${payload}.${signature.slice(0, -1)}${signature.endsWith('A') ? 'B' : 'A'}`,
     `${version}.${payload}.`, `v2.${payload}.${signature}`, `${payload}.${signature}`, `${token}.extra`,
     otherSecret, prodToken,
-    resign({ ...decoded, exp: decoded.iat + 30 * DAY + 1 }), // lifetime too long, even with a valid signature
+    resign({ ...decoded, exp: decoded.iat + 183 * DAY + 1 }), // lifetime too long, even with a valid signature
     resign({ ...decoded, iat: NOW.getTime() + DAY, exp: NOW.getTime() + 2 * DAY }), // issued in the future
     resign({ ...decoded, sv: '3' }), resign({ r: alex.roommate_id }), resign({ ...decoded, r: 'missing' }),
     '', 'x'.repeat(2000), null, undefined, 42, { token },
@@ -543,7 +549,7 @@ test('changing a password needs the current one, ends every other session and cl
   assert.equal(codeOf(() => project.get('requireSession_')(oldToken, roommates(), NOW)), 'PASSWORD_CHANGE_REQUIRED');
 
   const result = plain(project.get('changePassword_')(oldToken, GOOD_PASSWORD, 'a brand new passphrase'));
-  assert.deepEqual({ ...result, token: undefined, expiresAt: undefined }, { token: undefined, expiresAt: undefined, roommateId: ALEX_ID, name: 'Alex Example', role: 'ROOMMATE', mustChangePassword: false });
+  assert.deepEqual({ ...result, token: undefined, expiresAt: undefined }, { token: undefined, expiresAt: undefined, roommateId: ALEX_ID, name: 'Alex Example', role: 'ROOMMATE', mustChangePassword: false, telegramConnected: false });
   const row = alexRow(project);
   assert.equal(row.must_change_password, false);
   assert.equal(row.session_version, 4);

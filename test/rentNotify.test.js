@@ -297,7 +297,7 @@ test('the preview reports counts and setting names, never a name, chat or messag
   const preview = plain(project.get('previewRentReminder_')());
   assert.deepEqual(preview, { enabled: true, dryRun: false, chats: 4, due: 4, missing: [], wouldSend: true });
   const bare = app(database(), { maintenance: true, properties: { ...LIVE, RENT_NOTIFICATIONS_ENABLED: undefined, RENT_TELEGRAM_CHATS: undefined, TELEGRAM_BOT_TOKEN: undefined } });
-  assert.deepEqual(plain(bare.get('previewRentReminder_')()), { enabled: false, dryRun: false, chats: 0, due: 0, missing: ['TELEGRAM_BOT_TOKEN', 'RENT_TELEGRAM_CHATS'], wouldSend: false });
+  assert.deepEqual(plain(bare.get('previewRentReminder_')()), { enabled: false, dryRun: false, chats: 0, due: 0, missing: ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT'], wouldSend: false });
   assert.equal(project.fetches.length + bare.fetches.length, 0);
 });
 
@@ -424,4 +424,27 @@ test('a pause saved just before the job takes its lock is honoured, and Telegram
   const events = lock.events.filter((event) => event !== 'flush');
   assert.ok(events.indexOf('telegram') > events.indexOf('unlock'), 'the first send comes after the claim released the lock');
   assert.equal(events.slice(0, events.indexOf('unlock') + 1).includes('telegram'), false);
+});
+
+// ---------- confirmed paid, and verified chats ----------
+
+test('a month the member confirmed as paid stops their reminders for that month only, and a partial payment does not', () => {
+  const statuses = [{ roommate_id: SAM, status: 'paid' }];
+  const march = app(database({ statuses, payments: [{ roommate_id: JO, month: PREFIX + '2026-03', amount_cents: 10000 }] }), { now: at('2026-03-20') });
+  assert.equal(remind(march).sent, 3);
+  assert.deepEqual(chatsReached(march), ['1001', '1003', '1004'], 'Sam confirmed the month; Jo only reported a partial payment');
+  const april = app(database({ statuses }), { now: at('2026-04-10') });
+  assert.equal(remind(april).sent, 4, 'a new month asks again');
+});
+
+test('a verified chat stored in the Sheet is used before the hand-kept list, and a person with only that chat is reminded', () => {
+  const spreadsheet = database();
+  const roommates = spreadsheet.getSheetByName('ROOMMATES').values;
+  const column = roommates[0].indexOf('telegram_chat_id');
+  roommates.find((row) => row[0] === SAM)[column] = 7000002;
+  roommates.find((row) => row[0] === KIM)[column] = 7000004;
+  const project = app(spreadsheet, { properties: { ...LIVE, RENT_TELEGRAM_CHATS: JSON.stringify({ [ALEX_CODE]: '1001', [SAM_CODE]: '1002' }) } });
+  assert.equal(remind(project).sent, 3);
+  assert.deepEqual(chatsReached(project), ['1001', '7000002', '7000004'].sort());
+  assert.ok(!chatsReached(project).includes('1002'));
 });

@@ -361,7 +361,21 @@ function monitorHealth_(now) {
       return { status: 'fail', detail: 'Telegram could not be reached.', code: 'TELEGRAM_UNREACHABLE' };
     }
     const status = response.getResponseCode();
-    return status === 200 ? HEALTH_OK('Telegram accepts the bot token. Nothing was sent.') : { status: 'fail', detail: 'Telegram refused the bot token.', code: 'TELEGRAM_HTTP_' + status };
+    if (status !== 200) return { status: 'fail', detail: 'Telegram refused the bot token.', code: 'TELEGRAM_HTTP_' + status };
+    const botName = monitorProperty_('TELEGRAM_BOT_USERNAME').replace(/^@/, '');
+    if (!botName) return HEALTH_OK('Telegram accepts the bot token. Nothing was sent.');
+    // Connecting reads the bot's updates: the link must name this bot, and a webhook would make Telegram refuse the read.
+    let me = '';
+    let hooked = null;
+    try {
+      me = String(JSON.parse(response.getContentText()).result.username || '');
+      hooked = Boolean(JSON.parse(UrlFetchApp.fetch(TELEGRAM_API + config.token + '/getWebhookInfo', { method: 'get', muteHttpExceptions: true }).getContentText()).result.url);
+    } catch (error) {
+      return { status: 'warn', detail: 'Telegram answered, but the bot name or webhook could not be read.' };
+    }
+    if (me.toLowerCase() !== botName.toLowerCase()) return { status: 'fail', detail: 'TELEGRAM_BOT_USERNAME is not the name of the bot that owns the token: connection links open the wrong bot.', code: 'TELEGRAM_BOT_MISMATCH' };
+    if (hooked) return { status: 'fail', detail: 'This bot has a webhook, so connecting cannot read Start messages. Use a bot without one.', code: 'TELEGRAM_WEBHOOK_SET' };
+    return HEALTH_OK('Telegram accepts the bot token, the bot name matches and no webhook is set. Nothing was sent.');
   });
   monitorCheck_(checks, 'cache', 'Script cache', 'service', function () {
     const cache = monitorCache_();

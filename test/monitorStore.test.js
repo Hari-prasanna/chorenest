@@ -401,3 +401,81 @@ test('recording never records itself', () => {
   project.get('monitorEvent_')('outer', { outcome: 'error', error_code: 'OUTER' });
   assert.deepEqual(rows(monitor, 'EVENTS').map((r) => r.event), ['outer']);
 });
+
+// ---------- the reminder dry run ----------
+
+test('a reminder dry run leaves no monitoring rows or counts, while a real run and a failed one are still recorded', () => {
+  const chats = JSON.stringify(Object.fromEntries(FIXTURES.ROOMMATES.map((r, i) => [r.member_code, String(9100000000 + (i + 1) * 100)])));
+  const live = { TELEGRAM_BOT_TOKEN: '123456789:AAFakeTokenForTestsOnly_abcdefghijklmnop', APP_URL: 'https://chorenest.example.com/app', RENT_TELEGRAM_CHATS: chats };
+  const reminder = (properties) => {
+    const monitor = new FakeSpreadsheet(DEV_MONITOR_ID);
+    const ok = () => ({ getResponseCode: () => 200, getContentText: () => '{"ok":true}' });
+    const project = loadProject({
+      properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID, MONITOR_SPREADSHEET_ID: DEV_MONITOR_ID, ...live, ...properties },
+      spreadsheets: [database(), monitor], now: new Date('2026-01-16T08:30:00Z'), maintenance: true, urlFetch: ok,
+    });
+    project.get('installFridayReminder_')();
+    const result = plain(project.get('runFridayReminder')({ triggerUid: project.triggers[0].uid }));
+    return { result, monitor, project };
+  };
+  const dry = reminder({ TELEGRAM_DRY_RUN: '' });
+  assert.equal(dry.result.dryRun, true);
+  assert.equal(dry.monitor.sheets.size, 0, 'the monitoring spreadsheet is not even opened');
+  assert.equal(dry.project.events.filter((e) => e.event === 'api' && e.operation === 'runFridayReminder').length, 1, 'the log line stays');
+
+  const real = reminder({ TELEGRAM_DRY_RUN: 'false' });
+  assert.equal(real.result.status, 'sent');
+  assert.deepEqual(rows(real.monitor, 'EVENTS').map((r) => [r.operation, r.outcome]), [['runFridayReminder', 'ok']]);
+
+  const failed = reminder({ TELEGRAM_DRY_RUN: 'false', TELEGRAM_BOT_TOKEN: '' });
+  assert.equal(failed.result.ok, false);
+  const stored = rows(failed.monitor, 'EVENTS');
+  assert.ok(stored.length > 0 && stored.every((r) => r.operation === 'runFridayReminder' && r.outcome === 'error'), 'a failure is still recorded');
+});
+
+test('a reminder dry run writes nothing to the monitoring spreadsheet on any path, a live run and unreadable configuration still do', () => {
+  const chats = JSON.stringify(Object.fromEntries(FIXTURES.ROOMMATES.map((r, i) => [r.member_code, String(9100000000 + (i + 1) * 100)])));
+  const base = { TELEGRAM_BOT_TOKEN: '123456789:AAFakeTokenForTestsOnly_abcdefghijklmnop', APP_URL: 'https://chorenest.example.com/app', RENT_NOTIFICATIONS_ENABLED: 'true', RENT_TELEGRAM_CHATS: chats };
+  const ok = () => ({ getResponseCode: () => 200, getContentText: () => '{"ok":true}' });
+  const run = (kind, iso, { without = [], extra = {} } = {}) => {
+    const monitor = new FakeSpreadsheet(DEV_MONITOR_ID);
+    const project = loadProject({
+      properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID, MONITOR_SPREADSHEET_ID: DEV_MONITOR_ID, ...base, ...extra },
+      spreadsheets: [database({ without }), monitor], now: new Date(iso), maintenance: true, urlFetch: ok,
+    });
+    const handler = kind === 'cleaning' ? 'runFridayReminder' : 'runRentReminder';
+    project.get(kind === 'cleaning' ? 'installFridayReminder_' : 'installRentReminder_')();
+    const result = plain(project.get(handler)({ triggerUid: project.triggers[0].uid }));
+    return { result, monitor, handler, project, events: rows(monitor, 'EVENTS') };
+  };
+  // [kind, path, time, options, expected dry-run result check]
+  const FRIDAY = '2026-01-16T08:30:00Z';
+  const RENT_DAY = '2026-01-15T08:30:00Z';
+  const paths = [
+    ['cleaning', 'outside the window', '2026-01-16T05:00:00Z', {}, (r) => r.skipped === 'OUTSIDE_WINDOW'],
+    ['cleaning', 'not a reminder day', '2026-01-14T08:30:00Z', {}, (r) => r.skipped === 'NOT_OVERDUE_DAY'],
+    ['cleaning', 'no eligible recipient', FRIDAY, { extra: { RENT_TELEGRAM_CHATS: '{}' } }, (r) => r.dryRun === true],
+    ['cleaning', 'successful dry run', FRIDAY, {}, (r) => r.dryRun === true],
+    ['cleaning', 'failed dry run', FRIDAY, { without: ['ROTATION'] }, (r) => r.ok === false && r.error === 'REMINDER_NOT_BUILT'],
+    ['rent', 'outside the window', '2026-01-15T05:00:00Z', {}, (r) => r.skipped === 'OUTSIDE_WINDOW'],
+    ['rent', 'not a reminder day', '2026-01-14T08:30:00Z', {}, (r) => r.skipped === 'NOT_REMINDER_DAY'],
+    ['rent', 'no eligible recipient', RENT_DAY, { extra: { RENT_TELEGRAM_CHATS: '{}' } }, (r) => r.dryRun === true],
+    ['rent', 'successful dry run', RENT_DAY, {}, (r) => r.dryRun === true],
+    ['rent', 'failed dry run', RENT_DAY, { without: ['RENT_STATUS'] }, (r) => r.ok === false && r.error === 'RENT_REMINDER_NOT_BUILT'],
+  ];
+  for (const [kind, path, iso, options, expected] of paths) {
+    const label = kind + ': ' + path;
+    const dry = run(kind, iso, options);
+    assert.ok(expected(dry.result), label + ' ' + JSON.stringify(dry.result));
+    assert.equal(dry.monitor.sheets.size, 0, label + ': the monitoring spreadsheet is not opened');
+    assert.equal(dry.project.events.filter((e) => e.event === 'api' && e.operation === dry.handler).length, 1, label + ': the log line stays');
+    // The same path on a live deployment is recorded as before (these reminder operations are always stored).
+    const live = run(kind, iso, { ...options, extra: { ...(options.extra || {}), TELEGRAM_DRY_RUN: 'false' } });
+    assert.ok(live.events.some((r) => r.operation === live.handler), label + ': a live run is recorded');
+  }
+  // An unreadable configuration is not known to be a dry run, so the run is recorded as before.
+  const project = loadProject({ properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID, MONITOR_SPREADSHEET_ID: DEV_MONITOR_ID }, spreadsheets: [database(), new FakeSpreadsheet(DEV_MONITOR_ID)], maintenance: true });
+  assert.equal(project.get('reminderDryRun_')(), true, 'DEV defaults to a dry run');
+  project.get('readTelegramConfig_ = function () { throw new Error("unreadable"); }');
+  assert.equal(project.get('reminderDryRun_')(), false);
+});

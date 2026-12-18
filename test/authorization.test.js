@@ -47,12 +47,16 @@ const HOUSEHOLD = {
   acceptSwap: () => ({ swap_id: ID }),
   declineSwap: () => ({ swap_id: ID }),
   cancelSwap: () => ({ swap_id: ID }),
-  saveVacation: () => ({ start_date: '2026-06-02', return_date: '2026-06-04' }),
+  saveVacation: () => ({ start_date: '2026-09-01', return_date: '2026-09-03' }),
   cancelVacation: () => ({ vacation_id: ID }),
   updateVacation: () => ({ vacation_id: ID, start_date: '2026-06-02', return_date: '2026-06-04', seen_start: '2026-02-01T23:00:00.000Z', seen_return: '2026-02-03T23:00:00.000Z' }),
   endVacation: () => ({ vacation_id: ID, seen_start: '2026-02-01T23:00:00.000Z', seen_return: '2026-02-03T23:00:00.000Z' }),
   changePassword: () => ({ current_password: 'Wrong-password-1', new_password: 'Another-password-2' }),
   signOut: () => ({}),
+  getRentOverview: () => ({ month: '2026-01' }),
+  startTelegramPairing: () => ({}),
+  checkTelegramPairing: () => ({}),
+  confirmTelegramPairing: () => ({ code: '000000' }),
 };
 
 const ADMIN = {
@@ -68,6 +72,7 @@ const ADMIN = {
   adminChangeRole: () => ({ roommate_id: SAM, role: 'ADMIN' }),
   adminListFeedback: () => ({}),
   adminSetFeedbackStatus: () => ({ feedback_id: ID, status: 'resolved' }),
+  adminLinkTelegramChat: () => ({ roommate_id: SAM, chat_id: '123456789' }),
 };
 
 // Functions that deliberately accept a session that must still change its password, or that only end the caller's own.
@@ -122,8 +127,12 @@ const SCENARIOS = {
     },
     expect: 'UNAUTHENTICATED',
   },
-  'an expired session (31 days later)': {
-    prepare: (project, spreadsheet) => ({ token: sessionToken(project, SAM), later: new Date(NOW.getTime() + 31 * 24 * 3600e3), spreadsheet }),
+  'an expired session (184 days later)': {
+    prepare: (project, spreadsheet) => ({ token: sessionToken(project, SAM), later: new Date(NOW.getTime() + 184 * 24 * 3600e3), spreadsheet }),
+    expect: 'UNAUTHENTICATED',
+  },
+  'a session with no activity for 61 days': {
+    prepare: (project, spreadsheet) => ({ token: sessionToken(project, SAM), later: new Date(NOW.getTime() + 61 * 24 * 3600e3), spreadsheet }),
     expect: 'UNAUTHENTICATED',
   },
   'a temporary password that must still be changed': {

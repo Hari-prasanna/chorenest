@@ -4,7 +4,8 @@
  *
  * Script Properties (all per environment):
  *   RENT_NOTIFICATIONS_ENABLED  "true" turns rent notifications on. Anything else, or nothing, leaves them off.
- *   RENT_TELEGRAM_CHATS         JSON object { "<member code>": "<private chat ID>" }. The IDs are checked by hand: only a
+ *   RENT_TELEGRAM_CHATS         Legacy list; a chat verified in the Sheet (ROOMMATES.telegram_chat_id) wins over it.
+ *                               JSON object { "<member code>": "<private chat ID>" }. The IDs are checked by hand: only a
  *                               positive number (a one-to-one chat with the bot) is accepted. A group or channel, a
  *                               negative ID and an ID listed for two people are all dropped, so a message can never
  *                               reach a group or the wrong person. The cleaning reminder (Reminder.js) uses this list too.
@@ -65,8 +66,10 @@ function readRentNotifyConfig_() {
   };
 }
 
+/** The roommate's verified chat in the Sheet (TelegramLink.js), else their entry in the hand-kept list. */
 function rentChatOf_(config, roommate) {
-  return roommate ? config.chats.get(String(roommate.member_code)) || '' : '';
+  if (!roommate) return '';
+  return storedChatId_(roommate.telegram_chat_id) || config.chats.get(String(roommate.member_code)) || '';
 }
 
 /** The one place a rent message is sent: to a private chat, through the shared Telegram sender. */
@@ -207,6 +210,7 @@ function runRentReminder_(event) {
     console.log('Rent reminder refused: not started by its trigger.');
     return { ok: false, error: 'NOT_A_TRIGGER' };
   }
+  if (reminderDryRun_()) monitorQuiet_(); // as for the cleaning reminder: decided before any early return
   const result = runScheduledRentReminder_(new Date());
   monitorDetail_([result.skipped, result.dryRun ? 'dry_run' : '', result.error].filter(Boolean).join(' '));
   return result;
@@ -308,10 +312,13 @@ function previewRentReminder_() {
   const month = new Date(day * CALENDAR_DAY_MS).toISOString().slice(0, 7);
   const missing = [];
   if (!config.tokenOk) missing.push('TELEGRAM_BOT_TOKEN');
-  if (config.chats.size === 0) missing.push(RENT_CHATS_PROPERTY);
+  const chats = records.ROOMMATES.filter(function (roommate) {
+    return roommate.active === true && rentChatOf_(config, roommate) !== '';
+  }).length;
+  if (chats === 0) missing.push('TELEGRAM_CHAT');
   const due = rentReminderRecipients_(records, config, month, day).length;
   return {
-    enabled: config.enabled, dryRun: config.dryRun, chats: config.chats.size, due: due, missing: missing,
+    enabled: config.enabled, dryRun: config.dryRun, chats: chats, due: due, missing: missing,
     wouldSend: config.enabled && !config.dryRun && missing.length === 0 && due > 0,
   };
 }

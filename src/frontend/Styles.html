@@ -70,8 +70,8 @@
     --shadow-raised: 0 12px 32px rgba(20, 20, 20, 0.16);
     --backdrop: rgba(12, 12, 13, 0.6);
 
-    /* The logo sits on a light plate in both themes: its brown and orange would sink into the dark one. */
-    --logo-plate: #ffffff;
+    /* The logo keeps its own colours in both themes; Dark adds a soft light edge so its brown does not sink into the surface. */
+    --logo-lift: none;
 
     /* The current-turn card: warm yellow with black text in both themes. Overdue swaps in coral. */
     --hero-bg: #f5c542;
@@ -146,7 +146,7 @@
     --input-bg: #111112;
     --input-border: #3a3a3f;
     --focus: #f5c542;
-    --logo-plate: #f4f2ed;
+    --logo-lift: drop-shadow(0 0 0.5px #fff6e8) drop-shadow(0 0 0.5px #fff6e8) drop-shadow(0 0 3px rgba(255, 246, 232, 0.3));
 
     --solid: #f5c542;
     --solid-hover: #ffd466;
@@ -295,9 +295,8 @@
     flex: none;
     width: 32px;
     height: 32px;
-    border: var(--border-width) solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--logo-plate) var(--logo-mark) center / contain no-repeat;
+    background: var(--logo-mark) center / contain no-repeat;
+    filter: var(--logo-lift);
   }
 
   .env-badge {
@@ -1649,8 +1648,8 @@
     width: 168px;
     height: 132px;
     margin: 0 auto var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--logo-plate) var(--logo-full) center / calc(100% - 24px) no-repeat;
+    background: var(--logo-full) center / contain no-repeat;
+    filter: var(--logo-lift);
   }
 
   .auth-head {
@@ -1699,6 +1698,40 @@
     text-align: center;
   }
 
+  /* The Telegram step: three short steps, then the buttons stacked full width. */
+  .telegram-steps {
+    margin: var(--space-4) 0 0;
+    padding-left: var(--space-5);
+    color: var(--muted);
+  }
+
+  .telegram-steps li + li {
+    margin-top: var(--space-2);
+  }
+
+  .telegram-steps strong {
+    color: var(--text);
+  }
+
+  .telegram-actions {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .telegram-actions .auth-submit:first-child {
+    margin-top: var(--space-5);
+  }
+
+  .telegram-actions .auth-submit + .auth-submit {
+    margin-top: 0;
+  }
+
+  .telegram-command {
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
   /* Short phones: a smaller logo and less air above it keep "Have an invitation?" on the first screen. */
   @media (max-width: 479px) and (max-height: 760px) {
     .auth-screen {
@@ -1713,7 +1746,6 @@
       width: 112px;
       height: 88px;
       margin-bottom: var(--space-2);
-      background-size: calc(100% - 16px);
     }
 
     .auth-help {
@@ -2202,6 +2234,63 @@
     }
   }
 
+  /* Feedback: the same table, with the message getting the room; on phones one block per report */
+  .feedback-table .feedback-message-cell {
+    min-width: 14rem;
+  }
+
+  .feedback-table .history-person {
+    display: flex;
+  }
+
+  @media (max-width: 639px) {
+    .feedback-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .feedback-table,
+    .feedback-table tbody {
+      display: block;
+    }
+
+    .feedback-table tbody tr:first-child {
+      border-top: 0;
+    }
+
+    .feedback-table tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2) var(--space-3);
+      padding: var(--space-3) var(--space-4);
+    }
+
+    .feedback-table th,
+    .feedback-table td,
+    .feedback-table th:first-child,
+    .feedback-table td:first-child,
+    .feedback-table th:last-child,
+    .feedback-table td:last-child {
+      display: block;
+      padding: 0;
+    }
+
+    .feedback-table tbody th,
+    .feedback-table .feedback-message-cell {
+      grid-column: 1 / -1;
+      min-width: 0;
+    }
+
+    .feedback-table .cell-label {
+      display: block;
+      color: var(--muted);
+      font-size: var(--fs-xs);
+    }
+  }
+
   .monitor-events,
   .health-list {
     display: grid;
@@ -2490,7 +2579,8 @@
   }
 
   .feedback-message {
-    margin: var(--space-3) 0 0;
+    display: block;
+    margin: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -2766,7 +2856,14 @@
     text-align: center;
   }
 
-  .rent-form h3,
+  .rent-overview {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+  }
+
+  .rent-overview h3,
+  .rent-form h2,
   .rent-status h3,
   .rent-heading {
     margin: 0;
@@ -2813,6 +2910,45 @@
     align-items: center;
     gap: var(--space-2);
     margin-top: var(--space-3);
+  }
+
+  .rent-overview .rent-meta,
+  .rent-summary {
+    margin: 0;
+  }
+
+  .rent-summary {
+    font-size: var(--fs-lg);
+  }
+
+  .rent-table td:last-child {
+    text-align: right;
+  }
+
+  .rent-table thead th:last-child {
+    text-align: right;
+  }
+
+  .rent-report,
+  .rent-details-toggle {
+    width: 100%;
+    margin-top: var(--space-4);
+  }
+
+  .rent-check {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-height: var(--tap);
+    padding-top: var(--space-2);
+  }
+
+  .rent-check input {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    accent-color: var(--accent);
   }
 
   .rent-status-form .filter-bar .chip {

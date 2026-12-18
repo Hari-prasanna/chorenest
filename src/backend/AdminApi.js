@@ -36,7 +36,10 @@ function adminRequest_(request, fields) {
 }
 
 function requireAdmin_(request, roommates) {
-  return requireSession_(request.token, roommates, new Date(), { role: 'ADMIN' });
+  const now = new Date();
+  const session = requireSession_(request.token, roommates, now, { role: 'ADMIN' });
+  touchActivity_(session, now);
+  return session;
 }
 
 /** Runs an admin call: shape check, then `work`, with every error turned into a fixed public answer. */
@@ -67,6 +70,7 @@ function accountView_(roommate, positions, viewerId, now) {
     username: isBlank_(roommate.username) ? null : String(roommate.username),
     role: AUTH_ROLES.indexOf(roommate.role) !== -1 ? roommate.role : null,
     status: accountStatus_(roommate, now),
+    chat_connected: telegramChatOf_(roommate) !== '',
     position: Object.prototype.hasOwnProperty.call(positions, roommate.roommate_id) ? positions[roommate.roommate_id] : null,
     is_you: roommate.roommate_id === viewerId,
   };

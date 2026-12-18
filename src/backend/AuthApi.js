@@ -26,19 +26,28 @@ function authRequest_(request, fields) {
  * PASSWORD_CHANGE_REQUIRED or TEMP_PASSWORD_EXPIRED. Only the token is read from the request here. Pass the ROOMMATES
  * records when the caller has just read them, so the spreadsheet is opened once.
  */
-function sessionOf_(request, roommates) {
+function sessionOf_(request, roommates, options) {
   const token = request && typeof request === 'object' && !Array.isArray(request) ? request.token : null;
   if (typeof token !== 'string' || !token || token.length > MAX_TOKEN_LENGTH) throw appError_('UNAUTHENTICATED', 'No session token.');
-  return requireSession_(token, roommates || SheetDb.list('ROOMMATES'), new Date());
+  const now = new Date();
+  const session = requireSession_(token, roommates || SheetDb.list('ROOMMATES'), now);
+  // The server decides what counts as use: only a call coded as background (options.background) leaves the 60-day clock alone.
+  if (!(options && options.background)) touchActivity_(session, now);
+  return session;
 }
 
-/** What the page may know about the signed-in person. */
+/**
+ * What the page may know about the signed-in person. telegram_required is true when this environment can pair Telegram
+ * (bot token and bot name set); telegram_connected, when a verified private chat is on file.
+ */
 function viewerOf_(session) {
   return {
     roommate_id: session.roommateId,
     name: session.name,
     role: session.role,
     must_change_password: session.mustChangePassword === true,
+    telegram_required: telegramPairingConfigured_(),
+    telegram_connected: session.telegramConnected === true,
   };
 }
 

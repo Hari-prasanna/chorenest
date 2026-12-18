@@ -1,7 +1,8 @@
 'use strict';
 
-// The scheduled Friday cleaning reminder (src/backend/Reminder.js): trigger, Berlin Fridays, vacations, overdue turns,
-// the private recipient, once-per-week delivery, concurrency and failures. No real trigger, no network.
+// The scheduled cleaning reminders (src/backend/Reminder.js): the daily trigger, Berlin Fridays, vacations, overdue turns
+// (every second day after the deadline), the private recipient, once-per-period delivery, concurrency and failures.
+// No real trigger, no network.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -20,10 +21,10 @@ const SHEETS = Object.keys(FIXTURES);
 const rowFor = (sheet, record) => fixtureSheet(sheet)[0].map((h) => (h in record ? record[h] : ''));
 const alexDone = rowFor('CLEANING_LOGS', { log_id: 'l1', rotation_id: '33333333-3333-4333-8333-333333333333', roommate_id: ALEX, due_date: new Date('2026-01-11T23:00:00Z'), outcome: 'completed', resolved_at: new Date('2026-01-11T12:00:00Z'), completed_at: new Date('2026-01-11T12:00:00Z') });
 
-function database({ logs = [alexDone], vacations = [] } = {}) {
+function database({ logs = [alexDone], vacations = [], swaps = [] } = {}) {
   const sheets = Object.fromEntries(SHEETS.map((name) => [name, fixtureSheet(name)]));
   sheets.CLEANING_LOGS = [sheets.CLEANING_LOGS[0], ...logs];
-  sheets.SWAPS = [sheets.SWAPS[0]];
+  sheets.SWAPS = [sheets.SWAPS[0], ...swaps];
   sheets.VACATIONS = [sheets.VACATIONS[0], ...vacations];
   return new FakeSpreadsheet(DEV_SPREADSHEET_ID, { marker: 'DEV', sheets });
 }
@@ -40,12 +41,12 @@ const state = (project) => (project.properties.REMINDER_STATE ? JSON.parse(proje
 
 // ---------- the trigger ----------
 
-test('installing creates exactly one Friday trigger at 9:00 Berlin, replacing any earlier one; removing deletes it', () => {
+test('installing creates exactly one daily trigger at 9:00 Berlin, replacing any earlier one; removing deletes it', () => {
   const project = app(database(), { maintenance: true });
-  assert.match(project.get('installFridayReminder_')(), /every Friday between 9:00 and 10:00 Berlin time/);
+  assert.match(project.get('installFridayReminder_')(), /daily between 9:00 and 10:00 Berlin time/);
   project.get('installFridayReminder_')();
   assert.equal(project.triggers.length, 1, 'installing again does not add a second trigger');
-  assert.deepEqual(plain(project.triggers[0].spec), { weekDay: 'FRIDAY', hour: 9, timeZone: 'Europe/Berlin' });
+  assert.deepEqual(plain(project.triggers[0].spec), { everyDays: 1, hour: 9, timeZone: 'Europe/Berlin' });
   assert.equal(project.triggers[0].handler, 'runFridayReminder');
   assert.deepEqual(project.fetches, [], 'installing sends nothing');
   assert.equal(state(project), null);
@@ -96,8 +97,8 @@ test('the run only acts on a Berlin Friday, and the reminder week is that Friday
     assert.equal(week(new Date(iso)), key, iso);
   }
   const thursday = app(database(), { now: new Date('2026-01-15T08:30:00Z') });
-  assert.deepEqual(run(thursday), { ok: true, week: '2026-01-15', skipped: 'NOT_FRIDAY' });
-  assert.deepEqual(thursday.fetches, []);
+  assert.deepEqual(run(thursday), { ok: true, week: '2026-01-15', skipped: 'NOT_OVERDUE_DAY' });
+  assert.deepEqual(thursday.fetches, [], 'a day that is neither a Friday nor an overdue day sends nothing');
 });
 
 test('the run acts only on a Berlin Friday morning (08:30-12:00), in winter and summer time, and sends nothing outside it', () => {
@@ -150,6 +151,77 @@ test('an overdue turn on a Friday is reported as overdue, and still only once th
   assert.match(JSON.parse(project.fetches[0].options.payload).text, /Hi Alex, your turn for Sat 10 – Sun 11 Jan is overdue\./);
   assert.equal(run(project).skipped, 'ALREADY_SENT');
   assert.equal(project.fetches.length, 1);
+});
+
+// ---------- overdue reminders: every second day after the deadline, never on a Friday ----------
+
+// Alex's weekend of 10-11 Jan was never marked, so the turn was due Monday 12 Jan 00:00 Berlin and stays his until done.
+const overdueState = (project) => (project.properties.OVERDUE_REMINDER_STATE ? JSON.parse(project.properties.OVERDUE_REMINDER_STATE) : null);
+const day = (iso) => new Date(iso + 'T08:30:00Z'); // 09:30 Berlin in winter
+
+test('an overdue turn is reminded on its second day, then every second day, and not on the days between', () => {
+  const spreadsheet = database({ logs: [] });
+  const sent = [];
+  for (const iso of ['2026-01-12', '2026-01-13', '2026-01-14', '2026-01-15', '2026-01-17', '2026-01-18', '2026-01-19', '2026-01-20']) {
+    const project = app(spreadsheet, { now: day(iso) });
+    const result = run(project);
+    if (result.status === 'sent') sent.push([iso, JSON.parse(project.fetches[0].options.payload).text]);
+    else assert.equal(result.skipped, 'NOT_OVERDUE_DAY', iso);
+  }
+  assert.deepEqual(sent.map(([iso]) => iso), ['2026-01-14', '2026-01-18', '2026-01-20'], 'days 2, 6 and 8 after the deadline; day 4 is the Friday');
+  for (const [, text] of sent) {
+    assert.match(text, /<b>Cleaning turn overdue<\/b>/);
+    assert.match(text, /Hi Alex, your turn for Sat 10 – Sun 11 Jan is overdue\./);
+  }
+});
+
+test('the same overdue day is sent once, a Friday is covered by the Friday reminder alone, and the two never overlap', () => {
+  const spreadsheet = database({ logs: [] });
+  const wednesday = app(spreadsheet, { now: day('2026-01-14') });
+  assert.equal(run(wednesday).status, 'sent');
+  assert.deepEqual(sentTo(wednesday), [CHATS[ALEX_CODE]], 'to the private chat of the person whose turn it is');
+  assert.deepEqual(run(wednesday), { ok: true, week: '2026-01-14', skipped: 'ALREADY_SENT' });
+  assert.equal(wednesday.fetches.length, 1);
+  assert.equal(overdueState(wednesday).status, 'sent');
+  assert.equal(state(wednesday), null, 'the Friday state is untouched');
+
+  const friday = app(spreadsheet, { now: FRIDAY, properties: { ...LIVE, OVERDUE_REMINDER_STATE: wednesday.properties.OVERDUE_REMINDER_STATE } });
+  assert.equal(run(friday).status, 'sent');
+  assert.equal(friday.fetches.length, 1, 'day 4 is a Friday: one message, not two');
+  assert.equal(state(friday).week, '2026-01-16');
+  assert.equal(overdueState(friday).week, overdueState(wednesday).week, 'and the overdue state is left as it was');
+  assert.equal(run(friday).skipped, 'ALREADY_SENT');
+});
+
+test('an overdue reminder stops once the turn is done, and is not sent for a turn that is not overdue', () => {
+  const done = database({ logs: [alexDone] }); // Alex cleaned the 10-11 Jan weekend
+  const wednesday = app(done, { now: day('2026-01-14') });
+  assert.deepEqual(run(wednesday), { ok: true, week: '2026-01-14', skipped: 'NOT_OVERDUE_DAY' });
+  assert.deepEqual(wednesday.fetches, []);
+  // Done after the run decided but before the send: the message is checked again and nothing goes out.
+  const finished = app(done, { now: day('2026-01-14') });
+  assert.deepEqual(plain(finished.get('sendFridayReminder_')({ overdueOnly: true })), { ok: false, dryRun: false, delivered: 'no', error: 'NOT_OVERDUE' });
+  assert.deepEqual(finished.fetches, []);
+});
+
+test('a certain failure releases the overdue day, an uncertain one is never retried, a dry run sends and claims nothing', () => {
+  const spreadsheet = database({ logs: [] });
+  const rejected = app(spreadsheet, { now: day('2026-01-14'), urlFetch: () => ({ getResponseCode: () => 403, getContentText: () => '{}' }) });
+  assert.equal(run(rejected).status, 'failed');
+  const retry = app(spreadsheet, { now: day('2026-01-14'), properties: { ...LIVE, OVERDUE_REMINDER_STATE: rejected.properties.OVERDUE_REMINDER_STATE } });
+  assert.equal(run(retry).status, 'sent', 'released, so a rerun sends');
+
+  const unsure = app(spreadsheet, { now: day('2026-01-14'), urlFetch: () => { throw new Error('Timeout'); } });
+  assert.equal(run(unsure).status, 'unconfirmed');
+  assert.equal(run(unsure).skipped, 'UNCONFIRMED');
+  assert.equal(unsure.fetches.length, 1);
+
+  const dry = app(spreadsheet, { now: day('2026-01-14'), properties: { ...LIVE, TELEGRAM_DRY_RUN: '' } });
+  const result = run(dry);
+  assert.equal(result.dryRun, true);
+  assert.match(result.text, /overdue/);
+  assert.deepEqual(dry.fetches, []);
+  assert.equal(overdueState(dry), null);
 });
 
 // ---------- once per week ----------
@@ -215,7 +287,7 @@ test('a person without a private chat is not messaged and the week is released; 
 test('a DEV dry run says when the recipient has no chat, and never sends', () => {
   const project = app(database(), { properties: { ...LIVE, TELEGRAM_DRY_RUN: '', RENT_TELEGRAM_CHATS: JSON.stringify({ [ALEX_CODE]: CHATS[ALEX_CODE] }) } });
   const result = run(project);
-  assert.deepEqual([result.ok, result.dryRun, result.missing], [true, true, ['RENT_TELEGRAM_CHATS']]);
+  assert.deepEqual([result.ok, result.dryRun, result.missing], [true, true, ['TELEGRAM_CHAT']]);
   assert.deepEqual(project.fetches, []);
 });
 
@@ -297,4 +369,63 @@ test('the token never reaches a log, a result or the saved state', () => {
   const result = run(project);
   const everything = JSON.stringify(result) + project.logs.join('\n') + project.properties.REMINDER_STATE;
   assert.ok(!everything.includes(TOKEN));
+});
+
+// ---------- one reminder per turn and day, whoever holds the turn; checked again before the send ----------
+
+// Alex's unmarked 10-11 Jan turn, swapped so that Sam holds it.
+const swapAlexToSam = rowFor('SWAPS', { swap_id: 's1', from_roommate_id: ALEX, to_roommate_id: SAM, from_due_date: new Date('2026-01-11T23:00:00Z'), to_due_date: new Date('2026-01-18T23:00:00Z'), status: 'accepted', created_at: new Date('2026-01-12T10:00:00Z') });
+
+test('a turn is claimed by its due day and rotation owner, so a swap after the send buys no second message', () => {
+  const first = app(database({ logs: [] }), { now: day('2026-01-14') });
+  assert.equal(run(first).status, 'sent');
+  assert.deepEqual(sentTo(first), [CHATS[ALEX_CODE]]);
+
+  const swapped = database({ logs: [], swaps: [swapAlexToSam] });
+  const alone = app(swapped, { now: day('2026-01-14') });
+  assert.equal(run(alone).status, 'sent');
+  assert.deepEqual(sentTo(alone), [CHATS[SAM_CODE]], 'with no earlier message, the swap partner is the one reminded');
+
+  const second = app(swapped, { now: day('2026-01-14'), properties: { ...LIVE, OVERDUE_REMINDER_STATE: first.properties.OVERDUE_REMINDER_STATE } });
+  assert.deepEqual(run(second), { ok: true, week: '2026-01-14', skipped: 'ALREADY_SENT' });
+  assert.deepEqual(second.fetches, [], 'the same turn and day, now held by someone else, is not sent again');
+});
+
+test('a Friday claim names the turn: another turn the same Friday may send, a claim without a turn still blocks the whole week', () => {
+  const first = app(database({ logs: [] }));
+  assert.equal(run(first).status, 'sent');
+  assert.match(state(first).turn, /^\d+\|/);
+  const other = app(database({ logs: [] }), { properties: { ...LIVE, REMINDER_STATE: JSON.stringify({ week: '2026-01-16', turn: '1|someone-else', status: 'sent', at: FRIDAY.toISOString() }) } });
+  assert.equal(run(other).status, 'sent', 'a different turn is a different reminder');
+  assert.equal(state(other).turn, state(first).turn);
+  const old = app(database({ logs: [] }), { properties: { ...LIVE, REMINDER_STATE: JSON.stringify({ week: '2026-01-16', status: 'sent', at: FRIDAY.toISOString() }) } });
+  assert.equal(run(old).skipped, 'ALREADY_SENT');
+});
+
+test('the send checks the claimed turn and recipient again, and a changed one sends nothing', () => {
+  const spreadsheet = database({ logs: [] });
+  const project = app(spreadsheet, { now: day('2026-01-14') });
+  const built = plain(project.get('buildFridayReminder_')(project.get('SheetDb').listMany(project.get('ROTATION_SHEETS')), project.get('new Date()'), ''));
+  const send = (options) => plain(project.get('sendFridayReminder_')(options));
+  for (const options of [{ turn: built.key, recipientId: SAM }, { turn: '1|another', recipientId: ALEX }]) {
+    assert.deepEqual(send({ overdueOnly: true, ...options }), { ok: false, dryRun: false, delivered: 'no', error: 'TURN_CHANGED' });
+  }
+  assert.deepEqual(project.fetches, []);
+  assert.equal(send({ overdueOnly: true, turn: built.key, recipientId: ALEX }).delivered, 'yes');
+  assert.deepEqual(sentTo(project), [CHATS[ALEX_CODE]]);
+});
+
+test('a dry run plans vacation skips in memory: no skip row, no lock, no claim and no message', () => {
+  const vacation = rowFor('VACATIONS', { vacation_id: 'v1', roommate_id: SAM, start_date: new Date('2026-01-14T23:00:00Z'), return_date: new Date('2026-01-19T23:00:00Z'), created_at: new Date('2026-01-15T09:00:00Z') });
+  const spreadsheet = database({ vacations: [vacation] });
+  const before = spreadsheet.snapshot();
+  const dry = app(spreadsheet, { properties: { ...LIVE, TELEGRAM_DRY_RUN: '' } });
+  const result = run(dry);
+  assert.equal(result.dryRun, true);
+  assert.match(result.text, /Hi Jo, it’s your turn to clean: Sat 17 – Sun 18 Jan\./, 'the preview still names who would clean');
+  assert.equal(spreadsheet.snapshot(), before, 'the Sheet is untouched');
+  assert.deepEqual(dry.lock.events, [], 'and nothing locked');
+  assert.deepEqual(dry.fetches, []);
+  assert.equal(state(dry), null);
+  assert.equal(overdueState(dry), null);
 });

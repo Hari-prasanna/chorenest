@@ -1,6 +1,7 @@
 <script>
-// The Rent tab: a month at a time, what the signed-in roommate reported, a form for a new payment and, for the collecting
-// admin only, a read-only overview of the household's payments. Data in, HTML strings out; no DOM access.
+// The Rent tab: a month at a time. Everyone sees who has confirmed the month as paid (names only), reports their own rent in a
+// small dialog, and keeps payments and status under "Payments and status". Only the collecting admin also gets the household's
+// payments and statuses, and the server decides that. Data in, HTML strings out; no DOM access.
 // Amounts are whole euro cents everywhere. They are formatted with integer arithmetic, never with floating point.
 const RENT_MAX_CENTS = 1000000; // the server's limit: EUR 10,000.00 in one payment
 const RENT_MONTHS_BACK = 24;
@@ -130,17 +131,52 @@ function renderRentMonthNav(view) {
     '<button class="button button-quiet button-small" type="button" id="rent-next" data-action="rent-month-next" aria-label="Next month"' + (view.month >= last ? ' disabled' : '') + '>' + icon('right') + '</button></div>';
 }
 
+/** The month at a glance: how many confirmed it as paid, the due date when the household set one, and who. Names only, never amounts. */
+function renderRentOverview(view) {
+  const data = view.overview;
+  let body;
+  if (!data || data.status === 'loading') {
+    body = '<div role="status" aria-label="Loading the month"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>';
+  } else if (data.status !== 'ready') {
+    body = '<p class="rent-meta">' + (data.status === 'network' ? 'Check your connection and try again.' : 'Try again in a moment.') + '</p>' +
+      '<div class="rent-actions"><button class="button button-quiet" type="button" data-action="retry-rent-overview">Try again</button></div>';
+  } else {
+    const paid = data.members.filter(function (member) {
+      return member.paid;
+    }).length;
+    const due = data.dueDay ? '<p class="rent-meta">Due ' + escapeHtml(rentDayLabel(view.month + '-' + (data.dueDay < 10 ? '0' : '') + data.dueDay)) + '</p>' : '';
+    const rows = data.members.map(function (member) {
+      return '<tr><th scope="row"><span class="history-person">' + avatar(member, 'sm') + '<span class="name">' + escapeHtml(displayName(member)) + '</span>' +
+        (member.is_you ? ' <span class="you">(you)</span>' : '') + '</span></th><td><span class="badge badge-account tone-' + (member.paid ? 'ok' : 'wait') + '">' + (member.paid ? 'Paid' : 'Not confirmed') + '</span></td></tr>';
+    }).join('');
+    body = '<p class="rent-summary"><strong>' + paid + ' of ' + data.members.length + '</strong> confirmed paid</p>' + due +
+      '<div class="table-wrap"><table class="monitor-table rent-table"><thead><tr><th scope="col">Roommate</th><th scope="col">Rent</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+  return '<section class="card rent-overview" aria-labelledby="rent-overview-title"><h3 id="rent-overview-title">' + escapeHtml(rentMonthLabel(view.month)) + '</h3>' + body + '</section>';
+}
+
+function isValidRentOverview(result, month) {
+  return Boolean(result) && result.ok === true && result.month === month && Array.isArray(result.members) && (result.due_day === null || Number.isInteger(result.due_day)) &&
+    result.members.every(function (member) {
+      return Boolean(member) && typeof member.roommate_id === 'string' && typeof member.is_you === 'boolean' && typeof member.paid === 'boolean' && (member.name === null || typeof member.name === 'string');
+    });
+}
+
+/** The dialog behind "Report my rent": an amount, a comment and an explicit "this completes my rent". */
 function renderRentForm(view) {
   const locked = view.sending ? ' disabled' : '';
-  return '<form class="card rent-form" data-form="rent" novalidate aria-labelledby="rent-form-title"><h3 id="rent-form-title">Add a payment for ' + escapeHtml(rentMonthLabel(view.month)) + '</h3>' +
+  return '<form class="rent-form" data-form="rent" novalidate aria-labelledby="rent-form-title"><div class="dialog-body dialog-scroll"><h2 id="rent-form-title">Report your rent for ' + escapeHtml(rentMonthLabel(view.month)) + '</h2>' +
     '<div class="field"><label for="rent-amount">Amount in euros</label>' +
     '<input class="text-input" id="rent-amount" type="text" inputmode="decimal" autocomplete="off" aria-describedby="rent-amount-hint"' + (view.error ? ' aria-invalid="true"' : '') + ' value="' + escapeHtml(view.amount) + '"' + locked + '>' +
     '<p class="field-hint" id="rent-amount-hint">Whole euros or cents, like 450 or 450.50.</p></div>' +
     '<div class="field"><label for="rent-comment">Comment (optional)</label>' +
     '<input class="text-input" id="rent-comment" type="text" autocomplete="off" maxlength="' + RENT_COMMENT_MAX_CHARS + '" value="' + escapeHtml(view.comment) + '"' + locked + '></div>' +
+    '<label class="rent-check" for="rent-paid-full"><input type="checkbox" id="rent-paid-full"' + (view.paidFull ? ' checked' : '') + locked + '> <span>This completes my rent for the month</span></label>' +
+    '<p class="field-hint">A payment alone doesn’t mark the month as paid. Tick this only when nothing more is owed.</p>' +
     (view.error ? '<p class="form-error" role="alert">' + escapeHtml(view.error) + '</p>' : '') +
-    '<div class="rent-actions"><button class="button" type="submit"' + locked + '>' + (view.sending ? 'Sending…' : 'Send payment') + '</button></div>' +
-    '<p class="field-hint">Only you and the collecting admin can see your payments. You can cancel one for 24 hours after sending it.</p></form>';
+    '<div class="dialog-actions"><button class="button" type="submit"' + locked + '>' + (view.sending ? 'Sending…' : 'Send') + '</button>' +
+    '<button class="button button-quiet" type="button" data-action="rent-report-close"' + locked + '>Cancel</button></div>' +
+    '<p class="field-hint">Only you and the collecting admin can see your payments. You can cancel one for 24 hours after sending it.</p></div></form>';
 }
 
 function renderRentItem(payment, view, household) {
@@ -174,10 +210,15 @@ function renderRentMine(view) {
       return renderRentItem(payment, view, false);
     }).join('') + '</ul>'
     : '<section class="card state state-compact"><h3>Nothing sent yet</h3><p>Payments you send for ' + escapeHtml(label) + ' show up here.</p></section>';
-  // The form comes first (it is the task); the status is a setting, so it sits last.
-  return renderRentMonthNav(view) + renderRentTotal('Reported for ' + label, rentTotal(mine)) + renderRentForm(view) +
+  // The overview and the one action come first; payments and the status settings are one tap away.
+  const details = view.detailsOpen
+    ? renderRentTotal('Reported for ' + label, rentTotal(mine)) + '<h3 class="rent-heading" id="rent-history-title" tabindex="-1">Your payments</h3>' + list + renderRentStatusCard(view)
+    : '';
+  return renderRentMonthNav(view) + renderRentOverview(view) +
+    '<button class="button rent-report" type="button" id="rent-report-open" data-action="rent-report">Report my rent</button>' +
     (view.notice ? renderNotice(view.notice) : '') +
-    '<h3 class="rent-heading" id="rent-history-title" tabindex="-1">Payments</h3>' + list + renderRentStatusCard(view);
+    '<button class="button button-quiet rent-details-toggle" type="button" id="rent-details" data-action="rent-details" aria-expanded="' + (view.detailsOpen ? 'true' : 'false') + '">' +
+    (view.detailsOpen ? 'Hide payments and status' : 'Payments and status') + '</button>' + details;
 }
 
 /** The collecting admin's overview: everyone's payments for the month as reported, newest first. Read only. */
@@ -210,8 +251,9 @@ const RENT_STATE_LABELS = {
   personal_circumstances: 'Personal circumstances',
   landlord_direct: 'Settling with the landlord',
   rent_handled: 'Rent handled',
+  paid: 'Paid in full',
 };
-const RENT_STATE_CHOICES = ['later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled']; // update_needed is "Resume reminders"
+const RENT_STATE_CHOICES = ['paid', 'later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled']; // update_needed is "Resume reminders"
 const RENT_PAUSABLE = ['later_arrangement', 'personal_circumstances']; // the others stop reminders for the month
 const RENT_PAUSE_MAX_DAYS = 366; // the server's limit
 
@@ -264,7 +306,7 @@ function isValidRentStatusList(result, month) {
 }
 
 function renderRentState(entry) {
-  return '<span class="badge badge-account tone-' + (entry.status === 'update_needed' ? 'warn' : 'wait') + '">' + escapeHtml(RENT_STATE_LABELS[entry.status]) + '</span>';
+  return '<span class="badge badge-account tone-' + (entry.status === 'update_needed' ? 'warn' : entry.status === 'paid' ? 'ok' : 'wait') + '">' + escapeHtml(RENT_STATE_LABELS[entry.status]) + '</span>';
 }
 
 /** The signed-in roommate's own status card, with the update form open when `view.statusDraft` is set. */
@@ -287,7 +329,7 @@ function renderRentStatusCard(view) {
   return '<section class="card rent-status" aria-labelledby="rent-status-title"><div class="rent-item-head">' + title + renderRentState(own) + '</div>' +
     '<p class="rent-meta">' + escapeHtml(reminder.text) + '</p>' + (own.comment ? '<p class="rent-comment">' + escapeHtml(own.comment) + '</p>' : '') + notice +
     (draft ? renderRentStatusForm(view, draft) : '<div class="rent-actions"><button class="button button-quiet" type="button" id="rent-status-open" data-action="rent-status-open"' + (view.statusSaving ? ' disabled' : '') + '>Update rent status</button>' + resume + '</div>') +
-    '<p class="field-hint">Only you and the collecting admin see this. It does not record a payment.</p></section>';
+    '<p class="field-hint">Only you and the collecting admin see this. “Paid in full” is how you confirm the month; a payment alone never does.</p></section>';
 }
 
 function renderRentStatusForm(view, draft) {
@@ -337,7 +379,7 @@ function renderRentStatusBoard(view) {
 
 /**
  * view: { status: 'loading' | 'ready' | 'error' | 'network', isCollector, section: 'mine' | 'household' | 'status', month, nowMonth, today, payments,
- *         amount, comment, sending, busyId, notice: { kind, text } | null, error,
+ *         overview: { status, members, dueDay } | null, detailsOpen, amount, comment, paidFull, sending, busyId, notice: { kind, text } | null, error,
  *         statusEntry: { status, list } | null (this month's statuses), statusDraft: { status, pauseMode, date, comment, error } | null,
  *         statusSaving, statusNotice: { kind, text } | null }
  */

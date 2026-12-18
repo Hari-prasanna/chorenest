@@ -14,6 +14,9 @@
  *   TELEGRAM_DRY_RUN    "true" or "false". DEV defaults to dry-run (nothing is sent unless it is "false");
  *                       PROD sends unless it is "true".
  *
+ * TELEGRAM_DRY_RUN covers reminders and rent messages only. The pairing code (TelegramLink.js) is an authentication message the
+ * roommate asked for, so it is always sent.
+ *
  * A dry run builds the real message from the real rotation engine and returns it without any network call. Sending
  * never throws and never takes the script lock: a Telegram problem is reported as a short code and cannot affect
  * cleaning, vacations or swaps. Only fixed codes are logged.
@@ -33,6 +36,15 @@ function telegramDryRun_(environment, value) {
   const setting = String(value === null || value === undefined ? '' : value).trim().toLowerCase();
   if (environment === 'PROD') return setting === 'true';
   return setting !== 'false';
+}
+
+/** True when this deployment's reminders are a dry run. An unreadable configuration is not known to be one: false. */
+function reminderDryRun_() {
+  try {
+    return readTelegramConfig_().dryRun === true;
+  } catch (error) {
+    return false;
+  }
 }
 
 /**
@@ -137,7 +149,19 @@ function buildFridayReminder_(records, now, appUrl) {
     lines.push('You’re covering ' + (owner ? telegramName_(owner.name) + '’s' : 'a swapped') + ' turn.');
   }
   lines.push('Mark it as cleaned in ChoreNest when you’re done.');
-  return { recipient: recipient, message: telegramMessage_(picked.status === 'overdue' ? 'Cleaning turn overdue' : 'Your cleaning turn', lines, appUrl) };
+  return {
+    recipient: recipient,
+    status: picked.status,
+    // Whole Berlin days since the Monday the turn was due (0 until then).
+    overdueDays: Math.max(0, berlinDay_(now.getTime()) - berlinDay_(turn.due_at.getTime())),
+    key: berlinDay_(turn.due_at.getTime()) + '|' + turn.owner_id, // the turn, whoever holds it
+    message: telegramMessage_(picked.status === 'overdue' ? 'Cleaning turn overdue' : 'Your cleaning turn', lines, appUrl),
+  };
+}
+
+/** True when an overdue reminder is due: the turn is overdue and today is its second, fourth, sixth ... day past the deadline. */
+function overdueReminderDue_(built) {
+  return built.status === 'overdue' && built.overdueDays >= OVERDUE_FIRST_DAY && built.overdueDays % 2 === 0;
 }
 
 // ---------- sending ----------
@@ -206,7 +230,7 @@ function telegramTarget_(token, chatId) {
 
 /** The private chat of the reminder's recipient from the shared list, or '' (nothing is sent then, and never to a group). */
 function reminderChatOf_(recipient) {
-  return rentChatOf_({ chats: readRentChats_(PropertiesService.getScriptProperties().getProperty(RENT_CHATS_PROPERTY)) }, recipient);
+  return telegramChatOf_(recipient);
 }
 
 /**
@@ -219,7 +243,7 @@ function reminderChatOf_(recipient) {
  *   failed   -> { ok: false, dryRun, delivered: 'no' | 'unknown', error: <fixed code>, missing? }
  *              NO_RECIPIENT_CHAT: the person whose turn it is has no private chat in RENT_TELEGRAM_CHATS.
  */
-function sendFridayReminder_() {
+function sendFridayReminder_(options) {
   let config;
   let built;
   let chatId;
@@ -227,11 +251,17 @@ function sendFridayReminder_() {
     config = readTelegramConfig_();
     built = buildFridayReminder_(SheetDb.listMany(ROTATION_SHEETS), new Date(), config.appUrl);
     chatId = reminderChatOf_(built.recipient);
+    // The turn was completed or is not on its reminder day any more since the run decided: say nothing.
+    if (options && options.overdueOnly && !overdueReminderDue_(built)) return { ok: false, dryRun: config.dryRun, delivered: 'no', error: 'NOT_OVERDUE' };
+    // Another turn or another holder since the run claimed this one (a swap, a skip): send nothing; the claim is released.
+    if (options && options.turn && (built.key !== options.turn || (built.recipient ? built.recipient.roommate_id : '') !== options.recipientId)) {
+      return { ok: false, dryRun: config.dryRun, delivered: 'no', error: 'TURN_CHANGED' };
+    }
   } catch (error) {
     console.error(error.code || 'REMINDER_NOT_BUILT');
     return { ok: false, dryRun: config ? config.dryRun : true, delivered: 'no', error: 'REMINDER_NOT_BUILT' };
   }
-  const missing = chatId ? config.missing : config.missing.concat([RENT_CHATS_PROPERTY]);
+  const missing = chatId ? config.missing : config.missing.concat(['TELEGRAM_CHAT']);
   if (config.dryRun) {
     console.log('Telegram dry run: nothing sent.');
     return { ok: true, dryRun: true, text: built.message.text, button: built.message.button, missing: missing };
@@ -253,7 +283,7 @@ function previewFridayReminder_() {
   const config = readTelegramConfig_();
   const built = buildFridayReminder_(SheetDb.listMany(ROTATION_SHEETS), new Date(), config.appUrl);
   const hasChat = reminderChatOf_(built.recipient) !== '';
-  const missing = hasChat ? config.missing : config.missing.concat([RENT_CHATS_PROPERTY]);
+  const missing = hasChat ? config.missing : config.missing.concat(['TELEGRAM_CHAT']);
   console.log(built.message.text);
   return { text: built.message.text, button: built.message.button, hasChat: hasChat, wouldSend: !config.dryRun && hasChat && config.missing.indexOf('TELEGRAM_BOT_TOKEN') === -1, missing: missing };
 }

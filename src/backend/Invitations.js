@@ -1,13 +1,16 @@
 /**
  * Invitation-based registration. An admin invites one active roommate who has no account yet; the roommate then picks a
  * username and password on the sign-in page.
- *   adminCreateInvitation   { token, roommate_id }                  -> { ok, account, invitation_code, expires_at }  (ADMIN)
+ *   adminCreateInvitation   { token, roommate_id }                  -> { ok, account, invitation_code, invitation_link, expires_at }  (ADMIN)
  *   registerWithInvitation  { code, email, username, password }     -> { ok, session, viewer }                       (public)
  *
  * The code: 16 characters from the temporary-password alphabet (about 92 random bits from randomBytes_). The admin sees
  * it once; it is never stored or logged. INVITATIONS keeps one row per roommate with a keyed hash of the code
  * (HMAC-SHA256, key derived from PASSWORD_PEPPER, covering the environment, the roommate and the expiry), the expiry and
  * a count of wrong emails. A new invitation replaces the old one in the same row, and registering blanks the hash.
+ *
+ * The admin hands over the link (APP_URL?invite=<code>) or the bare code. The page opened from the link has the code filled
+ * in; the person still enters their email, a username and a password, so the link alone creates nothing.
  *
  * Registering needs a live code, the email already registered for that roommate in ROOMMATES, and a free username. The
  * account is always ROOMMATE, with the same password policy and hashing as everywhere else. Every invitation problem
@@ -66,6 +69,12 @@ function assertUsernameFree_(roommates, username, roommateId) {
   if (usernameTaken_(roommates, username, roommateId)) throw appError_('USERNAME_TAKEN', 'Username taken. Nothing was changed.');
 }
 
+/** The personal sign-up link: this environment's APP_URL with the code. null without a valid APP_URL; the code still works by hand. */
+function invitationLink_(code) {
+  const appUrl = readTelegramConfig_().appUrl;
+  return appUrl ? appUrl + (appUrl.indexOf('?') === -1 ? '?' : '&') + 'invite=' + code : null;
+}
+
 /** Browser API, ADMIN only. Replaces any earlier invitation of this roommate; nothing slow, so all of it runs under the lock. */
 function adminCreateInvitation_(request) {
   return adminCall_(request, { roommate_id: 'id' }, function () {
@@ -88,7 +97,13 @@ function adminCreateInvitation_(request) {
       if (row) SheetDb.update('INVITATIONS', row.invitation_id, fields);
       else SheetDb.insert('INVITATIONS', fields);
       console.log('Admin invited ' + roommate.member_code + '.');
-      return { ok: true, account: viewOf_(roommate.roommate_id, session.roommateId), invitation_code: code, expires_at: fields.expires_at.toISOString() };
+      return {
+        ok: true,
+        account: viewOf_(roommate.roommate_id, session.roommateId),
+        invitation_code: code,
+        invitation_link: invitationLink_(code),
+        expires_at: fields.expires_at.toISOString(),
+      };
     });
   });
 }
@@ -137,7 +152,7 @@ function registerWithInvitation_(request) {
         throw invitationInvalid_();
       }
       assertUsernameFree_(records.ROOMMATES, username, target.roommate.roommate_id);
-      const changes = Object.assign({ username: username, role: 'ROOMMATE' }, newPasswordChanges_(target.roommate, passwordHash));
+      const changes = Object.assign({ username: username, role: 'ROOMMATE', last_active_at: new Date(signedUpAt.getTime()) }, newPasswordChanges_(target.roommate, passwordHash));
       // The account first: if blanking the code then failed, the account already makes the code useless.
       writeAuthChanges_(target.roommate.roommate_id, changes);
       SheetDb.update('INVITATIONS', target.row.invitation_id, { token_hash: '', expires_at: '' });
@@ -148,7 +163,7 @@ function registerWithInvitation_(request) {
         name: account.name,
         role: account.role,
         mustChangePassword: false,
-        expiresAt: new Date(signedUpAt.getTime() + AUTH_SETTINGS.sessionDays * 24 * 60 * 60 * 1000),
+        expiresAt: new Date(signedUpAt.getTime() + AUTH_SETTINGS.sessionMaxDays * 24 * 60 * 60 * 1000),
       };
     });
     monitorEvent_('registration_completed', { member_id: result.roommateId });

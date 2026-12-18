@@ -81,17 +81,26 @@ function isValidFeedbackList(result) {
   return Boolean(result) && result.ok === true && Array.isArray(result.feedback) && result.feedback.every(isValidFeedbackItem);
 }
 
-function renderFeedbackCard(item, busyId) {
+/** One row per report; on phones the header is hidden and each cell repeats its label, like the Monitoring tables. */
+function renderFeedbackRow(item, busyId) {
   const open = item.status === 'open';
   const busy = busyId === item.feedback_id;
-  return '<li class="card feedback-card"><div class="account-head">' + avatar(item.author, 'sm') +
-    '<div class="account-text"><p class="name">' + escapeHtml(displayName(item.author)) + '</p>' +
-    '<p class="account-meta">' + escapeHtml(formatTimestamp(item.created_at)) + ' · ' + escapeHtml(feedbackPageLabel(item.page)) + ' · ' + (item.app_version === '' ? 'version unknown' : 'v' + escapeHtml(item.app_version)) + '</p>' +
-    '<p class="account-badges"><span class="badge badge-account tone-' + (item.category === 'bug' ? 'fail' : 'wait') + '">' + escapeHtml(feedbackCategoryLabel(item.category)) + '</span></p></div></div>' + // Open or Resolved is the filter the list is under
-    '<p class="feedback-message">' + escapeHtml(item.message) + '</p>' +
-    (open ? '' : '<p class="account-meta">Resolved ' + escapeHtml(formatTimestamp(item.resolved_at)) + '</p>') +
-    '<div class="account-actions"><button class="button button-quiet" type="button" data-action="feedback-status" data-feedback-id="' + escapeHtml(item.feedback_id) + '" data-status="' + (open ? 'resolved' : 'open') + '"' +
-    (busy ? ' disabled' : '') + '>' + (busy ? 'Saving…' : open ? 'Mark resolved' : 'Reopen') + '</button></div></li>';
+  const cell = function (label, value, extra) {
+    return '<td' + (extra ? ' class="' + extra + '"' : '') + '><span class="cell-label" aria-hidden="true">' + label + '</span>' + value + '</td>'; // Open or Resolved is the filter the list is under
+  };
+  return '<tr><th scope="row"><span class="history-person">' + avatar(item.author, 'sm') + '<span class="name">' + escapeHtml(displayName(item.author)) + '</span></span>' +
+    '<span class="history-sub">' + escapeHtml(formatTimestamp(item.created_at)) + '</span></th>' +
+    cell('Type', '<span class="badge badge-account tone-' + (item.category === 'bug' ? 'fail' : 'wait') + '">' + escapeHtml(feedbackCategoryLabel(item.category)) + '</span>') +
+    cell('Page', escapeHtml(feedbackPageLabel(item.page)) + '<span class="history-sub">' + (item.app_version === '' ? 'version unknown' : 'v' + escapeHtml(item.app_version)) + '</span>') +
+    cell('Message', '<span class="feedback-message">' + escapeHtml(item.message) + '</span>' + (open ? '' : '<span class="history-sub">Resolved ' + escapeHtml(formatTimestamp(item.resolved_at)) + '</span>'), 'feedback-message-cell') +
+    cell('Action', '<button class="button button-quiet button-small" type="button" data-action="feedback-status" data-feedback-id="' + escapeHtml(item.feedback_id) + '" data-status="' + (open ? 'resolved' : 'open') + '"' +
+      (busy ? ' disabled' : '') + '>' + (busy ? 'Saving…' : open ? 'Mark resolved' : 'Reopen') + '</button>') + '</tr>';
+}
+
+function renderFeedbackTable(items, busyId) {
+  return '<section class="card history-card monitor-section" aria-labelledby="feedback-table-title"><h3 class="visually-hidden" id="feedback-table-title">Feedback</h3>' +
+    '<div class="table-wrap"><table class="monitor-table feedback-table"><thead><tr><th scope="col">From</th><th scope="col">Type</th><th scope="col">Page</th><th scope="col">Message</th><th scope="col">Action</th></tr></thead><tbody>' +
+    items.map(function (item) { return renderFeedbackRow(item, busyId); }).join('') + '</tbody></table></div></section>';
 }
 
 /** view: { status: 'loading' | 'ready' | 'error' | 'network', items, filter: 'open' | 'resolved', busyId, notice } */
@@ -115,7 +124,7 @@ function renderFeedbackBody(view) {
   return '<div class="filter-bar feedback-filter" role="group" aria-label="Feedback status">' + filter + '</div>' +
     (view.notice ? renderNotice(view.notice) : '') +
     (shown.length
-      ? '<ul class="account-list">' + shown.map(function (item) { return renderFeedbackCard(item, view.busyId); }).join('') + '</ul>'
+      ? renderFeedbackTable(shown, view.busyId)
       : '<section class="card state state-compact"><h3>' + (view.filter === 'open' ? 'Nothing open' : 'Nothing resolved yet') + '</h3><p>' +
         (view.filter === 'open' ? 'New feedback from the household shows up here.' : 'Resolved feedback stays here for reference.') + '</p></section>');
 }
