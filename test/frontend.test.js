@@ -1285,7 +1285,6 @@ test('one brand in both themes: yellow primary actions with black text, and no g
 
 // Signing in: identity comes from the server, never from a choice on the page
 
-const tokenOf = (page, index) => page.callArguments[index][0].token;
 
 test('signed out, the page shows only the sign-in card and asks the server for nothing', () => {
   const page = loadFrontend({ as: null });

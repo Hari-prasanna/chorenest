@@ -1,6 +1,6 @@
 /**
- * Telegram messages through the existing Neatify bot. Everything here is private (trailing "_"): nothing is
- * browser-callable. Reminder.js runs the cleaning reminder from the weekly trigger, RentNotify.js the rent messages.
+ * Telegram messages through this environment's own bot (DEV and PROD each have one). Everything here is private (trailing "_"): nothing is
+ * browser-callable. Reminder.js runs the cleaning reminder from the daily trigger, RentNotify.js the rent messages.
  *
  * Every message goes to one person's private chat, never to a group. The chat IDs are the verified per-member list in
  * RENT_TELEGRAM_CHATS (see RentNotify.js). A person without a chat is not messaged: there is no fallback.

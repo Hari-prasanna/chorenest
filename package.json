@@ -22,7 +22,8 @@
     "deploy:dev": "node scripts/clasp-env.js dev deploy",
     "push:prod": "node scripts/clasp-env.js prod push",
     "deploy:prod": "node scripts/clasp-env.js prod deploy",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --grep @smoke --project=mobile-375 --project=desktop-1280"
   },
   "devDependencies": {
     "@google/clasp": "3.3.0",

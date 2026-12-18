@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      full_browser:
+        description: Run the whole Playwright suite (all four viewports) instead of the smoke tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,9 +44,10 @@ jobs:
 
       # playwright.config.js uses the installed Google Chrome, which ubuntu-latest ships, so no browser download.
       # The HTML report must not open a server (it would wait for a keypress); traces are kept for failed tests only.
+      # Pull requests run the @smoke tests on a phone and a desktop width. "Run workflow" with full_browser ticked runs everything.
       - name: Playwright tests
         id: e2e
-        run: npm run test:e2e -- --reporter=list,html --trace=retain-on-failure
+        run: npm run ${{ inputs.full_browser && 'test:e2e' || 'test:e2e:smoke' }} -- --reporter=list,html --trace=retain-on-failure
         env:
           PLAYWRIGHT_HTML_OPEN: never
 

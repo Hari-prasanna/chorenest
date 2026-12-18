@@ -21,8 +21,6 @@ const SWAP_MESSAGES = {
   REQUEST_FAILED: 'We couldn’t confirm that it saved. Check the list before trying again.',
 };
 const SWAP_FALLBACK = 'Something went wrong, so nothing was changed. Try again in a moment.';
-// Refusals that mean the page's copy is out of date: the dialog closes and the list is reloaded.
-const SWAP_REFRESH_CODES = ['SWAP_TURN_NOT_FOUND', 'SWAP_TURN_STARTED', 'SWAP_TURN_TAKEN', 'SWAP_PARTNER_UNAVAILABLE', 'SWAP_NOT_FOUND', 'SWAP_NOT_PENDING', 'SWAP_STALE'];
 const SWAP_EXPLANATION = 'Trade one cleaning weekend for another. Nothing changes until they accept, and the rotation order stays put.';
 
 function swapMessage(code) {

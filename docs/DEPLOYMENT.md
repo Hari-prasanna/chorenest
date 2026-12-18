@@ -6,7 +6,8 @@ Commands, CI, maintenance mode, migration, release and rollback. First-time inst
 
 | Command | Purpose |
 |---|---|
-| `npm test` / `npm run test:e2e` | Node tests / Playwright with a mocked backend |
+| `npm test` / `npm run test:e2e` | Node tests / the whole Playwright suite with a mocked backend |
+| `npm run test:e2e:smoke` | The `@smoke` Playwright tests (ten essential flows) on the 375 px phone and 1280 px desktop projects |
 | `npm run push:dev` / `push:prod` | Update the editor code only |
 | `npm run deploy:dev` / `deploy:prod` | Update the deployment |
 | `npm run maintenance:<dev\|prod>:start` / `:end` | Add or remove the temporary editor tools |
@@ -26,7 +27,7 @@ npm run test:e2e
 
 Playwright uses your installed Google Chrome (`E2E_CHANNEL=msedge` for Edge) against a mocked backend. A pass says nothing about Google Sheets, Drive, Telegram or mail. For a change that touches them, also deploy to DEV and check the feature there.
 
-`.github/workflows/ci.yml` repeats the same four steps on Node 22 for every pull request into `master`, and on demand from the Actions tab (CI, Run workflow). A newer run on the same ref cancels the older one. When Playwright fails, the run keeps `playwright-report` and the failure traces for 7 days. The workflow has a read-only token, no secrets and no deploy step. Deployment stays manual, with the guards in `scripts/clasp-env.js`.
+`.github/workflows/ci.yml` runs on Node 22 for every pull request into `master`: `npm ci`, the bundle check and the full `npm test`, then only the smoke browser tests (`npm run test:e2e:smoke`). For the whole browser suite on all four viewports, open the Actions tab, choose CI, Run workflow and tick `full_browser`; do this before a release. A newer run on the same ref cancels the older one. When Playwright fails, the run keeps `playwright-report` and the failure traces for 7 days. The workflow has a read-only token, no secrets and no deploy step. Deployment stays manual, with the guards in `scripts/clasp-env.js`.
 
 ## Maintenance mode
 

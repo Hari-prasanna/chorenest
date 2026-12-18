@@ -200,7 +200,7 @@ test.describe('household vacations', () => {
     expect(problems).toEqual([]);
   });
 
-  test('Plan vacation opens a focused form that fits the screen, and the overview confirms the save', async ({ page }, testInfo) => {
+  test('Plan vacation opens a focused form that fits the screen, and the overview confirms the save', { tag: '@smoke' }, async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
     await openSection(page, 'vacation');
     await panel(page, 'vacation').getByRole('button', { name: /Plan vacation/ }).click();
@@ -577,7 +577,7 @@ test.describe('themes', () => {
 });
 
 test.describe('loading and error states', () => {
-  test('a skeleton shows while loading, then the schedule', async ({ page }, testInfo) => {
+  test('a skeleton shows while loading, then the schedule', { tag: '@smoke' }, async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { hold: true });
     await expect(page.locator('.skeleton-hero')).toBeVisible();
     await expect(page.locator('#app')).toHaveAttribute('aria-busy', 'true');
@@ -729,7 +729,7 @@ test.describe('sign in and sessions', () => {
     await expect(password).toHaveAttribute('type', 'password');
   });
 
-  test('signing in shows clear progress while the password is checked, then opens the app with the session', async ({ page }, testInfo) => {
+  test('signing in shows clear progress while the password is checked, then opens the app with the session', { tag: '@smoke' }, async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: null, hold: true });
     await page.getByLabel('Username').fill('hari');
     await page.getByLabel('Password', { exact: true }).fill('a long enough passphrase');
@@ -833,7 +833,7 @@ test.describe('sign in and sessions', () => {
     await expect(page.locator('#confirm-dialog')).toBeHidden();
   });
 
-  test('signing out ends the session on the server, forgets it here and clears the page', async ({ page }, testInfo) => {
+  test('signing out ends the session on the server, forgets it here and clears the page', { tag: '@smoke' }, async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
     await expect(page.locator('#current-turn')).toBeVisible();
     await page.locator('#profile-button').click();
@@ -944,7 +944,7 @@ test.describe('admin section', () => {
 });
 
 test.describe('history', () => {
-  test('the History tab shows the last 14 days as a table, newest first, with range filters', async ({ page }, testInfo) => {
+  test('the History tab shows the last 14 days as a table, newest first, with range filters', { tag: '@smoke' }, async ({ page }, testInfo) => {
     const { problems } = await openApp(page);
     await expect(page.locator('#current-turn')).toBeVisible();
     await tab(page, 'history').click();
@@ -1015,7 +1015,7 @@ test.describe('swaps', () => {
     expect(problems).toEqual([]);
   });
 
-  test('requesting a swap previews the two weekends, then sends the choice and says nothing changes yet', async ({ page }, testInfo) => {
+  test('requesting a swap previews the two weekends, then sends the choice and says nothing changes yet', { tag: '@smoke' }, async ({ page }, testInfo) => {
     const { problems } = await openApp(page);
     await openSection(page, 'swaps');
     await panel(page, 'swaps').getByRole('button', { name: 'Request a swap' }).click();
@@ -1384,7 +1384,7 @@ test.describe('app shell fits the viewport', () => {
     return { ok: true, range: '14d', page: 1, page_size: 25, total: 25, pages: 1, entries: Array.from({ length: 25 }, (_, i) => entry(i + 1)) };
   };
 
-  test('the document never scrolls: the header and the section bar stay put and only the content moves', async ({ page }) => {
+  test('the document never scrolls: the header and the section bar stay put and only the content moves', { tag: '@smoke' }, async ({ page }) => {
     const { problems } = await openApp(page, { as: HARI, history: tallHistory() });
     await tab(page, 'history').click();
     await expect(panel(page, 'history').locator('tbody tr')).toHaveCount(25);
@@ -2073,7 +2073,7 @@ test.describe('my weekend', () => {
     expect(order.slice(0, 2)).toEqual(['card current-card is-overdue', 'card mine-card']);
   });
 
-  test('cleaning: Mark as cleaned confirms, sends only the turn, and the next roommate’s turn waits for Monday', async ({ page }) => {
+  test('cleaning: Mark as cleaned confirms, sends only the turn, and the next roommate’s turn waits for Monday', { tag: '@smoke' }, async ({ page }) => {
     await openState(page, 'completed');
     const sent = await calls(page, 'markCleaned');
     expect(sent).toHaveLength(1);
@@ -2166,7 +2166,7 @@ test.describe('rent', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a payment is sent with whole cents, shows as reported and can be cancelled', async ({ page }, testInfo) => {
+  test('a payment is sent with whole cents, shows as reported and can be cancelled', { tag: '@smoke' }, async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
     await tab(page, 'rent').click();
     await showDetails(page);
@@ -2367,7 +2367,7 @@ test.describe('rent', () => {
 test.describe('telegram step and invitation link', () => {
   const noTelegram = { roommate_id: 'id-Jijo', name: 'Jijo', role: 'ROOMMATE', must_change_password: false, telegram_required: true, telegram_connected: false };
 
-  test('without a verified chat the app stays closed; Help and Sign out work, and Start opens the app', async ({ page }, testInfo) => {
+  test('without a verified chat the app stays closed; Help and Sign out work, and Start opens the app', { tag: '@smoke' }, async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: 'Jijo', viewer: noTelegram });
     await expect(page.getByRole('heading', { name: 'Connect Telegram' })).toBeVisible();
     await expect(page.locator('#tabs')).toBeHidden();

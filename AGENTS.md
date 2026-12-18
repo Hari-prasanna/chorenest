@@ -43,14 +43,14 @@ Google Apps Script backend in `src/backend/`, an HtmlService frontend in `src/fr
 
 - During development, run only targeted tests for the changed code.
 - For frontend changes, run relevant frontend and Playwright tests only.
-- Run the full `npm test` and `npm run test:e2e` suites once at the final release checkpoint, or when explicitly requested.
+- Run the full `npm test` and `npm run test:e2e` suites once at the final release checkpoint (locally, or the manual CI run with `full_browser`), or when explicitly requested.
 - Reuse passing results for unchanged code. Never rerun successful tests without a reason.
 - Run long tests in the background. Avoid repeated status polling.
 - Never weaken or skip tests to hide defects.
 - Playwright uses a mocked backend. Distinguish automated results from live Google service verification.
 - Frontend rules: no decorative emojis and colours only from theme tokens.
 - When implementing several approved changes, batch test execution at the agreed checkpoint unless a test is needed at once to diagnose a defect.
-- Do not rerun the full suites locally when a successful CI run covers the same revision.
+- Do not rerun a suite locally when a successful CI run covers it for the same revision. Automatic CI covers the full Node suite and only the Playwright smoke tests (`npm run test:e2e:smoke`); it covers the full browser suite only when run manually with `full_browser`.
 
 ## Documentation
 
