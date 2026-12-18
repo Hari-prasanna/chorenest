@@ -3,7 +3,8 @@
  * from the session, never a value from the page (a request with a roommate field is refused as invalid).
  *
  * A payment is one report: a rent month (YYYY-MM), an amount in whole euro cents and an optional comment. A month can
- * have several partial payments. Nobody approves a payment. Its payer may cancel it within RENT_CANCEL_WINDOW_MS of
+ * have several partial payments. Nobody approves a payment, and a payment never settles a month: the member
+ * says so with the 'paid' status (setRentStatus_), which stops that month's reminders and is what getRentOverview_ counts. Its payer may cancel it within RENT_CANCEL_WINDOW_MS of
  * sending it; after that, or once cancelled, it never changes. Rows are never deleted.
  *
  * Stored status: a reported payment is stored as 'pending' (the word from before reports needed no approval, so older
@@ -18,6 +19,7 @@
  * Comments follow the text rules in TextRules.js and are always shown as text.
  */
 const RENT_COLLECTOR_PROPERTY = 'RENT_COLLECTOR_MEMBER_CODE';
+const RENT_DUE_DAY_PROPERTY = 'RENT_DUE_DAY'; // optional: the day of the month rent is due, shown in the monthly overview
 const RENT_CANCEL_WINDOW_MS = 24 * 60 * 60 * 1000; // a payer may cancel their payment this long after sending it
 const RENT_DUPLICATE_WINDOW_MS = 60 * 1000; // the same month, amount and comment from the same payer within this time is one payment
 const RENT_SUBMISSION_ID_PATTERN = /^[A-Za-z0-9_-]{16,64}$/; // the page's random key for one submission, kept across its retries
@@ -238,6 +240,41 @@ function listRentStatuses_(request) {
       month: request.month,
       statuses: people.map(function (roommate) {
         return rentStatusToJson_(rentStatusRowOf_(records.RENT_STATUS, roommate.roommate_id, request.month), roommate.roommate_id, request.month, roommate, actor.session.roommateId);
+      }),
+    };
+  } catch (error) {
+    return apiError_(error, 'INTERNAL_ERROR');
+  }
+}
+
+/**
+ * Browser API: { token, month } -> { ok: true, is_collector, month, due_day, members }. The monthly overview every member
+ * may see: for each active roommate their name, avatar and whether they confirmed the month's rent as settled (status
+ * 'paid'). Nothing else about anyone: no amount, comment, payment, other status or reminder pause. A partial payment does
+ * not make someone paid; only the explicit status does. due_day is the RENT_DUE_DAY Script Property (1 to 28), or null.
+ */
+function getRentOverview_(request) {
+  try {
+    rentRequest_(request, { month: 'month' });
+    const records = SheetDb.listMany(['ROOMMATES', 'RENT_STATUS']);
+    const actor = rentActor_(request, records.ROOMMATES);
+    const due = Number(String(PropertiesService.getScriptProperties().getProperty(RENT_DUE_DAY_PROPERTY) || '').trim());
+    return {
+      ok: true,
+      is_collector: actor.isCollector,
+      month: request.month,
+      due_day: Number.isInteger(due) && due >= 1 && due <= 28 ? due : null,
+      members: records.ROOMMATES.filter(function (roommate) {
+        return roommate.active === true;
+      }).map(function (roommate) {
+        const row = rentStatusRowOf_(records.RENT_STATUS, roommate.roommate_id, request.month);
+        return {
+          roommate_id: roommate.roommate_id,
+          name: String(roommate.name),
+          avatar: avatarOf_(roommate),
+          is_you: roommate.roommate_id === actor.session.roommateId,
+          paid: Boolean(row) && row.status === 'paid',
+        };
       }),
     };
   } catch (error) {

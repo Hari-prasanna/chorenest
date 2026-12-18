@@ -8,7 +8,7 @@
     <?!= include_('frontend/Theme') ?>
   </head>
   <body>
-    <div class="page" id="page" data-app-version="<?= appVersion ?>" data-environment="<?= environment ?>">
+    <div class="page" id="page" data-app-version="<?= appVersion ?>" data-environment="<?= environment ?>" data-invite="<?= invite ?>">
       <header class="top">
         <div class="brand">
           <span class="logo" aria-hidden="true"></span>
@@ -53,6 +53,7 @@
     <dialog id="admin-dialog" class="dialog dialog-wide" aria-labelledby="admin-title"></dialog>
     <dialog id="help-dialog" class="dialog dialog-wide" aria-labelledby="help-title"></dialog>
     <dialog id="feedback-dialog" class="dialog dialog-wide" aria-labelledby="feedback-title"></dialog>
+    <dialog id="rent-dialog" class="dialog" aria-labelledby="rent-form-title"></dialog>
     <dialog id="swap-dialog" class="dialog dialog-wide" aria-labelledby="swap-title"></dialog>
     <dialog id="member-dialog" class="dialog dialog-wide" aria-labelledby="member-title"></dialog>
     <dialog id="photo-dialog" class="dialog dialog-wide" aria-labelledby="photo-title"></dialog>

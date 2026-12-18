@@ -25,29 +25,33 @@ Set these in each project. Never put their values in Git, logs or docs.
 | `PASSWORD_RESET_DEV_RECIPIENTS` | DEV only |
 | `FAVICON_URL` | Optional https URL of `docs/brand/favicon.png`, hosted by you. Apps Script takes no inline icon, so there is no tab icon until it is set |
 | `RENT_COLLECTOR_MEMBER_CODE` | Member code of the one admin who sees the household's rent reports and gets the report messages. Optional: members can report payments without it |
+| `RENT_DUE_DAY` | Optional day of the month (1 to 28) shown as the rent due date on the Rent tab. Without it no due date is shown |
 
 Changing `PASSWORD_PEPPER` invalidates every password, and changing `SESSION_SECRET` signs everyone out.
 
 ## Telegram
 
-The cleaning reminder and the rent messages are private. Each goes to one person's chat with the bot, with an "Open ChoreNest" button. Nothing is sent to a group, and a person without a chat is not messaged.
+The cleaning reminders and the rent messages are private. Each goes to one person's chat with the bot, with an "Open ChoreNest" button. Nothing is sent to a group, and a person without a chat is not messaged.
+
+Use one bot per environment, made with @BotFather. Roommates connect themselves: after signing in they are asked to connect Telegram once, open the bot link and press Start, and the app saves their verified private chat. The app reads the bot's pending updates for this, so the bot must not have a webhook set (a webhook makes the connection step fail with a fixed message), and two environments must not share a bot.
 
 | Property | Purpose |
 |---|---|
 | `TELEGRAM_BOT_TOKEN` | The bot you create with @BotFather |
+| `TELEGRAM_BOT_USERNAME` | The bot's username without the `@`. Together with the token it turns the connection step on. Without it nobody is asked to connect |
 | `APP_URL` | This environment's web app URL, the target of the button |
 | `TELEGRAM_DRY_RUN` | DEV defaults to a dry run and PROD to sending. Set it explicitly wherever nothing should send |
-| `RENT_TELEGRAM_CHATS` | JSON object of member code to private chat ID, for example `{"ALX-001":"123456789"}` |
+| `RENT_TELEGRAM_CHATS` | Optional, older setups only: JSON object of member code to private chat ID, for example `{"ALX-001":"123456789"}`. Those people count as connected. A chat saved in the Sheet wins over this list |
 | `RENT_NOTIFICATIONS_ENABLED` | `true` turns on the rent messages. The cleaning reminder does not use it |
 
-To add a person: they open a one-to-one chat with the bot and send it a message. You read their numeric chat ID yourself and check it before entering it. Only positive IDs are accepted. Groups, channels and an ID used twice are ignored. The old `TELEGRAM_CHAT_ID` is no longer read and can be deleted.
+An admin can also link a private chat ID they already know under Manage household (Link Telegram chat); the app asks Telegram to confirm it is a private chat. Only positive IDs are accepted. Groups, channels and an ID used twice are refused. The old `TELEGRAM_CHAT_ID` is no longer read and can be deleted.
 
 Run the previews first. They send nothing:
 
 - `previewFridayReminderLogged` shows the text, the button and whether the recipient has a chat.
 - `previewRentReminderLogged` shows counts only.
 
-Then run `installFridayReminderLogged` and `installRentReminderLogged`. Each leaves exactly one trigger, and `removeRentReminderLogged` takes the rent trigger out again.
+Then run `installFridayReminderLogged` and `installRentReminderLogged`. Each leaves exactly one trigger, and `removeRentReminderLogged` takes the rent trigger out again. The cleaning trigger now runs daily (Friday reminder on Fridays, overdue reminder every second day after a deadline), so run `installFridayReminderLogged` again on any environment that still has the old weekly trigger.
 
 ## First run
 
@@ -64,7 +68,8 @@ For PROD use the `:prod` variants of the commands.
 There is no open sign-up. An admin either creates an account or invites the roommate to register.
 
 1. Add the roommate with the email address to match (`onboardRoommateLogged`, or Manage household). Registration needs a roster email.
-2. In Manage household, choose Invite to sign up and hand over the code. It is shown once, works once and expires after 72 hours. A new invitation replaces the old one. Nothing is emailed or sent.
-3. The roommate chooses "Have an invitation? Create your account" on the sign-in page and enters the code, the roster email, a username and a password. They become a `ROOMMATE`; an invitation never creates an admin.
+2. In Manage household, choose Invite to sign up and send the personal link (or the bare code). It is shown once, works once and expires after 72 hours. A new invitation replaces the old one. Nothing is emailed or sent. The link needs `APP_URL`; without it only the code is shown.
+3. The link opens the sign-up form with the code filled in. With the bare code the roommate chooses "Have an invitation? Create your account" on the sign-in page. They enter the roster email, a username and a password. They become a `ROOMMATE`; an invitation never creates an admin.
+4. If Telegram is set up, their first screen asks them to connect it.
 
 The code is stored only as a keyed hash. Five wrong emails use a code up, and registration attempts are limited to 20 an hour for the whole household. Rules: [Accounts and access](BUSINESS_RULES.md#accounts-and-access).

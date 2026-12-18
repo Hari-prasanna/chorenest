@@ -100,6 +100,12 @@ const PUBLIC_ERROR_MESSAGES = {
   PHOTO_NOT_CONFIGURED: 'Photos aren’t set up yet. Ask the app owner.',
   PHOTO_UPLOAD_FAILED: 'The photo couldn’t be saved. Your cleaning is still recorded, so you can try the photo again.',
   PHOTO_STORAGE_FAILED: 'Photos are unavailable right now. Try again later.',
+  TELEGRAM_NOT_CONFIGURED: 'Telegram isn’t set up for this app yet. Ask the app owner.',
+  TELEGRAM_UNAVAILABLE: 'We couldn’t reach Telegram. Try again in a moment.',
+  TELEGRAM_CHAT_IN_USE: 'That Telegram chat is already connected to another roommate.',
+  TELEGRAM_CODE_INVALID: 'That code isn’t right. Check the message from the bot and try again.',
+  TELEGRAM_CODE_EXPIRED: 'That code has expired or was used up. Start the connection again to get a new one.',
+  TELEGRAM_CHAT_INVALID: 'Telegram doesn’t know that private chat. The person must open the ChoreNest bot and press Start first.',
   INTERNAL_ERROR: 'Something went wrong. Try again later.',
 };
 

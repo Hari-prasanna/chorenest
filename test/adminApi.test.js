@@ -82,9 +82,9 @@ test('the account list shows name, code, username, role, position and status, an
   }));
   const result = call(project, 'adminListAccounts', as(project, ALEX));
   assert.equal(result.ok, true);
-  for (const view of result.accounts) assert.deepEqual(Object.keys(view).sort(), ['is_you', 'member_code', 'name', 'position', 'role', 'roommate_id', 'status', 'username']);
+  for (const view of result.accounts) assert.deepEqual(Object.keys(view).sort(), ['chat_connected', 'is_you', 'member_code', 'name', 'position', 'role', 'roommate_id', 'status', 'username']);
   const byName = Object.fromEntries(result.accounts.map((v) => [v.name, v]));
-  assert.deepEqual(byName['Alex Example'], { roommate_id: ALEX, name: 'Alex Example', member_code: 'ALX-001', username: 'alex', role: 'ADMIN', status: 'active', position: byName['Alex Example'].position, is_you: true });
+  assert.deepEqual(byName['Alex Example'], { roommate_id: ALEX, name: 'Alex Example', member_code: 'ALX-001', username: 'alex', role: 'ADMIN', status: 'active', chat_connected: false, position: byName['Alex Example'].position, is_you: true });
   assert.equal(byName['Sam Example'].status, 'none');
   assert.equal(byName['Sam Example'].username, null);
   assert.equal(byName['Jo Example'].status, 'locked');
@@ -105,7 +105,7 @@ test('adding a roommate puts them at the end of the rotation with a new account 
   assert.deepEqual(Object.keys(result).sort(), ['account', 'expires_at', 'ok', 'temporary_password']);
   assert.match(result.temporary_password, /^[A-Za-z0-9]{16}$/);
   assert.equal(result.expires_at, new Date(NOW.getTime() + 72 * 3600e3).toISOString());
-  assert.deepEqual({ ...result.account, roommate_id: 'x' }, { roommate_id: 'x', name: 'John Smith', member_code: 'JHN-005', username: 'john', role: 'ROOMMATE', status: 'temporary', position: 5, is_you: false });
+  assert.deepEqual({ ...result.account, roommate_id: 'x' }, { roommate_id: 'x', name: 'John Smith', member_code: 'JHN-005', username: 'john', role: 'ROOMMATE', status: 'temporary', chat_connected: false, position: 5, is_you: false });
 
   const john = row(project, result.account.roommate_id);
   assert.equal(john.email, 'john.smith@example.com'.replace('.smith', ''), 'email stored in lower case');

@@ -1,4 +1,4 @@
-function doGet_() {
+function doGet_(event) {
   let environment;
   try {
     environment = getEnvironment_();
@@ -12,6 +12,9 @@ function doGet_() {
   const template = HtmlService.createTemplateFromFile('frontend/Index');
   template.environment = environment;
   template.appVersion = APP_VERSION;
+  // A personal invitation link carries its code in ?invite=. Only a well-formed code reaches the page, which fills the form with it.
+  const invite = event && event.parameter && typeof event.parameter.invite === 'string' ? event.parameter.invite.trim() : '';
+  template.invite = isInvitationCodeFormat_(invite) ? invite : '';
   const output = template
     .evaluate()
     .setTitle('ChoreNest')

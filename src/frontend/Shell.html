@@ -51,6 +51,9 @@ function renderProfileDialog(viewer, theme) {
     '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-member" data-roommate-id="' + escapeHtml(viewer.roommate_id) + '" autofocus>' + icon('person') + '<span>My profile and avatar</span></button></p>' +
     '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-help">' + icon('help') + '<span>Help &amp; Guide</span></button></p>' +
     '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" aria-haspopup="dialog" data-action="open-feedback">' + icon('flag') + '<span>Send feedback</span></button></p>' +
+    (viewer.telegram_required === true
+      ? '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="telegram-reconnect">' + icon('refresh') + '<span>' + (viewer.telegram_connected === true ? 'Reconnect Telegram' : 'Connect Telegram') + '</span></button></p>'
+      : '') +
     (viewer.role === 'ADMIN'
       ? '<p class="profile-admin"><button class="button button-quiet profile-admin-button" type="button" data-action="open-admin">' + icon('shield') + '<span>Manage household</span></button></p>'
       : '') +

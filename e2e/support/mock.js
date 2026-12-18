@@ -291,6 +291,16 @@ async function installMock(page, config = {}) {
             return { ok: true, payment: shape(row) };
           }
           // Rent status: one per roommate and month; a member gets their own, the collector (window.__mock.rentCollector) every active roommate. "update_needed" is the default.
+          // Rent overview: names and "paid" only, for everyone. A roommate counts as paid when their own status for the month is "paid".
+          if (name === 'getRentOverview' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const mock = window.__mock;
+            mock.rentStatuses = mock.rentStatuses || {};
+            const me = mock.viewer.roommate_id;
+            const people = [{ roommate_id: me, name: mock.viewer.name }, ...(mock.rentOthers || [{ roommate_id: 'id-Sam', name: 'Sam' }])];
+            return { ok: true, is_collector: mock.rentCollector === true, month: args[0].month, due_day: mock.rentDueDay || null,
+              members: people.map((person) => ({ roommate_id: person.roommate_id, name: person.name, avatar: null, is_you: person.roommate_id === me,
+                paid: (mock.rentStatuses[person.roommate_id + '|' + args[0].month] || {}).status === 'paid' })) };
+          }
           if (/^(listRentStatuses|setRentStatus)$/.test(name) && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
             const mock = window.__mock;
             mock.rentStatuses = mock.rentStatuses || {};
@@ -308,11 +318,24 @@ async function installMock(page, config = {}) {
               const people = mock.rentCollector === true ? [self, ...mock.rentOthers] : [self];
               return { ok: true, is_collector: mock.rentCollector === true, month: request.month, statuses: people.map((person) => shapeStatus(person, request.month)) };
             }
-            if (!['later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled', 'update_needed'].includes(request.status)) return fail('RENT_STATUS_INVALID');
+            if (!['paid', 'later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled', 'update_needed'].includes(request.status)) return fail('RENT_STATUS_INVALID');
             const limit = new Date(Date.parse(today) + 366 * 86400000).toISOString().slice(0, 10);
             if (request.pause_until && (request.status === 'update_needed' || request.pause_until <= today || request.pause_until > limit)) return fail('RENT_PAUSE_INVALID');
             mock.rentStatuses[me + '|' + request.month] = { status: request.status, pause_until: request.pause_until || null, comment: (request.comment || '').trim(), updated_at: new Date().toISOString() };
             return { ok: true, rent_status: shapeStatus(self, request.month) };
+          }
+          // Telegram: a link to the bot; the check answers "waiting" until a test sets telegramStatus.
+          if (name === 'startTelegramPairing' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) return { ok: true, link: 'https://t.me/chorenest_dev_bot?start=ABCDEFGH23456789', expires_at: '2099-01-01T00:00:00.000Z' };
+          if (name === 'checkTelegramPairing' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            const status = window.__mock.telegramStatus || 'waiting';
+            if (status === 'connected') window.__mock.viewer = { ...window.__mock.viewer, telegram_connected: true }; // a chat that was already linked
+            return { ok: true, status };
+          }
+          // The bot's code: 123456 connects, anything else is a miss.
+          if (name === 'confirmTelegramPairing' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            if ((args[0] || {}).code !== '123456') return { ok: false, error: { code: 'TELEGRAM_CODE_INVALID', message: 'x', reference: 'ref-mock' } };
+            window.__mock.viewer = { ...window.__mock.viewer, telegram_connected: true };
+            return { ok: true, status: 'connected' };
           }
           if (name === 'adminListAccounts') return window.__mock.accounts;
           if (name === 'listSwaps' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) return window.__mock.swaps;
@@ -329,7 +352,7 @@ async function installMock(page, config = {}) {
           if (name === 'adminHealthCheck' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) return window.__mock.health;
           if (name === 'adminCreateInvitation') {
             const account = (window.__mock.accounts.accounts || []).find((a) => a.roommate_id === (args[0] || {}).roommate_id);
-            return { ok: true, account, invitation_code: 'Hq4mT7pWx2KcN9rB', expires_at: '2026-01-16T12:00:00.000Z' };
+            return { ok: true, account, invitation_code: 'Hq4mT7pWx2KcN9rB', invitation_link: 'https://chorenest.example/exec?invite=Hq4mT7pWx2KcN9rB', expires_at: '2026-01-16T12:00:00.000Z' };
           }
           if (name.startsWith('admin')) return { ok: true, account: (window.__mock.accounts.accounts || [])[1] };
           if (name === 'changePassword') {

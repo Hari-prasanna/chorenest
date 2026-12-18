@@ -839,7 +839,7 @@ test.describe('sign in and sessions', () => {
     await page.locator('#profile-button').click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByRole('heading', { name: 'Welcome home' })).toBeVisible();
-    await expect(page.getByText('You’re signed out.')).toBeVisible();
+    await expect(page.getByText('You’re signed out everywhere.')).toBeVisible();
     await expect(page.locator('#profile-dialog')).toBeHidden();
     await expect(page.locator('#app')).toBeEmpty();
     expect(await page.evaluate(() => localStorage.getItem('chorenest-session'))).toBeNull();
@@ -1868,8 +1868,10 @@ test.describe('feedback', () => {
     await page.getByRole('button', { name: 'Feedback', exact: true }).click();
     await expect(page.getByRole('button', { name: /Open \(1\)/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /Resolved \(1\)/ })).toBeVisible();
-    await expect(page.locator('.feedback-card')).toHaveCount(1);
-    await expect(page.locator('.feedback-card')).toContainText('The list is empty');
+    await expect(page.locator('.feedback-table tbody tr')).toHaveCount(1);
+    await expect(page.locator('.feedback-table tbody tr')).toContainText('The list is empty');
+    await expect(page.locator('.feedback-table tbody tr')).toContainText('Plans');
+    await expect(page.locator('.feedback-table tbody tr')).toContainText('v1.1.0-dev');
     await expectHealthyLayout(page, 'admin feedback');
     await shot(page, testInfo, 'admin-feedback');
 
@@ -1877,7 +1879,7 @@ test.describe('feedback', () => {
     await expect(page.getByText('Marked as resolved.')).toBeVisible();
     await expect(page.getByRole('button', { name: /Open \(0\)/ })).toBeVisible();
     await page.getByRole('button', { name: /Resolved \(2\)/ }).click();
-    await expect(page.locator('.feedback-card')).toHaveCount(2);
+    await expect(page.locator('.feedback-table tbody tr')).toHaveCount(2);
     await page.getByRole('button', { name: 'Reopen' }).first().click();
     await expect(page.getByText('Reopened.')).toBeVisible();
     const changes = await calls(page, 'adminSetFeedbackStatus');
@@ -2130,16 +2132,29 @@ test.describe('rent', () => {
   });
   const sam = { roommate_id: 'id-Sam', name: 'Sam', avatar: null };
   const rentNames = async (page) => (await callNames(page)).filter((name) => /RentPayment/.test(name));
+  const reportDialog = (page) => page.locator('#rent-dialog');
+  const openReport = async (page) => {
+    await panel(page, 'rent').getByRole('button', { name: 'Report my rent' }).click();
+    await expect(reportDialog(page)).toBeVisible();
+    return reportDialog(page);
+  };
+  const showDetails = (page) => panel(page, 'rent').getByRole('button', { name: 'Payments and status' }).click();
 
   test('Rent is the fourth tab, loads once on its first visit and never polls', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI, rentPayments: [row(1, { amount_cents: 45050, comment: 'March share' }), row(2, { amount_cents: 12000, status: 'acknowledged', acknowledged_at: new Date().toISOString() })] });
     await expect(page.locator('.tab')).toHaveText(['Schedule', 'Plans', 'History', 'Rent']);
     await tab(page, 'rent').click();
+    await expect(panel(page, 'rent'), 'the month first: who confirmed, no amounts').toContainText('0 of 2 confirmed paid');
+    await expect(panel(page, 'rent').locator('.rent-table tbody tr')).toHaveText([/Hari.*Not confirmed/, /Sam.*Not confirmed/]);
+    await expect(panel(page, 'rent')).not.toContainText('€');
+    await expect(panel(page, 'rent').getByRole('button', { name: 'Report my rent' })).toBeVisible();
+    await showDetails(page);
     await expect(panel(page, 'rent').locator('.stat-value'), 'one total: reported and legacy acknowledged').toHaveText(['€570.50']);
     await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(2);
     await expect(panel(page, 'rent')).toContainText('March share');
     await expect(panel(page, 'rent').locator('.segmented')).toHaveCount(0);
     expect((await calls(page, 'listRentPayments'))[0].args[0]).toEqual({ token: 'token-Hari' });
+    expect(await callNames(page).then((names) => names.filter((name) => name === 'getRentOverview')), 'the overview is asked for once').toEqual(['getRentOverview']);
     await expectHealthyLayout(page, 'rent');
     await shot(page, testInfo, 'rent');
     await panel(page, 'rent').locator('#rent-prev').click();
@@ -2154,18 +2169,21 @@ test.describe('rent', () => {
   test('a payment is sent with whole cents, shows as reported and can be cancelled', async ({ page }, testInfo) => {
     const { problems } = await openApp(page, { as: HARI });
     await tab(page, 'rent').click();
+    await showDetails(page);
     await expect(panel(page, 'rent')).toContainText('Nothing sent yet');
-    const form = panel(page, 'rent').locator('form');
+    const form = await openReport(page);
     await form.locator('#rent-amount').fill('450,50');
     await form.locator('#rent-comment').fill('Rent share');
-    await form.getByRole('button', { name: 'Send payment' }).click();
-    await expect(panel(page, 'rent').locator('[role="status"]')).toContainText('Payment reported');
+    await expect(form.locator('#rent-paid-full'), 'a payment alone is not a settlement').not.toBeChecked();
+    await form.getByRole('button', { name: 'Send' }).click();
+    await expect(reportDialog(page)).toBeHidden();
+    await expect(panel(page, 'rent').getByText('Payment reported')).toBeVisible();
     await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(1);
     await expect(panel(page, 'rent').locator('.rent-item')).toContainText('€450.50');
     await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText('Reported');
     await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€450.50']);
-    await expect(panel(page, 'rent').locator('#rent-amount')).toHaveValue('');
     expect((await calls(page, 'submitRentPayment'))[0].args[0]).toMatchObject({ token: 'token-Hari', amount_cents: 45050, comment: 'Rent share' });
+    expect(await callNames(page).then((names) => names.filter((name) => name === 'setRentStatus')), 'a payment alone never settles the month').toEqual([]);
     await expectHealthyLayout(page, 'rent after sending');
     await shot(page, testInfo, 'rent-sent');
 
@@ -2180,6 +2198,7 @@ test.describe('rent', () => {
   test('a payment older than 24 hours and a legacy acknowledged one offer no cancel', async ({ page }) => {
     const { problems } = await openApp(page, { as: HARI, rentPayments: [row(1, { created_at: new Date(Date.now() - 25 * 3600000).toISOString() }), row(2, { status: 'acknowledged', acknowledged_at: new Date().toISOString() })] });
     await tab(page, 'rent').click();
+    await showDetails(page);
     await expect(panel(page, 'rent').locator('.rent-item .badge')).toHaveText(['Reported', 'Acknowledged']);
     await expect(panel(page, 'rent').getByRole('button', { name: /Cancel payment/ })).toHaveCount(0);
     await expect(panel(page, 'rent').locator('.stat-value')).toHaveText(['€900.00']);
@@ -2189,13 +2208,14 @@ test.describe('rent', () => {
   test('a wrong amount is explained and the draft stays', async ({ page }) => {
     const { problems } = await openApp(page, { as: HARI });
     await tab(page, 'rent').click();
-    await panel(page, 'rent').locator('#rent-amount').fill('12.345');
-    await panel(page, 'rent').locator('#rent-comment').fill('keep me');
-    await panel(page, 'rent').getByRole('button', { name: 'Send payment' }).click();
-    await expect(panel(page, 'rent').locator('.form-error')).toContainText('Enter an amount from 0.01 to 10,000.00 euros');
-    await expect(panel(page, 'rent').locator('#rent-amount')).toBeFocused();
-    await expect(panel(page, 'rent').locator('#rent-amount')).toHaveValue('12.345');
-    await expect(panel(page, 'rent').locator('#rent-comment')).toHaveValue('keep me');
+    const form = await openReport(page);
+    await form.locator('#rent-amount').fill('12.345');
+    await form.locator('#rent-comment').fill('keep me');
+    await form.getByRole('button', { name: 'Send' }).click();
+    await expect(form.locator('.form-error')).toContainText('Enter an amount from 0.01 to 10,000.00 euros');
+    await expect(form.locator('#rent-amount')).toBeFocused();
+    await expect(form.locator('#rent-amount')).toHaveValue('12.345');
+    await expect(form.locator('#rent-comment')).toHaveValue('keep me');
     expect(await rentNames(page), 'nothing was sent').toEqual(['listRentPayments']);
     expect(problems).toEqual([]);
   });
@@ -2203,6 +2223,7 @@ test.describe('rent', () => {
   test('a member never sees other payments or the household overview', async ({ page }) => {
     const { problems } = await openApp(page, { as: HARI, rentPayments: [row(1), row(2, { payer: sam, amount_cents: 31337 })] });
     await tab(page, 'rent').click();
+    await showDetails(page);
     await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(1);
     await expect(panel(page, 'rent')).not.toContainText('313.37');
     await expect(panel(page, 'rent')).not.toContainText('Household');
@@ -2213,7 +2234,7 @@ test.describe('rent', () => {
     const { problems } = await openApp(page, { as: HARI, rentCollector: true, rentPayments: [row(1, { payer: sam, amount_cents: 52000, comment: 'Rent <b>March</b>' }), row(2, { payer: sam, amount_cents: 1000, status: 'acknowledged', acknowledged_at: new Date().toISOString() }), row(3, { payer: sam, amount_cents: 7000, status: 'cancelled', cancelled_at: new Date().toISOString() })] });
     await tab(page, 'rent').click();
     await expect(panel(page, 'rent').locator('.segment')).toHaveText(['My rent', 'Household', 'Status']);
-    await expect(panel(page, 'rent')).not.toContainText('Sam');
+    await expect(panel(page, 'rent'), 'the month overview shows names only').not.toContainText('€');
     await panel(page, 'rent').locator('.segment', { hasText: 'Household' }).click();
     await expect(panel(page, 'rent').locator('.stat-value'), 'cancelled is left out').toHaveText(['€530.00']);
     await expect(panel(page, 'rent').locator('.rent-item')).toHaveCount(3);
@@ -2229,13 +2250,14 @@ test.describe('rent', () => {
   test('a lost answer and a reload keep the key, so the retry is stored once', async ({ page }) => {
     const { problems } = await openApp(page, { as: HARI, responses: { submitRentPayment: { __network: true } } });
     await tab(page, 'rent').click();
-    await panel(page, 'rent').locator('#rent-amount').fill('300');
-    await panel(page, 'rent').getByRole('button', { name: 'Send payment' }).click();
+    const form = await openReport(page);
+    await form.locator('#rent-amount').fill('300');
+    await form.getByRole('button', { name: 'Send' }).click();
     await expect(panel(page, 'rent')).toContainText('Your last payment wasn’t saved. You can send it again.');
     const first = (await calls(page, 'submitRentPayment'))[0].args[0].submission_id;
     expect(first).toMatch(/^[0-9a-f]{32}$/);
     await expect.poll(async () => (await calls(page, 'listRentPayments')).at(-1).args[0].submission_id, 'reconciled with the same key').toBe(first);
-    await expect(panel(page, 'rent').locator('#rent-amount'), 'the draft stays').toHaveValue('300');
+    await expect(reportDialog(page).locator('#rent-amount'), 'the draft stays').toHaveValue('300');
     await page.reload();
     await tab(page, 'rent').click();
     await expect.poll(async () => (await calls(page, 'listRentPayments')).at(-1)?.args[0].submission_id, 'the key survives a reload').toBe(first);
@@ -2249,16 +2271,17 @@ test.describe('rent', () => {
     test(`a member updates the rent status, pauses until a date and resumes (${theme})`, async ({ page }, testInfo) => {
       const { problems } = await openApp(page, { as: HARI, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': theme } });
       await tab(page, 'rent').click();
+      await showDetails(page);
       const card = panel(page, 'rent').locator('.rent-status');
       await expect(card).toContainText('Update needed');
       await expect(card).toContainText('Reminders on');
-      await expect(card).toContainText('It does not record a payment.');
+      await expect(card).toContainText('a payment alone never does');
       await expect(card.getByRole('button', { name: 'Resume reminders' })).toHaveCount(0);
       expect(await statusNames(page), 'asked for after the payments, once').toEqual(['listRentStatuses']);
 
       await card.getByRole('button', { name: 'Update rent status' }).click();
-      await expect(card.getByRole('button', { name: 'Later arrangement' })).toBeFocused();
-      await expect(card.locator('.chip')).toHaveText(['Later arrangement', 'Personal circumstances', 'Settling with the landlord', 'Rent handled']);
+      await expect(card.getByRole('button', { name: 'Paid in full' })).toBeFocused();
+      await expect(card.locator('.chip')).toHaveText(['Paid in full', 'Later arrangement', 'Personal circumstances', 'Settling with the landlord', 'Rent handled']);
       await card.getByRole('button', { name: 'Later arrangement' }).click();
       await card.getByRole('button', { name: 'Until a date' }).click();
       const date = inDays(10);
@@ -2291,6 +2314,7 @@ test.describe('rent', () => {
   test('a failed status save keeps the form and the next load shows what is stored', async ({ page }) => {
     const { problems } = await openApp(page, { as: HARI, responses: { setRentStatus: { __network: true } } });
     await tab(page, 'rent').click();
+    await showDetails(page);
     const card = panel(page, 'rent').locator('.rent-status');
     await card.getByRole('button', { name: 'Update rent status' }).click();
     await card.getByRole('button', { name: 'Rent handled' }).click();
@@ -2334,6 +2358,89 @@ test.describe('rent', () => {
       const box = await control.boundingBox();
       expect(box.height, 'a touch target of at least 44px').toBeGreaterThanOrEqual(43.5);
     }
+    expect(problems).toEqual([]);
+  });
+});
+
+// Telegram connection step, invitation links and settling the rent month
+
+test.describe('telegram step and invitation link', () => {
+  const noTelegram = { roommate_id: 'id-Jijo', name: 'Jijo', role: 'ROOMMATE', must_change_password: false, telegram_required: true, telegram_connected: false };
+
+  test('without a verified chat the app stays closed; Help and Sign out work, and Start opens the app', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: 'Jijo', viewer: noTelegram });
+    await expect(page.getByRole('heading', { name: 'Connect Telegram' })).toBeVisible();
+    await expect(page.locator('#tabs')).toBeHidden();
+    await expect(page.locator('#main-content')).toBeHidden();
+    await expectHealthyAuthLayout(page, 'telegram step');
+    await shot(page, testInfo, 'telegram-step');
+    await page.locator('#auth-screen').getByRole('button', { name: 'Help & Guide' }).click();
+    await expect(page.locator('#help-dialog')).toBeVisible();
+    await page.locator('#help-dialog').getByRole('button', { name: 'Close' }).click();
+
+    await page.getByRole('button', { name: 'Get my connection link' }).click();
+    await expect(page.getByRole('button', { name: 'Open Telegram' })).toBeVisible();
+    expect((await calls(page, 'startTelegramPairing'))[0].args[0]).toEqual({ token: 'token-Jijo' });
+    await page.getByRole('button', { name: 'I pressed Start' }).click();
+    await expect(page.getByText('Not connected yet')).toBeVisible();
+    await page.evaluate(() => { window.__mock.telegramStatus = 'code'; });
+    await page.getByRole('button', { name: 'I pressed Start' }).click();
+    await expect(page.locator('#telegram-code')).toBeFocused();
+    await expect(page.locator('#tabs')).toBeHidden();
+    await page.locator('#telegram-code').fill('000000');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.getByText('That code isn’t right')).toBeVisible();
+    await expect(page.locator('#tabs')).toBeHidden();
+    await page.locator('#telegram-code').fill('123456');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.locator('#tabs')).toBeVisible();
+    await expect(page.locator('#current-turn')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('Sign out is reachable from the Telegram step', async ({ page }) => {
+    const { problems } = await openApp(page, { as: 'Jijo', viewer: noTelegram });
+    await page.locator('#auth-screen').getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome home' })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('an invitation link opens sign-up with the code filled in', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: null, query: '?invite=Hq4mT7pWx2KcN9rB' });
+    await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+    await expect(page.locator('#register-code')).toHaveValue('Hq4mT7pWx2KcN9rB');
+    await expect(page.locator('#register-email')).toBeFocused();
+    await expectHealthyAuthLayout(page, 'invitation link');
+    await shot(page, testInfo, 'invitation-link');
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('rent month settled by the member', () => {
+  test('ticking "completes my rent" marks the member paid in the overview; a partial payment does not', async ({ page }, testInfo) => {
+    const { problems } = await openApp(page, { as: HARI, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': 'dark' } });
+    await tab(page, 'rent').click();
+    const rent = panel(page, 'rent');
+    await expect(rent).toContainText('0 of 2 confirmed paid');
+    const dialog = page.locator('#rent-dialog');
+    await rent.getByRole('button', { name: 'Report my rent' }).click();
+    await dialog.locator('#rent-amount').fill('200');
+    await dialog.getByRole('button', { name: 'Send' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(rent).toContainText('0 of 2 confirmed paid');
+
+    await rent.getByRole('button', { name: 'Report my rent' }).click();
+    await dialog.locator('#rent-amount').fill('250');
+    await dialog.getByText('This completes my rent for the month').click();
+    await expectHealthyLayout(page, 'rent dialog');
+    await shot(page, testInfo, 'rent-dialog');
+    await dialog.getByRole('button', { name: 'Send' }).click();
+    await expect(rent).toContainText('1 of 2 confirmed paid');
+    await expect(rent.locator('.rent-table tbody tr').first()).toContainText('Paid');
+    await expectHealthyLayout(page, 'rent overview paid');
+    await shot(page, testInfo, 'rent-overview');
+    const statuses = await calls(page, 'setRentStatus');
+    expect(statuses.map((call) => call.args[0].status), 'only the explicit tick writes a status').toEqual(['paid']);
     expect(problems).toEqual([]);
   });
 });

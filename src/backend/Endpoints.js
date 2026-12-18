@@ -35,6 +35,10 @@ function adminHealthCheck(request) {
   return observe_('adminHealthCheck', adminHealthCheck_, request);
 }
 
+function adminLinkTelegramChat(request) {
+  return observe_('adminLinkTelegramChat', adminLinkTelegramChat_, request);
+}
+
 function adminListFeedback(request) {
   return observe_('adminListFeedback', adminListFeedback_, request);
 }
@@ -61,6 +65,14 @@ function adminSetFeedbackStatus(request) {
 
 function attachCleaningPhoto(request) {
   return observe_('attachCleaningPhoto', attachCleaningPhoto_, request);
+}
+
+function checkTelegramPairing(request) {
+  return observe_('checkTelegramPairing', checkTelegramPairing_, request);
+}
+
+function confirmTelegramPairing(request) {
+  return observe_('confirmTelegramPairing', confirmTelegramPairing_, request);
 }
 
 function cancelRentPayment(request) {
@@ -109,6 +121,10 @@ function getLeaderboard(request) {
 
 function getMemberProfile(request) {
   return observe_('getMemberProfile', getMemberProfile_, request);
+}
+
+function getRentOverview(request) {
+  return observe_('getRentOverview', getRentOverview_, request);
 }
 
 function getRotationSchedule(request) {
@@ -185,6 +201,10 @@ function completePasswordReset(request) {
 
 function signOut(request) {
   return observe_('signOut', signOutApi_, request);
+}
+
+function startTelegramPairing(request) {
+  return observe_('startTelegramPairing', startTelegramPairing_, request);
 }
 
 function submitFeedback(request) {

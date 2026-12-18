@@ -133,7 +133,7 @@ test('without a private chat for the person nothing is sent, and there is no fal
   const only = (code, id) => JSON.stringify({ [code]: id });
   for (const chats of [undefined, '', 'not json', only(ALEX_CODE, CHATS[ALEX_CODE]), only(SAM_CODE, GROUP), only(SAM_CODE, '@household_channel'), JSON.stringify({ [SAM_CODE]: SAM_CHAT, [JO_CODE]: SAM_CHAT })]) {
     const project = app(database({ logs: [alexDone] }), { properties: { ...LIVE, TELEGRAM_CHAT_ID: GROUP, RENT_TELEGRAM_CHATS: chats }, urlFetch: sentOk });
-    assert.deepEqual(plain(project.get('sendFridayReminder_')()), { ok: false, dryRun: false, delivered: 'no', error: 'NO_RECIPIENT_CHAT', missing: ['RENT_TELEGRAM_CHATS'] }, String(chats));
+    assert.deepEqual(plain(project.get('sendFridayReminder_')()), { ok: false, dryRun: false, delivered: 'no', error: 'NO_RECIPIENT_CHAT', missing: ['TELEGRAM_CHAT'] }, String(chats));
     assert.deepEqual(project.fetches, [], String(chats));
   }
 });
@@ -157,7 +157,7 @@ test('a DEV dry run builds the real message without any network call, even when 
   assert.deepEqual(project.fetches, []);
   assert.deepEqual(project.logs, ['Telegram dry run: nothing sent.']);
   const bare = plain(app(database({ logs: [alexDone] })).get('sendFridayReminder_')());
-  assert.deepEqual(bare.missing, ['TELEGRAM_BOT_TOKEN', 'APP_URL', 'RENT_TELEGRAM_CHATS'], 'a dry run names what a real send would still need');
+  assert.deepEqual(bare.missing, ['TELEGRAM_BOT_TOKEN', 'APP_URL', 'TELEGRAM_CHAT'], 'a dry run names what a real send would still need');
 });
 
 test('configuration is validated by name only: the household chat is not a setting any more, and malformed values are never echoed', () => {
@@ -280,9 +280,9 @@ test('the editor preview shows the message and the button, never sends, names no
   assert.deepEqual(project.fetches, [], 'a preview is never sent');
   const dry = plain(app(database({ logs: [alexDone] }), { maintenance: true }).get('previewFridayReminder_')());
   assert.equal(dry.wouldSend, false);
-  assert.deepEqual(dry.missing, ['TELEGRAM_BOT_TOKEN', 'APP_URL', 'RENT_TELEGRAM_CHATS']);
+  assert.deepEqual(dry.missing, ['TELEGRAM_BOT_TOKEN', 'APP_URL', 'TELEGRAM_CHAT']);
   const noChat = plain(app(database({ logs: [alexDone] }), { properties: { ...LIVE, RENT_TELEGRAM_CHATS: JSON.stringify({ [JO_CODE]: CHATS[JO_CODE] }) }, maintenance: true }).get('previewFridayReminder_')());
-  assert.deepEqual([noChat.hasChat, noChat.wouldSend, noChat.missing], [false, false, ['RENT_TELEGRAM_CHATS']]);
+  assert.deepEqual([noChat.hasChat, noChat.wouldSend, noChat.missing], [false, false, ['TELEGRAM_CHAT']]);
   assert.throws(() => app(database(), { maintenance: false }).get('previewFridayReminder_')(), /Maintenance is closed/);
 });
 

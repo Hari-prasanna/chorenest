@@ -42,7 +42,8 @@ While it is on, the scripts allow only a push, never a deployment. A PROD push n
 ## Release
 
 1. Run the tests, check the change on DEV and back up the target Sheet.
-2. If the schema changed, migrate the database through maintenance mode before publishing code that needs it. `setupDatabaseLogged` adds any missing sheets (`FEEDBACK`, `RENT_PAYMENTS`, `RENT_STATUS`, `INVITATIONS`) and leaves existing ones unchanged.
+2. If the schema changed, migrate the database through maintenance mode before publishing code that needs it. `setupDatabaseLogged` adds any missing sheets (`FEEDBACK`, `RENT_PAYMENTS`, `RENT_STATUS`, `INVITATIONS`, `TELEGRAM_PAIRINGS`) and any missing columns (`ROOMMATES.telegram_chat_id`, `ROOMMATES.last_active_at`, and on `TELEGRAM_PAIRINGS` also `chat_id`, `code_hash`, `code_expires_at`, `attempts`) and leaves existing data unchanged. Until it has run, the new code reports the database as not set up.
+   The cleaning reminder trigger is now daily: after the push, run `installFridayReminderLogged` once per environment to replace the weekly one. The overdue reminders keep their own state in the `OVERDUE_REMINDER_STATE` Script Property.
 3. Set `APP_VERSION` in `Config.js` to the release label. Feedback reports record it.
 4. If the manifest adds an OAuth scope, push, run any editor function as the deploying account and approve it before deploying.
 5. Release code must not include `EditorTools.js` and must keep `executeAs: USER_DEPLOYING` and `access: ANYONE_ANONYMOUS`. Household APIs still require sign-in.

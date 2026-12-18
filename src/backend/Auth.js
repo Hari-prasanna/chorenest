@@ -7,17 +7,25 @@
  * so it can be raised later; a successful sign-in silently re-hashes an older, weaker hash.
  *
  * Sessions: stateless tokens signed with HMAC-SHA256 (Script Property SESSION_SECRET). A token names the roommate,
- * the environment and the roommate's session_version, and expires 30 days after it is issued (a fixed lifetime: using the app does not extend it). Logging out, changing or resetting
- * the password, and deactivating the roommate all invalidate every existing token of that roommate.
+ * the environment and the roommate's session_version. It ends six months after it was issued at the latest, and earlier
+ * after 60 days without activity. Activity is a call by a signed-in person (sessionOf_, requireAdmin_), recorded in
+ * ROOMMATES.last_active_at at most once a day; a background call (sessionOf_ with { background: true }) never renews it.
+ * The inactivity clock belongs to the account, not to a device: the later of the token's issue time and last_active_at
+ * counts. Logging out, changing or resetting the password, and deactivating the roommate all invalidate every existing
+ * token of that roommate.
  */
 const AUTH_SETTINGS = {
   // OWASP 2023 figure for PBKDF2-HMAC-SHA256.
   iterations: 600000,
   minIterations: 10000,
   maxIterations: 5000000,
-  // Fixed lifetime of a new session. A token already issued keeps the expiry it was signed with (the check below only
-  // rejects a token whose lifetime is LONGER than this), so lengthening this never shortens or extends an existing one.
-  sessionDays: 30,
+  // Absolute maximum lifetime of a new session (six months). A token already issued keeps the expiry it was signed with
+  // (the check below only rejects a token whose lifetime is LONGER than this), so an older 30-day token still ends on its day.
+  sessionMaxDays: 183,
+  // A session with no activity for this long is refused, whatever its expiry.
+  inactivityDays: 60,
+  // last_active_at is written at most this often, so using the app costs at most one write per person per day.
+  activityRenewHours: 24,
   temporaryPasswordHours: 72,
   maxClockSkewMs: 5 * 60 * 1000,
   lockAfterFailures: 5,
@@ -319,20 +327,24 @@ function signInWithPassword_(username, password) {
       return roommate.roommate_id === reservation.roommateId;
     })[0];
     if (!fresh || !canSignIn_(fresh) || fresh.password_hash !== reservation.passwordHash) throw signInFailed_();
+    const lockedAt = new Date(); // hashing took seconds: every time-based decision below uses the time now, under the lock
     // Only someone who knows the temporary password learns that it expired.
-    if (temporaryPasswordExpired_(fresh, now)) throw appError_('TEMP_PASSWORD_EXPIRED', 'Temporary password expired.');
-    const changes = { failed_logins: 0, locked_until: '' };
+    if (temporaryPasswordExpired_(fresh, lockedAt)) throw appError_('TEMP_PASSWORD_EXPIRED', 'Temporary password expired.');
+    const changes = { failed_logins: 0, locked_until: '', last_active_at: new Date(lockedAt.getTime()) };
     if (upgradedHash) changes.password_hash = upgradedHash;
+    // Signing in again after 60 quiet days ends every older token, so recording this activity cannot bring one back.
+    if (sessionInactive_(fresh, lockedAt)) changes.session_version = sessionVersionOf_(fresh) + 1;
     writeAuthChanges_(fresh.roommate_id, changes);
     const current = Object.assign({}, fresh, changes);
-    const token = issueSessionToken_(current, now);
+    const token = issueSessionToken_(current, lockedAt);
     return {
       token: token,
       roommateId: current.roommate_id,
       name: current.name,
       role: current.role,
       mustChangePassword: current.must_change_password === true,
-      expiresAt: new Date(now.getTime() + AUTH_SETTINGS.sessionDays * 24 * 60 * 60 * 1000),
+      telegramConnected: telegramChatOf_(current) !== '',
+      expiresAt: new Date(lockedAt.getTime() + AUTH_SETTINGS.sessionMaxDays * 24 * 60 * 60 * 1000),
     };
   });
 }
@@ -354,7 +366,7 @@ function signSessionPayload_(encodedPayload) {
   return base64Url_(hmacSha256_(utf8Bytes_(SESSION_TOKEN_VERSION + '.' + encodedPayload), utf8Bytes_(getAuthSecrets_().sessionSecret)));
 }
 
-/** Issues a token (AUTH_SETTINGS.sessionDays long) bound to this environment and the roommate's current session_version. */
+/** Issues a token (AUTH_SETTINGS.sessionMaxDays long) bound to this environment and the roommate's current session_version. */
 function issueSessionToken_(roommate, now) {
   const issuedAt = now.getTime();
   const payload = {
@@ -362,7 +374,7 @@ function issueSessionToken_(roommate, now) {
     sv: sessionVersionOf_(roommate),
     env: getEnvironment_(),
     iat: issuedAt,
-    exp: issuedAt + AUTH_SETTINGS.sessionDays * 24 * 60 * 60 * 1000,
+    exp: issuedAt + AUTH_SETTINGS.sessionMaxDays * 24 * 60 * 60 * 1000,
   };
   const encoded = base64Url_(utf8Bytes_(JSON.stringify(payload)));
   return SESSION_TOKEN_VERSION + '.' + encoded + '.' + signSessionPayload_(encoded);
@@ -396,13 +408,15 @@ function validateSession_(token, roommates, now) {
   if (payload.env !== getEnvironment_()) throw unauthenticated_('other environment');
   if (payload.exp <= time) throw unauthenticated_('expired');
   if (payload.iat > time + AUTH_SETTINGS.maxClockSkewMs) throw unauthenticated_('issued in the future');
-  if (payload.exp - payload.iat > AUTH_SETTINGS.sessionDays * 24 * 60 * 60 * 1000) throw unauthenticated_('lifetime too long');
+  if (payload.exp - payload.iat > AUTH_SETTINGS.sessionMaxDays * 24 * 60 * 60 * 1000) throw unauthenticated_('lifetime too long');
 
   const roommate = roommates.filter(function (candidate) {
     return candidate.roommate_id === payload.r;
   })[0];
   if (!roommate || !canSignIn_(roommate)) throw unauthenticated_('account unavailable');
   if (sessionVersionOf_(roommate) !== payload.sv) throw unauthenticated_('revoked');
+  const lastActiveMs = Math.max(payload.iat, dateMs_(roommate.last_active_at));
+  if (time - lastActiveMs > AUTH_SETTINGS.inactivityDays * 24 * 60 * 60 * 1000) throw unauthenticated_('inactive');
 
   return {
     roommateId: roommate.roommate_id,
@@ -410,8 +424,33 @@ function validateSession_(token, roommates, now) {
     name: roommate.name,
     mustChangePassword: roommate.must_change_password === true,
     temporaryExpired: temporaryPasswordExpired_(roommate, now),
+    telegramConnected: telegramChatOf_(roommate) !== '',
+    lastActiveMs: lastActiveMs,
     expiresAt: new Date(payload.exp),
   };
+}
+
+/** True when the account's recorded activity is older than the inactivity limit (an account that never recorded any is not). */
+function sessionInactive_(roommate, now) {
+  const last = dateMs_(roommate.last_active_at);
+  return last > 0 && now.getTime() - last > AUTH_SETTINGS.inactivityDays * 24 * 60 * 60 * 1000;
+}
+
+function dateMs_(value) {
+  return Object.prototype.toString.call(value) === '[object Date]' && !isNaN(value.getTime()) ? value.getTime() : 0;
+}
+
+/**
+ * Records that the person used the app, at most once per activityRenewHours (one cell). Best effort: a failed write is
+ * logged and never stops the call. Background calls skip this.
+ */
+function touchActivity_(session, now) {
+  if (now.getTime() - session.lastActiveMs < AUTH_SETTINGS.activityRenewHours * 60 * 60 * 1000) return;
+  try {
+    writeAuthChanges_(session.roommateId, { last_active_at: new Date(now.getTime()) });
+  } catch (error) {
+    logError_(error);
+  }
 }
 
 /**
@@ -502,19 +541,21 @@ function changePassword_(token, currentPassword, newPassword) {
 
   return withAuthLock_(function () {
     const roommates = SheetDb.list('ROOMMATES');
-    // The session must still be valid now: a logout, reset or deactivation during hashing wins.
-    requireSession_(token, roommates, now, { allowPasswordChange: true });
+    // The session must still be valid now: a logout, reset or deactivation during hashing wins, and so does the clock.
+    const lockedAt = new Date();
+    requireSession_(token, roommates, lockedAt, { allowPasswordChange: true });
     const fresh = findById_(roommates, reservation.roommateId);
     if (!fresh || fresh.password_hash !== reservation.passwordHash) throw passwordChangeFailed_();
-    const changes = newPasswordChanges_(fresh, newHash);
+    const changes = Object.assign(newPasswordChanges_(fresh, newHash), { last_active_at: new Date(lockedAt.getTime()) });
     writeAuthChanges_(fresh.roommate_id, changes);
     return {
-      token: issueSessionToken_(Object.assign({}, fresh, changes), now),
+      token: issueSessionToken_(Object.assign({}, fresh, changes), lockedAt),
       roommateId: fresh.roommate_id,
       name: fresh.name,
       role: fresh.role,
       mustChangePassword: false,
-      expiresAt: new Date(now.getTime() + AUTH_SETTINGS.sessionDays * 24 * 60 * 60 * 1000),
+      telegramConnected: telegramChatOf_(fresh) !== '',
+      expiresAt: new Date(lockedAt.getTime() + AUTH_SETTINGS.sessionMaxDays * 24 * 60 * 60 * 1000),
     };
   });
 }
@@ -539,7 +580,7 @@ function findById_(roommates, roommateId) {
 
 /** Checks an auth update before SheetDb.update writes it; SheetDb.update itself only checks cell types. */
 function assertAuthChanges_(changes) {
-  const allowed = ['username', 'role', 'password_hash', 'must_change_password', 'password_expires_at', 'session_version', 'failed_logins', 'locked_until'];
+  const allowed = ['username', 'role', 'password_hash', 'must_change_password', 'password_expires_at', 'session_version', 'failed_logins', 'locked_until', 'last_active_at'];
   Object.keys(changes).forEach(function (field) {
     if (allowed.indexOf(field) === -1) throw appError_('ROOMMATE_INVALID', 'ROOMMATES: ' + field + ' is not an authentication field.');
   });

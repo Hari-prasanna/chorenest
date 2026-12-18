@@ -22,6 +22,10 @@ const ADMIN_MESSAGES = {
   ONBOARDING_INCOMPLETE: 'The roommate was added, but without a rotation position. Ask the app owner to check the Sheet.',
   SELF_CHANGE: 'You can’t do that to your own account here.',
   LAST_ADMIN: 'ChoreNest always needs at least one admin who can sign in.',
+  TELEGRAM_NOT_CONFIGURED: 'Telegram isn’t set up for this app yet. Ask the app owner.',
+  TELEGRAM_UNAVAILABLE: 'We couldn’t reach Telegram. Try again in a moment.',
+  TELEGRAM_CHAT_IN_USE: 'That Telegram chat already belongs to another roommate.',
+  TELEGRAM_CHAT_INVALID: 'Telegram doesn’t know that private chat ID. It is the number from the person’s own chat with the bot.',
   BUSY: 'Someone else is saving right now. Try again in a moment.',
   INVALID_REQUEST: 'That didn’t look right, so nothing was saved.',
   REQUEST_FAILED: 'We couldn’t confirm that it saved. Check the list before trying again.',
@@ -47,6 +51,7 @@ const ACCOUNT_BUTTONS = {
   invite: '<button class="button button-small button-quiet" type="button" data-action="admin-invite" data-roommate-id="{id}">Invite to sign up</button>',
   reset: '<button class="button button-small button-quiet" type="button" data-action="admin-reset" data-roommate-id="{id}">New temporary password</button>',
   enable: '<button class="button button-small button-quiet" type="button" data-action="admin-reset" data-roommate-id="{id}">Enable with a temporary password</button>',
+  chat: '<button class="button button-small button-quiet" type="button" data-action="admin-chat" data-roommate-id="{id}">Link Telegram chat</button>',
   end: '<button class="button button-small button-quiet" type="button" data-action="admin-end-sessions" data-roommate-id="{id}">Sign out everywhere</button>',
   disable: '<button class="button button-small button-quiet" type="button" data-action="admin-disable" data-roommate-id="{id}">Disable sign-in</button>',
   makeAdmin: '<button class="button button-small button-quiet" type="button" data-action="admin-role" data-role="ADMIN" data-roommate-id="{id}">Make admin</button>',
@@ -57,10 +62,15 @@ function actionButton(kind, account) {
   return ACCOUNT_BUTTONS[kind].replace('{id}', escapeHtml(account.roommate_id));
 }
 
+// People link themselves from the sign-in step; this is for an admin who already knows a verified private chat ID.
+function chatButton(account) {
+  return account.chat_connected === true ? '' : actionButton('chat', account);
+}
+
 /** Only what makes sense for this account; your own account cannot be disabled, demoted or signed out here. */
 function renderAccountActions(account) {
   if (account.status === 'inactive') return '<p class="account-hint">Moved out: change this in the Google Sheet.</p>';
-  if (account.status === 'none') return '<div class="account-actions">' + actionButton('provision', account) + actionButton('invite', account) + '</div>';
+  if (account.status === 'none') return '<div class="account-actions">' + actionButton('provision', account) + actionButton('invite', account) + chatButton(account) + '</div>';
   const actions = [actionButton(account.status === 'disabled' ? 'enable' : 'reset', account)];
   if (!account.is_you) {
     if (account.status !== 'disabled') {
@@ -69,6 +79,7 @@ function renderAccountActions(account) {
     }
     actions.push(actionButton(account.role === 'ADMIN' ? 'makeRoommate' : 'makeAdmin', account));
   }
+  actions.push(chatButton(account));
   return '<div class="account-actions">' + actions.join('') + '</div>';
 }
 
@@ -168,6 +179,16 @@ const ADMIN_CONFIRM = {
   ROOMMATE: { title: 'Make NAME a roommate?', text: 'They keep their account but can no longer manage the household.', button: 'Make roommate' },
 };
 
+/** draft: { chat_id } */
+function renderChatLinkForm(account, draft, error) {
+  return '<div class="dialog-body dialog-scroll"><h2 id="admin-title">Link a Telegram chat for ' + escapeHtml(account.name) + '</h2>' +
+    '<p class="who-note">Use this only for a private chat ID you already know. ChoreNest asks Telegram to confirm it is a private chat before saving it. Otherwise they connect Telegram themselves after signing in.</p>' +
+    textField('admin-chat-id', 'Private chat ID', draft.chat_id, ' inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="16" autofocus') +
+    formError(error) +
+    '<div class="dialog-actions"><button class="button" type="button" data-action="admin-save-chat">Link chat</button>' +
+    '<button class="button button-quiet" type="button" data-action="admin-close">Cancel</button></div></div>';
+}
+
 function renderAdminConfirm(kind, account, error) {
   const copy = ADMIN_CONFIRM[kind];
   return '<div class="dialog-body"><h2 id="admin-title">' + escapeHtml(copy.title.replace('NAME', account.name)) + '</h2>' +
@@ -197,12 +218,14 @@ function renderTemporaryPassword(account, password, expiresAt) {
 }
 
 /** Like the temporary password: shown once, kept nowhere by the page. The same ids, so Copy works the same way. */
-function renderInvitationCode(account, code, expiresAt) {
+function renderInvitationCode(account, code, expiresAt, link) {
+  const shown = typeof link === 'string' && link !== '' ? link : code;
   return '<div class="dialog-body">' +
-    '<h2 id="admin-title">Invitation code for ' + escapeHtml(account.name) + '</h2>' +
-    '<p>Give them this code in person or in a private message. It is shown only now.</p>' +
-    '<p class="temp-password" id="temp-password" translate="no">' + escapeHtml(code) + '</p>' +
-    '<p class="who-note">They enter it under “Have an invitation?” on the sign-in page, with the email address on file for them. It works once, until ' +
+    '<h2 id="admin-title">Invitation for ' + escapeHtml(account.name) + '</h2>' +
+    '<p>Send them ' + (shown === code ? 'this code' : 'this link') + ' in a private message. It is shown only now.</p>' +
+    '<p class="temp-password" id="temp-password" translate="no">' + escapeHtml(shown) + '</p>' +
+    '<p class="who-note">' + (shown === code ? 'They enter it under “Have an invitation?” on the sign-in page' : 'The link fills in the code. Without it they can enter the code ' + escapeHtml(code) + ' under “Have an invitation?”') +
+    ', with the email address on file for them. It works once, until ' +
     escapeHtml(formatTimestamp(expiresAt)) + ' (Berlin), and always makes a roommate account.</p>' +
     '<p class="copy-status" id="copy-status" role="status"></p>' +
     '<div class="dialog-actions"><button class="button button-quiet" type="button" data-action="admin-copy">Copy</button>' +

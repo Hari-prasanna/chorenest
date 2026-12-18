@@ -14,8 +14,8 @@ Shared homes argue about whose turn it is, who is away and who already cleaned. 
 - **Plans:** vacations skip a roommate, and two roommates can swap weekends.
 - **Scoring:** points for on-time and late turns, streaks, leaderboards, a history with CSV export and optional cleaning photos.
 - **Rent:** members report their own payments and can cancel within 24 hours. The collecting admin sees a read-only household overview. Reports are self-reported, not confirmed payments. Each member also sets a monthly status.
-- **Telegram:** a private reminder to whoever holds the turn, and optional private rent messages. Each has a button into the app, and nothing goes to a group chat.
-- **Household:** sign-up by invitation, account management, feedback, in-app help, monitoring and health checks.
+- **Telegram:** roommates connect their own private chat once, from a bot link. A private reminder goes to whoever holds the turn (Friday, then every second day while it is overdue), plus optional private rent messages. Each has a button into the app, and nothing goes to a group chat.
+- **Household:** sign-up by personal invitation link or code, account management, feedback, in-app help, monitoring and health checks.
 
 ## Architecture
 

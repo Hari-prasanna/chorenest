@@ -11,7 +11,9 @@ const AUTH_MESSAGES = {
   BUSY: 'ChoreNest is busy right now. Try again in a moment.',
   INVALID_REQUEST: 'Enter your username and password.',
   UNAUTHENTICATED: 'Your session has ended. Please sign in again.',
-  SIGNED_OUT: 'You’re signed out.',
+  SIGNED_OUT: 'You’re signed out everywhere.',
+  SIGNED_OUT_HERE: 'You’re signed out on this device.',
+  SIGNED_OUT_UNCONFIRMED: 'We couldn’t confirm that your other sessions ended.',
   REQUEST_FAILED: 'Couldn’t reach ChoreNest. Check your connection and try again.',
   RESET_CODE_INVALID: 'That code isn’t right, or it has expired or been used. Check it, or ask for a new one.',
   RESET_RATE_LIMITED: 'Too many reset requests for this address. Try again in an hour.',
@@ -21,6 +23,11 @@ const AUTH_MESSAGES = {
   REGISTRATION_RATE_LIMITED: 'Too many sign-up attempts. Try again in an hour.',
   USERNAME_TAKEN: 'That username is already taken. Choose another one.',
   ACCOUNT_INVALID: 'Choose a username of 3–32 lower-case letters, digits, dots, dashes or underscores, starting with a letter.',
+  TELEGRAM_NOT_CONFIGURED: 'Telegram isn’t set up for this app yet. Ask the app owner.',
+  TELEGRAM_UNAVAILABLE: 'We couldn’t reach Telegram. Try again in a moment.',
+  TELEGRAM_CODE_INVALID: 'That code isn’t right. Check the message from the bot and try again.',
+  TELEGRAM_CODE_EXPIRED: 'That code has expired or was used up. Start again to get a new one.',
+  TELEGRAM_CHAT_IN_USE: 'That Telegram account is already connected to another roommate. Ask an admin for help.',
 };
 const RESET_CODE_MINUTES = 10;
 const RESET_COOLDOWN_SECONDS = 60;
@@ -65,13 +72,14 @@ function renderSignIn(state) {
     renderAuthStatus(view, 'Checking your password. This takes a few seconds…') +
     (view.notice ? '<p class="notice notice-success" role="status">' + escapeHtml(view.notice) + '</p>' : '') +
     '<button class="button auth-submit" type="submit"' + disabledIf(view.busy) + '>' + (view.busy ? 'Signing in…' : 'Sign in') + '</button></form>' +
+    (view.retry ? '<p class="auth-help"><button class="link-button" type="button" data-action="retry-sign-out">Try ending the session again</button></p>' : '') +
     '<p class="auth-help"><button class="link-button" type="button" data-action="forgot-password"' + disabledIf(view.busy) + '>Forgot password?</button></p>' +
     '<p class="auth-help"><button class="link-button" type="button" data-action="register"' + disabledIf(view.busy) + '>Have an invitation? Create your account</button></p></section>';
 }
 
 // ---------- registration with an invitation code from an admin ----------
 
-/** state: { code, email, username, message, busy }. Passwords are never put back into the form. */
+/** state: { code, email, username, message, busy, fromLink }. Passwords are never put back into the form. */
 function renderRegister(state) {
   const view = state || {};
   const text = function (id, label, type, value, attributes) {
@@ -81,7 +89,9 @@ function renderRegister(state) {
   };
   return '<section class="card auth-card" aria-labelledby="auth-title"' + (view.busy ? ' aria-busy="true"' : '') + '>' +
     '<div class="auth-head"><h2 id="auth-title">Create your account</h2>' +
-    '<p>Use the invitation code an admin gave you and the email address your household has for you.</p></div>' +
+    '<p>' + (view.fromLink
+      ? 'Your invitation link filled in the code. Enter the email address your household has for you, then choose a username and password.'
+      : 'Use the invitation code an admin gave you and the email address your household has for you.') + '</p></div>' +
     '<form class="auth-form" data-form="register" novalidate>' +
     text('register-code', 'Invitation code', 'text', view.code, ' autocomplete="off" maxlength="64"') +
     text('register-email', 'Email', 'email', view.email, ' autocomplete="email" maxlength="254"') +
@@ -103,6 +113,47 @@ function registerProblem(draft, password, repeat) {
   if (Array.from(password).length < PASSWORD_MIN_LENGTH) return 'The password needs at least ' + PASSWORD_MIN_LENGTH + ' characters.';
   if (password !== repeat) return 'The two passwords don’t match.';
   return '';
+}
+
+// ---------- connecting Telegram (a standard step until a private chat is verified) ----------
+
+const TELEGRAM_LINK_PATTERN = /^(https):\/\/t\.me\/[A-Za-z][A-Za-z0-9_]{3,31}\?start=[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * state: { reconnect, link, codeStep, busy, message, notice }. After Start, the bot sends a code to that chat and the person
+ * types it here (codeStep). Shown instead of the app until a private chat is
+ * verified. Help & Guide and Sign out stay available; nothing here asks for a phone number.
+ */
+function renderTelegramGate(state) {
+  const view = state || {};
+  const lock = disabledIf(view.busy);
+  const hasLink = typeof view.link === 'string' && TELEGRAM_LINK_PATTERN.test(view.link);
+  const steps = '<ol class="telegram-steps">' +
+    '<li><strong>Install Telegram</strong> if you don’t have it. It is free, from your phone’s app store or on telegram.org. Sign up there first.</li>' +
+    '<li><strong>Open the ChoreNest bot</strong> with the button below and press <em>Start</em>.</li>' +
+    '<li><strong>Come back here</strong>, press “I pressed Start”, then type the six-digit code the bot sends you.</li></ol>';
+  const codeForm = '<form class="auth-form" data-form="telegram-code" novalidate><div class="field"><label for="telegram-code">Code from the bot</label>' +
+    '<input class="text-input" id="telegram-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required' + lock + '></div>' +
+    '<button class="button auth-submit" type="submit"' + lock + '>' + (view.busy ? 'Checking…' : 'Connect') + '</button></form>' +
+    '<p class="auth-help"><button class="link-button" type="button" data-action="telegram-start"' + lock + '>Start again with a new link</button></p>';
+  const main = view.codeStep === true ? codeForm : hasLink
+    ? '<button class="button auth-submit" type="button" data-action="telegram-open"' + lock + '>Open Telegram</button>' +
+      '<button class="button button-quiet auth-submit" type="button" data-action="telegram-check"' + lock + '>' + (view.busy ? 'Checking…' : 'I pressed Start') + '</button>'
+    : '<button class="button auth-submit" type="button" data-action="telegram-start"' + lock + '>' + (view.busy ? 'Preparing…' : 'Get my connection link') + '</button>';
+  return '<section class="card auth-card" aria-labelledby="auth-title"' + (view.busy ? ' aria-busy="true"' : '') + '>' +
+    '<div class="auth-head"><h2 id="auth-title">' + (view.reconnect ? 'Reconnect Telegram' : 'Connect Telegram') + '</h2>' +
+    '<p>' + (view.reconnect
+      ? 'Link a different Telegram account. Your reminders move to it once it is verified.'
+      : 'ChoreNest sends your cleaning and rent reminders to you privately on Telegram. Connect it once to continue.') + '</p></div>' +
+    steps +
+    (view.notice ? '<p class="auth-status" role="status">' + escapeHtml(view.notice) + '</p>' : '') +
+    (view.message ? '<p class="form-error" role="alert">' + escapeHtml(view.message) + '</p>' : '') +
+    '<div class="telegram-actions">' + main + '</div>' +
+    '<p class="field-hint">' + (view.codeStep === true ? 'The code works for 10 minutes and allows five tries.' : 'The link works for 15 minutes and once.') + '  ChoreNest only learns your private chat with the bot, never your phone number or other chats.</p>' +
+    '<p class="auth-help"><button class="link-button" type="button" data-action="open-help">Help &amp; Guide</button></p>' +
+    '<p class="auth-help">' + (view.reconnect
+      ? '<button class="link-button" type="button" data-action="telegram-cancel"' + lock + '>Cancel</button>'
+      : '<button class="link-button" type="button" data-action="sign-out"' + lock + '>Sign out</button>') + '</p></section>';
 }
 
 // ---------- password recovery: email, then the emailed code, then a new password ----------

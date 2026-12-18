@@ -66,6 +66,7 @@ function monitorStart_(operation) {
       memberId: null,
       services: {},
       errorCode: null,
+      quiet: false,
       detail: '',
       stack: '',
       previous: monitorState_.current,
@@ -74,6 +75,15 @@ function monitorStart_(operation) {
     return frame;
   } catch (error) {
     return null;
+  }
+}
+
+/** Marks the current request as one that must leave nothing in the monitoring spreadsheet, whatever its outcome (a dry run). */
+function monitorQuiet_() {
+  try {
+    if (monitorState_.current) monitorState_.current.quiet = true;
+  } catch (error) {
+    // monitoring must not interrupt the call
   }
 }
 
@@ -193,8 +203,10 @@ function monitorFinish_(frame, result, thrown) {
     });
     record.service = failedServices.join(',');
     monitorLog_(record, frame.stack);
-    monitorAggregate_(frame, record, Date.now()); // counts every call, polls included, in the cache only
-    if (monitorShouldPersist_(record)) monitorPersist_(record, frame.monitorId);
+    // A quiet call (a reminder dry run) leaves no count and no row, even when it fails; the log line above stays.
+    const quiet = frame.quiet === true;
+    if (!quiet) monitorAggregate_(frame, record, Date.now()); // counts every call, polls included, in the cache only
+    if (!quiet && monitorShouldPersist_(record)) monitorPersist_(record, frame.monitorId);
   } catch (error) {
     monitorState_.current = frame ? frame.previous : null; // never leave a stale frame behind
   }
@@ -242,7 +254,7 @@ function monitorEvent_(name, fields) {
     if (given.detail !== undefined && given.detail !== null) record.detail = monitorText_(given.detail, MONITOR_DETAIL_LIMIT);
     if (record.outcome === 'error') record.severity = given.severity === 'error' ? 'error' : 'warn';
     monitorLog_(record, '');
-    monitorPersist_(record, frame ? frame.monitorId : monitorConfigured_());
+    if (!(frame && frame.quiet === true)) monitorPersist_(record, frame ? frame.monitorId : monitorConfigured_());
   } catch (error) {
     // monitoring must not interrupt the call
   }

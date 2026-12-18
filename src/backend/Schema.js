@@ -3,9 +3,10 @@ const SCHEMAS = {
   ROOMMATES: {
     idColumn: 'roommate_id',
     // The eight columns after created_at are authentication fields (see Auth.js); they stay blank until an account is
-    // provisioned. The last, avatar, is the roommate's own pick from AVATAR_IDS (blank: the initial is shown).
+    // provisioned. avatar is the roommate's own pick from AVATAR_IDS (blank: the initial is shown). telegram_chat_id is the
+    // verified private chat (see TelegramLink.js), a positive whole number. last_active_at is the last recorded use (Auth.js).
     columns: ['roommate_id', 'member_code', 'name', 'email', 'telegram_username', 'active', 'welcome_sent_at', 'created_at',
-      'username', 'role', 'password_hash', 'must_change_password', 'session_version', 'failed_logins', 'locked_until', 'password_expires_at', 'avatar'],
+      'username', 'role', 'password_hash', 'must_change_password', 'session_version', 'failed_logins', 'locked_until', 'password_expires_at', 'avatar', 'telegram_chat_id', 'last_active_at'],
     required: ['member_code', 'name', 'email', 'active'],
   },
   ROTATION: {
@@ -73,6 +74,15 @@ const SCHEMAS = {
     columns: ['invitation_id', 'roommate_id', 'token_hash', 'expires_at', 'attempts', 'created_at'],
     required: ['roommate_id'],
   },
+  // Telegram pairing (see TelegramLink.js): at most one row per roommate, rewritten for each new link. token_hash is a keyed
+  // hash (never the token), blank once the pairing is used or replaced; expires_at is a few minutes ahead. After the link
+  // is used, chat_id is the candidate chat, code_hash the keyed hash of the code sent to it, code_expires_at its expiry
+  // and attempts the wrong guesses so far; all four are blank again once the code is used or given up.
+  TELEGRAM_PAIRINGS: {
+    idColumn: 'pairing_id',
+    columns: ['pairing_id', 'roommate_id', 'token_hash', 'expires_at', 'created_at', 'chat_id', 'code_hash', 'code_expires_at', 'attempts'],
+    required: ['roommate_id'],
+  },
 };
 
 const CREATED_AT_COLUMN = 'created_at';
@@ -82,7 +92,8 @@ const FEEDBACK_PAGES = ['schedule', 'plans', 'history', 'chat', 'rent', 'admin']
 const FEEDBACK_STATUSES = ['open', 'resolved'];
 const RENT_STATUSES = ['pending', 'acknowledged', 'cancelled'];
 // What a member can say about a month's rent. update_needed is the default; the rest are reasons not to remind.
-const RENT_STATUS_STATES = ['update_needed', 'later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled'];
+// 'paid' is the member's explicit confirmation that the whole month's rent is settled; a partial payment never sets it.
+const RENT_STATUS_STATES = ['update_needed', 'later_arrangement', 'personal_circumstances', 'landlord_direct', 'rent_handled', 'paid'];
 const RENT_TERMINAL_STATUSES = ['acknowledged', 'cancelled']; // final: the storage layer refuses any later change
 const RENT_MONTH_PATTERN = /^20\d\d-(0[1-9]|1[0-2])$/;
 const RENT_MAX_CENTS = 1000000; // EUR 10,000.00 in one payment
@@ -161,6 +172,22 @@ function validateRecord_(sheetName, record) {
   if (sheetName === 'RENT_STATUS') assertRentStatus_(record);
   if (sheetName === 'PASSWORD_RESETS') assertPasswordReset_(record);
   if (sheetName === 'INVITATIONS') assertInvitation_(record);
+  if (sheetName === 'TELEGRAM_PAIRINGS') assertTelegramPairing_(record);
+}
+
+/** A pairing row holds a roommate ID, a keyed hash (or blank) and an expiry; never the token. */
+function assertTelegramPairing_(pairing) {
+  if (typeof pairing.roommate_id !== 'string' || pairing.roommate_id === '') throw new Error('TELEGRAM_PAIRINGS: roommate_id must be a roommate ID.');
+  if (!isBlank_(pairing.token_hash) && !/^t1\.[A-Za-z0-9_-]{43}$/.test(String(pairing.token_hash))) throw new Error('TELEGRAM_PAIRINGS: token_hash must be a keyed hash.');
+  if (!isBlank_(pairing.expires_at) && !(Object.prototype.toString.call(pairing.expires_at) === '[object Date]' && !isNaN(pairing.expires_at.getTime()))) {
+    throw new Error('TELEGRAM_PAIRINGS: expires_at must be a date.');
+  }
+  if (!isBlank_(pairing.code_hash) && !/^t2\.[A-Za-z0-9_-]{43}$/.test(String(pairing.code_hash))) throw new Error('TELEGRAM_PAIRINGS: code_hash must be a keyed hash.');
+  if (!isBlank_(pairing.code_expires_at) && !(Object.prototype.toString.call(pairing.code_expires_at) === '[object Date]' && !isNaN(pairing.code_expires_at.getTime()))) {
+    throw new Error('TELEGRAM_PAIRINGS: code_expires_at must be a date.');
+  }
+  if (!isBlank_(pairing.chat_id) && !(Number.isSafeInteger(pairing.chat_id) && pairing.chat_id > 0)) throw new Error('TELEGRAM_PAIRINGS: chat_id must be a chat ID.');
+  if (!isBlank_(pairing.attempts) && !(Number.isSafeInteger(pairing.attempts) && pairing.attempts >= 0)) throw new Error('TELEGRAM_PAIRINGS: attempts must be a count.');
 }
 
 /** A reset row holds a roommate ID, a keyed hash (or blank), an attempt count and dates; never a code or an email. */
@@ -274,6 +301,8 @@ function assertRowUpdate_(sheetName, current, merged) {
     assertRentStatus_(merged);
   } else if (sheetName === 'INVITATIONS') {
     assertInvitation_(merged);
+  } else if (sheetName === 'TELEGRAM_PAIRINGS') {
+    assertTelegramPairing_(merged);
   }
 }
 
@@ -297,6 +326,7 @@ function assertRoommate_(roommate) {
   }
   if (typeof roommate.active !== 'boolean') fail('active must be true or false.');
   if (!isBlank_(roommate.avatar) && AVATAR_IDS.indexOf(roommate.avatar) === -1) fail('avatar must be one of the bundled avatars.');
+  if (!isBlank_(roommate.telegram_chat_id) && !(Number.isSafeInteger(roommate.telegram_chat_id) && roommate.telegram_chat_id > 0)) fail('telegram_chat_id must be a positive whole number.');
   assertAuthFields_(roommate);
 }
 
@@ -314,7 +344,7 @@ function assertAuthFields_(record) {
   if (!isBlank_(record.must_change_password) && typeof record.must_change_password !== 'boolean') fail('must_change_password must be true or false.');
   if (!isBlank_(record.session_version) && !isCount(record.session_version)) fail('session_version must be a whole number.');
   if (!isBlank_(record.failed_logins) && !isCount(record.failed_logins)) fail('failed_logins must be a whole number.');
-  ['locked_until', 'password_expires_at'].forEach(function (field) {
+  ['locked_until', 'password_expires_at', 'last_active_at'].forEach(function (field) {
     const value = record[field];
     if (!isBlank_(value) && !(Object.prototype.toString.call(value) === '[object Date]' && !isNaN(value.getTime()))) fail(field + ' must be a date.');
   });

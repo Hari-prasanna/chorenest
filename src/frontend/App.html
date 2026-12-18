@@ -9,7 +9,9 @@ const adminDialog = document.getElementById('admin-dialog');
 const swapDialog = document.getElementById('swap-dialog');
 const feedbackDialog = document.getElementById('feedback-dialog');
 const pageElement = document.getElementById('page');
+const inviteFromLink = (pageElement.getAttribute('data-invite') || '').trim(); // set by the server only for a well-formed code
 const helpDialog = document.getElementById('help-dialog');
+const rentDialog = document.getElementById('rent-dialog');
 const welcomeCard = document.getElementById('welcome-card');
 const memberDialog = document.getElementById('member-dialog');
 const profileButton = document.getElementById('profile-button');
@@ -29,8 +31,10 @@ const panels = {
 };
 const scrollElement = document.getElementById('scroll'); // the one region that scrolls; the header and the section bar stay put
 let currentSchedule = null;
+let telegramFlow = null; // { reconnect, link, busy, message, notice } while the Telegram step is on screen
 let viewer = null; // { roommate_id, name, role, must_change_password } as reported by the server
 let authBusy = false;
+let signOutState = null; // { token, status: 'pending' | 'done' | 'failed' } of the last sign-out, while the sign-in screen still reports it
 // Password recovery while signed out: { step: 'email' | 'code' | 'password', email, code, sentAt }. Memory only: the
 // code is never stored in the browser, and the flow is forgotten when it ends.
 let resetFlow = null;
@@ -143,12 +147,13 @@ function focusById(id) {
   if (element && element.focus) element.focus();
 }
 
-function showSignIn(message, username, notice) {
+function showSignIn(message, username, notice, retrySignOut) {
+  signOutState = null; // any other sign-in screen stops reporting the last sign-out
   authBusy = false;
   resetFlow = null;
   registerDraft = null;
   setSignedIn(false);
-  authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '', notice: notice || '' });
+  authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '', notice: notice || '', retry: retrySignOut === true });
   focusById(username ? 'sign-in-password' : 'sign-in-username');
 }
 
@@ -260,14 +265,15 @@ function completeReset() {
 function showRegister(message) {
   authBusy = false;
   setSignedIn(false);
-  authScreen.innerHTML = renderRegister(Object.assign({ message: message || '' }, registerDraft));
-  focusById('register-code');
+  const fromLink = inviteFromLink !== '' && registerDraft.code === inviteFromLink;
+  authScreen.innerHTML = renderRegister(Object.assign({ message: message || '', fromLink: fromLink }, registerDraft));
+  focusById(fromLink ? 'register-email' : 'register-code');
 }
 
 function startRegister() {
   if (authBusy) return;
   resetFlow = null;
-  registerDraft = { code: '', email: '', username: '' };
+  registerDraft = { code: inviteFromLink, email: '', username: '' };
   showRegister('');
 }
 
@@ -320,6 +326,7 @@ function resetSignedInState() {
   sessionEpoch++;
   currentSchedule = null;
   viewer = null;
+  telegramFlow = null;
   pendingClean = null;
   saving = false;
   notice = null;
@@ -376,7 +383,7 @@ function resetSignedInState() {
 }
 
 function closeDialogs() {
-  [dialogElement, vacationDialog, profileDialog, memberDialog, photoDialog, helpDialog].forEach(function (dialog) {
+  [dialogElement, vacationDialog, profileDialog, memberDialog, photoDialog, helpDialog, rentDialog].forEach(function (dialog) {
     if (dialog.open) dialog.close();
   });
   closeAdminDialog();
@@ -393,8 +400,164 @@ function endSession(code) {
   showSignIn(authMessage(code));
 }
 
+// ---------- connecting Telegram (until a private chat is verified; Help & Guide and Sign out stay reachable) ----------
+
+function telegramGated() {
+  return Boolean(viewer) && viewer.telegram_required === true && viewer.telegram_connected !== true;
+}
+
+function showTelegramGate() {
+  authBusy = false;
+  setSignedIn(false);
+  authScreen.innerHTML = renderTelegramGate(telegramFlow);
+}
+
+function openTelegramStep(reconnect) {
+  telegramFlow = { reconnect: reconnect === true, link: '', codeStep: false, busy: false, message: '', notice: '' };
+  closeDialogs();
+  showTelegramGate();
+}
+
+function telegramFailure(result) {
+  return withReference(authMessage(errorCodeOf(result) || 'REQUEST_FAILED'), result);
+}
+
+function startTelegram() {
+  const flow = telegramFlow;
+  if (!flow || flow.busy) return;
+  flow.busy = true;
+  flow.message = '';
+  flow.codeStep = false;
+  showTelegramGate();
+  const epoch = sessionEpoch;
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || telegramFlow !== flow || handleSessionRefusal(result)) return;
+      flow.busy = false;
+      if (result && result.ok === true && typeof result.link === 'string') flow.link = result.link;
+      else flow.message = telegramFailure(result);
+      showTelegramGate();
+    })
+    .withFailureHandler(function () {
+      if (epoch !== sessionEpoch || telegramFlow !== flow) return;
+      flow.busy = false;
+      flow.message = authMessage('REQUEST_FAILED');
+      showTelegramGate();
+    })
+    .startTelegramPairing({ token: sessionToken() });
+}
+
+/** `silent` is the check made when the person comes back to this tab: it says nothing unless it connected. */
+function checkTelegram(silent) {
+  const flow = telegramFlow;
+  if (!flow || flow.busy || !flow.link || flow.codeStep) return;
+  flow.busy = true;
+  flow.message = '';
+  flow.notice = '';
+  if (!silent) showTelegramGate();
+  const epoch = sessionEpoch;
+  const settle = function (message, notice) {
+    flow.busy = false;
+    flow.message = silent ? '' : message || '';
+    flow.notice = silent ? '' : notice || '';
+    showTelegramGate();
+  };
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || telegramFlow !== flow) return;
+      if (handleSessionRefusal(result)) return;
+      const status = result && result.ok === true ? result.status : '';
+      if (status === 'connected') {
+        telegramFlow = null;
+        viewer = Object.assign({}, viewer, { telegram_connected: true });
+        enterApp();
+      } else if (status === 'code') {
+        flow.codeStep = true;
+        flow.busy = false;
+        flow.message = '';
+        flow.notice = 'The bot sent you a code. Enter it below.';
+        showTelegramGate();
+        focusById('telegram-code');
+      } else if (status === 'waiting') {
+        settle('', 'Not connected yet. Open Telegram, press Start, then come back.');
+      } else if (status === 'expired' || status === 'none') {
+        flow.link = '';
+        settle('That link has expired. Get a new one.');
+      } else {
+        settle(telegramFailure(result));
+      }
+    })
+    .withFailureHandler(function () {
+      if (epoch === sessionEpoch && telegramFlow === flow) settle(authMessage('REQUEST_FAILED'));
+    })
+    .checkTelegramPairing({ token: sessionToken() });
+}
+
+/** The code the bot sent to the chat that pressed Start; a wrong one can be retyped, an old one needs a new link. */
+function confirmTelegram() {
+  const flow = telegramFlow;
+  if (!flow || flow.busy || !flow.codeStep) return;
+  const input = document.getElementById('telegram-code');
+  const code = input ? String(input.value || '').trim() : '';
+  if (!/^[0-9]{6}$/.test(code)) {
+    flow.message = 'Type the six digits from the bot.';
+    showTelegramGate();
+    focusById('telegram-code');
+    return;
+  }
+  flow.busy = true;
+  flow.message = '';
+  flow.notice = '';
+  showTelegramGate();
+  const epoch = sessionEpoch;
+  const settle = function (message, restart) {
+    flow.busy = false;
+    flow.message = message;
+    if (restart) {
+      flow.link = '';
+      flow.codeStep = false;
+    }
+    showTelegramGate();
+    if (!restart) focusById('telegram-code');
+  };
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch || telegramFlow !== flow || handleSessionRefusal(result)) return;
+      if (result && result.ok === true && result.status === 'connected') {
+        telegramFlow = null;
+        viewer = Object.assign({}, viewer, { telegram_connected: true });
+        enterApp();
+        return;
+      }
+      settle(telegramFailure(result), errorCodeOf(result) !== 'TELEGRAM_CODE_INVALID');
+    })
+    .withFailureHandler(function () {
+      if (epoch === sessionEpoch && telegramFlow === flow) settle(authMessage('REQUEST_FAILED'), false);
+    })
+    .confirmTelegramPairing({ token: sessionToken(), code: code });
+}
+
+function openTelegramLink() {
+  if (telegramFlow && telegramFlow.link && TELEGRAM_LINK_PATTERN.test(telegramFlow.link)) window.open(telegramFlow.link, '_blank', 'noopener,noreferrer');
+}
+
+function cancelTelegram() {
+  if (telegramFlow && telegramFlow.busy) return;
+  telegramFlow = null;
+  enterApp();
+}
+
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) checkTelegram(true);
+});
+
 function enterApp() {
   sessionEpoch++;
+  if (telegramFlow === null && telegramGated()) openTelegramStep(false);
+  if (telegramFlow !== null) {
+    showTelegramGate();
+    return;
+  }
   setSignedIn(true);
   authScreen.innerHTML = '';
   selectTab('schedule');
@@ -467,13 +630,43 @@ function changePassword() {
     .changePassword({ token: sessionToken(), current_password: current, new_password: next });
 }
 
-/** Signs out here at once; the server also ends this roommate's other sessions. */
+/**
+ * Signs out here at once and says only that. The server's answer then says whether every session really ended; if it
+ * did not, the sign-in screen offers to try again with the same token (ending a session twice is harmless).
+ */
 function signOut() {
   const token = sessionToken();
   clearSession();
   resetSignedInState();
-  showSignIn(authMessage('SIGNED_OUT'));
-  if (token) google.script.run.withSuccessHandler(function () {}).withFailureHandler(function () {}).signOut({ token: token });
+  showSignIn('', '', authMessage('SIGNED_OUT_HERE'));
+  if (!token) return;
+  signOutState = { token: token, status: 'pending' };
+  endServerSession(signOutState);
+}
+
+function endServerSession(attempt) {
+  attempt.status = 'pending';
+  // 'done': the server ended every session. 'dead': it no longer knew this token, so nothing was revoked by this call
+  // and nothing can be retried. 'failed': no answer that settles it; a retry is offered.
+  const settle = function (outcome) {
+    attempt.status = outcome;
+    if (outcome !== 'failed') attempt.token = '';
+    if (signOutState !== attempt) return; // another screen has replaced the sign-in screen since
+    showSignIn(outcome === 'failed' ? authMessage('SIGNED_OUT_UNCONFIRMED') : '', '', authMessage(outcome === 'done' ? 'SIGNED_OUT' : 'SIGNED_OUT_HERE'), outcome === 'failed');
+    signOutState = attempt;
+  };
+  google.script.run
+    .withSuccessHandler(function (result) {
+      settle(Boolean(result) && result.ok === true ? 'done' : errorCodeOf(result) === 'UNAUTHENTICATED' ? 'dead' : 'failed');
+    })
+    .withFailureHandler(function () {
+      settle('failed');
+    })
+    .signOut({ token: attempt.token });
+}
+
+function retrySignOut() {
+  if (signOutState && signOutState.token && signOutState.status === 'failed') endServerSession(signOutState);
 }
 
 function togglePassword(button) {
@@ -498,6 +691,10 @@ function showResult(result, quiet) {
   if (handleSessionRefusal(result)) return;
   if (result && result.viewer && typeof result.viewer.roommate_id === 'string') {
     viewer = result.viewer;
+    if (telegramFlow === null && telegramGated()) {
+      openTelegramStep(false); // a session restored from storage learns here that Telegram is still missing
+      return;
+    }
     syncWelcome();
   }
   // The schedule brings the vacation list on the first load, so Who's away needs no second request.
@@ -1325,6 +1522,7 @@ if (window.visualViewport && window.visualViewport.addEventListener) {
 function newRentState() {
   return {
     status: 'idle', payments: [], isCollector: false, section: 'mine', month: null, loadedAt: 0,
+    overview: null, detailsOpen: false, formOpen: false, paidFull: false, dialogKey: '',
     amount: '', comment: '', submission: null, uncertain: false, sending: false, busyId: '', notice: null, error: '',
     statusData: null, statusDraft: null, statusSaving: false, statusNotice: null,
   };
@@ -1396,6 +1594,9 @@ function rentView() {
     statusSaving: rent.statusSaving,
     statusNotice: rent.statusNotice,
     payments: rent.payments,
+    overview: rent.overview && rent.overview.month === month ? rent.overview : null,
+    detailsOpen: rent.detailsOpen,
+    paidFull: rent.paidFull,
     amount: rent.amount,
     comment: rent.comment,
     sending: rent.sending,
@@ -1409,7 +1610,49 @@ function rentView() {
 function renderRent(focusId) {
   const active = document.activeElement && document.activeElement.id;
   panels.rent.innerHTML = renderRentPanel(rentView());
+  syncRentDialog();
   focusById(focusId || active);
+}
+
+/** The report dialog is redrawn only when what it shows changes, so typing in it is never interrupted. */
+function syncRentDialog() {
+  if (!rent.formOpen || rent.status !== 'ready') {
+    rent.dialogKey = '';
+    if (rentDialog.open) rentDialog.close();
+    return;
+  }
+  const view = rentView();
+  const key = [view.month, view.sending, view.error].join('|');
+  if (key !== rent.dialogKey) {
+    rent.dialogKey = key;
+    rentDialog.innerHTML = renderRentForm(view);
+  }
+  if (!rentDialog.open) rentDialog.showModal();
+}
+
+function openRentForm() {
+  if (rent.status !== 'ready' || rent.sending) return;
+  rent.formOpen = true;
+  rent.error = '';
+  rent.notice = null;
+  renderRent('rent-amount');
+}
+
+function closeRentForm() {
+  if (rent.sending) return;
+  rent.formOpen = false;
+  rent.error = '';
+  renderRent('rent-report-open');
+}
+
+/** A status result goes where it can be seen: in the status card when the details are open, else with the overview. */
+function rentStatusNotice(notice) {
+  if (rent.detailsOpen) {
+    rent.statusNotice = notice;
+  } else {
+    rent.statusNotice = null;
+    rent.notice = notice;
+  }
 }
 
 function findRent(paymentId) {
@@ -1458,7 +1701,10 @@ function loadRent(withStatus) {
       rent.loadedAt = Date.now();
       if (asked && rent.status === 'ready') settleRentSubmission(asked, result.submission);
       renderRent();
-      if (withStatus && rent.status === 'ready') loadRentStatus();
+      if (withStatus && rent.status === 'ready') {
+        loadRentOverview();
+        loadRentStatus();
+      }
     })
     .withFailureHandler(function (error) {
       if (epoch !== sessionEpoch || requestId !== rentRequestId) return;
@@ -1469,6 +1715,32 @@ function loadRent(withStatus) {
     .listRentPayments(request);
 }
 
+
+let rentOverviewRequestId = 0;
+
+/** Who confirmed the month as paid (names only, for everyone). A refresh keeps the shown overview until the new one arrives. */
+function loadRentOverview() {
+  const month = rent.month || currentRentMonth(Date.now());
+  if (!rent.overview || rent.overview.month !== month || rent.overview.status !== 'ready') rent.overview = { month: month, status: 'loading', members: [], dueDay: null };
+  renderRent();
+  const epoch = sessionEpoch;
+  const requestId = ++rentOverviewRequestId;
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (result && Array.isArray(result.members)) result.members.forEach(function (member) { restoreNulls(member, ['name', 'avatar']); });
+      if (epoch !== sessionEpoch || requestId !== rentOverviewRequestId || handleSessionRefusal(result)) return;
+      rent.overview = isValidRentOverview(result, month)
+        ? { month: month, status: 'ready', members: result.members, dueDay: result.due_day || null }
+        : { month: month, status: 'error', members: [], dueDay: null };
+      renderRent();
+    })
+    .withFailureHandler(function () {
+      if (epoch !== sessionEpoch || requestId !== rentOverviewRequestId) return;
+      if (rent.overview.status !== 'ready') rent.overview = { month: month, status: 'network', members: [], dueDay: null };
+      renderRent();
+    })
+    .getRentOverview({ token: sessionToken(), month: month });
+}
 
 let rentStatusRequestId = 0; // an older answer never replaces a newer one
 
@@ -1514,7 +1786,7 @@ function runRentStatus(request, successText, focusId) {
     if (epoch !== sessionEpoch) return;
     rent.statusSaving = false;
     if (rent.statusDraft) rent.statusDraft.error = text;
-    else rent.statusNotice = { kind: 'error', text: text };
+    else rentStatusNotice({ kind: 'error', text: text });
     renderRent(focusId);
     if (reload) loadRentStatus();
   };
@@ -1529,8 +1801,9 @@ function runRentStatus(request, successText, focusId) {
             return item.is_yours ? result.rent_status : item;
           });
         }
-        rent.statusNotice = { kind: 'success', text: successText };
+        rentStatusNotice({ kind: 'success', text: successText });
         renderRent(focusId);
+        loadRentOverview(); // "Paid" depends on this status
         return;
       }
       const code = errorCodeOf(result);
@@ -1610,10 +1883,15 @@ function sendRent() {
         rent.uncertain = false;
         rent.amount = '';
         rent.comment = '';
+        rent.formOpen = false;
+        const markPaid = rent.paidFull && result.duplicate !== true;
+        rent.paidFull = false;
         rent.notice = result.duplicate === true
           ? { kind: 'info', text: 'That payment was already sent a moment ago.' }
           : { kind: 'success', text: 'Payment reported. You can cancel it for 24 hours.' };
-        renderRent('rent-amount');
+        renderRent('rent-report-open');
+        // "Completes my rent" is its own explicit write: the month is paid only when the roommate said so.
+        if (markPaid) runRentStatus({ token: sessionToken(), month: result.payment.month, status: 'paid' }, 'Payment reported and your rent for the month is marked as paid.', 'rent-report-open');
         // A new payment was stored under the key, which ends it. A duplicate may be another payment from the last
         // minute, so the key ends only once the server says one under it is stored.
         if (result.duplicate === true) loadRent();
@@ -1671,6 +1949,7 @@ function moveRentMonth(step) {
   rent.statusDraft = null;
   rent.statusNotice = null;
   renderRent(step < 0 ? 'rent-prev' : 'rent-next');
+  loadRentOverview();
   loadRentStatus();
 }
 
@@ -1682,6 +1961,13 @@ panels.rent.addEventListener('click', function (event) {
   const ownStatus = ownRentStatus();
   if (action === 'retry-rent') {
     loadRent(true);
+  } else if (action === 'retry-rent-overview') {
+    loadRentOverview();
+  } else if (action === 'rent-report') {
+    openRentForm();
+  } else if (action === 'rent-details') {
+    rent.detailsOpen = !rent.detailsOpen;
+    renderRent('rent-details');
   } else if (action === 'retry-rent-status') {
     loadRentStatus();
   } else if (action === 'rent-status-open' && ownStatus && !rent.statusSaving) {
@@ -1725,19 +2011,41 @@ panels.rent.addEventListener('click', function (event) {
 
 panels.rent.addEventListener('submit', function (event) {
   if (event.preventDefault) event.preventDefault();
-  const form = event.target && event.target.getAttribute ? event.target : null;
-  if (form && form.getAttribute('data-form') === 'rent-status') saveRentStatus();
-  else sendRent();
+  saveRentStatus();
 });
 
-// The draft lives in memory only, so a redraw never costs what was typed.
+// The drafts live in memory only, so a redraw never costs what was typed.
 panels.rent.addEventListener('input', function (event) {
+  const target = event && event.target;
+  if (!target) return;
+  if (target.id === 'rent-status-comment' && rent.statusDraft) rent.statusDraft.comment = target.value;
+  else if (target.id === 'rent-status-date' && rent.statusDraft) rent.statusDraft.date = target.value;
+});
+
+rentDialog.addEventListener('submit', function (event) {
+  if (event.preventDefault) event.preventDefault();
+  sendRent();
+});
+
+rentDialog.addEventListener('input', function (event) {
   const target = event && event.target;
   if (!target) return;
   if (target.id === 'rent-amount') rent.amount = target.value;
   else if (target.id === 'rent-comment') rent.comment = target.value;
-  else if (target.id === 'rent-status-comment' && rent.statusDraft) rent.statusDraft.comment = target.value;
-  else if (target.id === 'rent-status-date' && rent.statusDraft) rent.statusDraft.date = target.value;
+});
+
+rentDialog.addEventListener('change', function (event) {
+  if (event.target && event.target.id === 'rent-paid-full') rent.paidFull = event.target.checked === true;
+});
+
+rentDialog.addEventListener('click', function (event) {
+  if (event.target === rentDialog || actionOf(event) === 'rent-report-close') closeRentForm(); // a tap outside, or Cancel
+});
+
+// Escape closes the form, but not while a payment is being sent.
+rentDialog.addEventListener('cancel', function (event) {
+  if (event.preventDefault) event.preventDefault();
+  closeRentForm();
 });
 
 // ---------- history (read-only) ----------
@@ -2461,6 +2769,11 @@ function askAdmin(kind, roommateId, role) {
     showAdminDialog(renderProvisionForm(account, pendingAdmin.draft, ''));
     return;
   }
+  if (kind === 'chat') {
+    pendingAdmin = { kind: 'chat', account: account, draft: { chat_id: '' } };
+    showAdminDialog(renderChatLinkForm(account, pendingAdmin.draft, ''));
+    return;
+  }
   pendingAdmin = { kind: kind === 'role' ? role : kind, account: account };
   showAdminDialog(renderAdminConfirm(pendingAdmin.kind, account, ''));
 }
@@ -2477,6 +2790,7 @@ function showAdminProblem(action, message) {
   pendingAdmin = action;
   if (action.kind === 'add') showAdminDialog(renderAddRoommateForm(action.draft, message));
   else if (action.kind === 'provision') showAdminDialog(renderProvisionForm(action.account, action.draft, message));
+  else if (action.kind === 'chat') showAdminDialog(renderChatLinkForm(action.account, action.draft, message));
   else showAdminDialog(renderAdminConfirm(action.kind, action.account, message));
 }
 
@@ -2505,7 +2819,7 @@ function runAdminCall(name, request, action, successText, busyText) {
       }
       if (result && result.ok === true && typeof result.invitation_code === 'string' && result.account) {
         pendingAdmin = { kind: 'shown', added: false };
-        showAdminDialog(renderInvitationCode(result.account, result.invitation_code, result.expires_at));
+        showAdminDialog(renderInvitationCode(result.account, result.invitation_code, result.expires_at, result.invitation_link));
         return;
       }
       closeAdminDialog();
@@ -2544,6 +2858,18 @@ function saveProvision() {
   }
   runAdminCall('adminProvisionAccount', { roommate_id: action.account.roommate_id, username: action.draft.username, role: action.draft.role },
     action, 'Account created for ' + action.account.name + '.', 'Creating the account. This takes a few seconds…');
+}
+
+function saveChatLink() {
+  if (!pendingAdmin || pendingAdmin.kind !== 'chat' || adminBusy) return;
+  const action = pendingAdmin;
+  action.draft = { chat_id: valueOf('admin-chat-id').trim() };
+  if (!/^[1-9][0-9]{0,14}$/.test(action.draft.chat_id)) {
+    showAdminProblem(action, adminMessage('TELEGRAM_CHAT_INVALID'));
+    return;
+  }
+  runAdminCall('adminLinkTelegramChat', { roommate_id: action.account.roommate_id, chat_id: action.draft.chat_id },
+    action, 'Telegram linked for ' + action.account.name + '.', 'Asking Telegram to confirm the chat…');
 }
 
 function confirmAdmin() {
@@ -2599,13 +2925,20 @@ authScreen.addEventListener('submit', function (event) {
   if (form === 'reset-code') verifyResetCode();
   if (form === 'reset-password') completeReset();
   if (form === 'register') register();
+  if (form === 'telegram-code') confirmTelegram();
 });
 
 authScreen.addEventListener('click', function (event) {
   const action = actionOf(event);
   if (action === 'toggle-password') togglePassword(carrier(event, '[data-action]'));
-  if (action === 'sign-out' && !authBusy) signOut();
+  if (action === 'sign-out' && !authBusy && !(telegramFlow && telegramFlow.busy)) signOut();
+  if (action === 'telegram-start') startTelegram();
+  if (action === 'telegram-open') openTelegramLink();
+  if (action === 'telegram-check') checkTelegram(false);
+  if (action === 'telegram-cancel') cancelTelegram();
+  if (action === 'open-help') openHelp();
   if (action === 'forgot-password') startReset();
+  if (action === 'retry-sign-out') retrySignOut();
   if (action === 'register') startRegister();
   if (action === 'reset-resend') requestReset(true);
   if (action === 'reset-back' && !authBusy) showSignIn('');
@@ -2757,6 +3090,7 @@ profileDialog.addEventListener('click', function (event) {
   const action = actionOf(event);
   if (action === 'close-profile') profileDialog.close();
   if (action === 'open-admin') openAdmin();
+  if (action === 'telegram-reconnect') openTelegramStep(true);
   if (action === 'open-help') openHelp();
   if (action === 'open-feedback') openFeedback();
   if (action === 'open-member') openMember(carrier(event, '[data-action]').getAttribute('data-roommate-id'));
@@ -2806,6 +3140,7 @@ panels.admin.addEventListener('click', function (event) {
   if (action === 'admin-provision') askAdmin('provision', roommateId);
   if (action === 'admin-reset') askAdmin('reset', roommateId);
   if (action === 'admin-invite') askAdmin('invite', roommateId);
+  if (action === 'admin-chat') askAdmin('chat', roommateId);
   if (action === 'admin-disable') askAdmin('disable', roommateId);
   if (action === 'admin-end-sessions') askAdmin('end', roommateId);
   if (action === 'admin-role') askAdmin('role', roommateId, source.getAttribute('data-role'));
@@ -2822,6 +3157,7 @@ adminDialog.addEventListener('click', function (event) {
   const action = actionOf(event);
   if (action === 'admin-save-add') saveAddRoommate();
   if (action === 'admin-save-provision') saveProvision();
+  if (action === 'admin-save-chat') saveChatLink();
   if (action === 'admin-confirm') confirmAdmin();
   if (action === 'admin-copy') copyTemporaryPassword();
   if (action === 'admin-done' || action === 'admin-close') finishAdminDialog();
@@ -2859,5 +3195,6 @@ showBetaNoticeOnce();
 bindThemeToggle(document.getElementById('theme-toggle'));
 // A stored session is tried straight away: the schedule answer says who is signed in, or sends the page to sign-in.
 if (readSession()) enterApp();
+else if (inviteFromLink) startRegister(); // a personal invitation link opens the sign-up form with its code filled in
 else showSignIn('');
 </script>

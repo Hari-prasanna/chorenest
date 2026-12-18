@@ -81,7 +81,7 @@ test('registering makes a ROOMMATE account, signs in, uses the code up and keeps
   const before = roommate(d.db, KIM);
   const result = register(d.at(later(5)), code, { username: '  KimMy ', email: ' Kim@Example.com ' });
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.deepEqual(result.viewer, { roommate_id: KIM, name: 'Kim Example', role: 'ROOMMATE', must_change_password: false });
+  assert.deepEqual(result.viewer, { roommate_id: KIM, name: 'Kim Example', role: 'ROOMMATE', must_change_password: false, telegram_required: false, telegram_connected: false });
   const after = roommate(d.db, KIM);
   assert.deepEqual([after.username, after.role, after.must_change_password, after.active, after.email, after.member_code], ['kimmy', 'ROOMMATE', false, true, before.email, before.member_code]);
   assert.match(after.password_hash, /^pbkdf2_sha256_pepper\$/);
@@ -221,4 +221,39 @@ test('the code, email and password never reach logs or monitoring', () => {
   register(projects[2], code);
   const text = JSON.stringify(projects.map((p) => [p.events, p.logs]));
   for (const secret of [code, KIM_EMAIL, 'sam@example.com', PASSWORD]) assert.ok(!text.includes(secret), 'leaked a secret value');
+});
+
+// ---------- personal links ----------
+
+test('the invitation carries a personal link with the code when APP_URL is set, and only the bare code otherwise', () => {
+  const d = deployment();
+  const without = invite(d.at());
+  assert.equal(without.invitation_link, null);
+  const project = loadProject({ properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: d.db.id, APP_URL: 'https://script.google.com/macros/s/AKfycbExample/exec' }, spreadsheets: [d.db], now: NOW, maintenance: false });
+  project.get('AUTH_SETTINGS').iterations = 10000;
+  const linked = call(project, 'adminCreateInvitation', { token: sessionToken(project, ALEX), roommate_id: KIM });
+  assert.equal(linked.invitation_link, `https://script.google.com/macros/s/AKfycbExample/exec?invite=${linked.invitation_code}`);
+  assert.notEqual(linked.invitation_code, without.invitation_code, 'a new invitation replaces the old one');
+  // The link opens the form with the code; it creates nothing and works once, like the bare code.
+  const code = new URL(linked.invitation_link).searchParams.get('invite');
+  failed(register(d.at(), code, { email: '' }), 'INVALID_REQUEST');
+  failed(register(d.at(), code, { email: 'someone.else@example.com' }), 'INVITATION_INVALID');
+  assert.equal(roommate(d.db, KIM).username, '');
+  assert.equal(register(d.at(), code).ok, true);
+  failed(register(d.at(), code, { username: 'second' }), 'INVITATION_INVALID');
+});
+
+test('the page gets an invite only when the link holds a well-formed code, and never anything else', () => {
+  const serve = (event) => {
+    const template = { evaluate: () => ({ setTitle: () => ({ addMetaTag: () => 'page' }) }) };
+    const project = loadProject({ properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID }, spreadsheets: [database()], maintenance: false });
+    project.get('globalThis').HtmlService = { createTemplateFromFile: () => template };
+    project.get('doGet_')(event);
+    return template.invite;
+  };
+  assert.equal(serve({ parameter: { invite: 'aCdEfGhJkMnPqRtU' } }), 'aCdEfGhJkMnPqRtU');
+  assert.equal(serve({ parameter: { invite: '  aCdEfGhJkMnPqRtU ' } }), 'aCdEfGhJkMnPqRtU');
+  for (const invite of ['', 'short', 'aCdEfGhJkMnPqRtU1', '"><script>alert(1)</script>', 'OOOOOOOOOOOOOOOO', ['aCdEfGhJkMnPqRtU']]) assert.equal(serve({ parameter: { invite } }), '', JSON.stringify(invite));
+  assert.equal(serve(undefined), '');
+  assert.equal(serve({}), '');
 });

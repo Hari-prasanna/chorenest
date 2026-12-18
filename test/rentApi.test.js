@@ -733,7 +733,7 @@ test('statuses, months, pause dates and comments are validated, and nothing is s
   const spreadsheet = database();
   const project = server(spreadsheet);
   const before = JSON.stringify(statusRows(spreadsheet));
-  for (const status of ['paid', '', 'RENT_HANDLED', 'update_needed ', 5, null]) failed(setStatus(project, KIM, { status }), status === 5 || status === null ? 'INVALID_REQUEST' : 'RENT_STATUS_INVALID');
+  for (const status of ['settled', '', 'RENT_HANDLED', 'update_needed ', 5, null]) failed(setStatus(project, KIM, { status }), status === 5 || status === null ? 'INVALID_REQUEST' : 'RENT_STATUS_INVALID');
   for (const month of ['2026-3', '2026-13', 'March', '2026-03-01', 202603]) failed(setStatus(project, KIM, { month }), month === 202603 ? 'INVALID_REQUEST' : 'RENT_MONTH_INVALID');
   failed(setStatus(project, KIM, { month: '2023-02' }), 'RENT_MONTH_INVALID');
   failed(setStatus(project, KIM, { month: '2027-04' }), 'RENT_MONTH_INVALID');
@@ -819,13 +819,13 @@ test('the storage layer refuses a status row that is malformed or moved to anoth
   const db = project.get('SheetDb');
   const before = JSON.stringify(statusRows(spreadsheet));
   const stamp = new Date(NOW);
-  for (const changes of [{ roommate_id: JO }, { month: PREFIX + '2026-03' }, { status: 'paid' }, { status: 'update_needed' }, { pause_until: 'soon' }, { comment: 'no prefix' }, { comment: '=SUM(A1)' }, { updated_at: 'yesterday' }, { updated_at: '' }]) {
+  for (const changes of [{ roommate_id: JO }, { month: PREFIX + '2026-03' }, { status: 'settled' }, { status: 'update_needed' }, { pause_until: 'soon' }, { comment: 'no prefix' }, { comment: '=SUM(A1)' }, { updated_at: 'yesterday' }, { updated_at: '' }]) {
     assert.throws(() => db.update(STATUS_SHEET, LATER, changes), /RENT_STATUS|must not start/, JSON.stringify(changes));
   }
   assert.equal(JSON.stringify(statusRows(spreadsheet)), before);
   assert.doesNotThrow(() => db.update(STATUS_SHEET, LATER, { status: 'rent_handled', pause_until: '', updated_at: stamp }));
   const good = { roommate_id: KIM, month: PREFIX + '2026-03', status: 'rent_handled', updated_at: stamp };
-  for (const [field, value] of [['status', 'paid'], ['month', '2026-03'], ['roommate_id', ''], ['pause_until', 'soon'], ['comment', 'x'], ['updated_at', 'x']]) {
+  for (const [field, value] of [['status', 'settled'], ['month', '2026-03'], ['roommate_id', ''], ['pause_until', 'soon'], ['comment', 'x'], ['updated_at', 'x']]) {
     assert.throws(() => db.insert(STATUS_SHEET, { ...good, [field]: value }), /RENT_STATUS|must not start|field/, `${field}=${value}`);
   }
   assert.throws(() => db.insert(STATUS_SHEET, { ...good, status: 'update_needed', pause_until: stamp }), /update_needed month has no pause date/);
@@ -838,4 +838,70 @@ test('before the migration the status calls answer with the setup message and wr
   failed(setStatus(project, KIM), 'DATABASE_NOT_SET_UP');
   failed(statuses(project, KIM), 'DATABASE_NOT_SET_UP');
   assert.equal(spreadsheet.getSheetByName(STATUS_SHEET), null);
+});
+
+// Monthly overview: who has confirmed the month, and only that
+
+const overview = (project, who, request = {}) => plain(project.get('getRentOverview')({ token: tokenOf(project, who), month: '2026-03', ...request }));
+
+test('the overview gives every member the active roommates’ names and whether each confirmed the month, and nothing private', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  pay(project, JO, { amount_cents: 20000, comment: 'private half' }); // a partial payment settles nothing
+  assert.equal(setStatus(project, SAM, { status: 'paid', comment: 'private note' }).ok, true);
+  assert.equal(setStatus(project, KIM, { status: 'later_arrangement', pause_until: '2026-03-20', comment: 'private reason' }).ok, true);
+  const seen = overview(project, JO);
+  assert.equal(seen.ok, true, JSON.stringify(seen));
+  assert.deepEqual([seen.is_collector, seen.month, seen.due_day], [false, '2026-03', null]);
+  const byName = Object.fromEntries(seen.members.map((m) => [m.name, m]));
+  assert.deepEqual(Object.keys(byName).sort(), FIXTURES.ROOMMATES.filter((r) => r.active).map((r) => r.name).sort());
+  assert.deepEqual([byName['Sam Example'].paid, byName['Jo Example'].paid, byName['Kim Example'].paid], [true, false, false]);
+  assert.equal(byName['Jo Example'].is_you, true);
+  for (const member of seen.members) assert.deepEqual(Object.keys(member).sort(), ['avatar', 'is_you', 'name', 'paid', 'roommate_id']);
+  const text = JSON.stringify(seen);
+  for (const secret of ['private', '20000', 'cents', 'later_arrangement', 'pause', '2026-03-20']) assert.ok(!text.includes(secret), secret);
+  // The same answer for a non-collecting admin, and for the collector: the amounts stay in the collector's own calls.
+  assert.deepEqual(overview(project, ALEX).members, seen.members.map((m) => ({ ...m, is_you: m.roommate_id === ALEX })));
+  assert.equal(overview(server(spreadsheet, { collector: null }), ALEX).is_collector, false);
+  assert.equal(overview(project, ALEX).is_collector, true);
+});
+
+test('only the collecting admin can read amounts, comments and payment history; a member and another admin cannot', () => {
+  const spreadsheet = database({ edit: makeAdmin(SAM) });
+  const project = server(spreadsheet);
+  pay(project, JO, { amount_cents: 12345, comment: 'for the collector' });
+  setStatus(project, JO, { status: 'landlord_direct', comment: 'status comment' });
+  assert.equal(list(project, ALEX).payments.some((p) => p.amount_cents === 12345 && p.comment === 'for the collector'), true);
+  const sharedStatuses = (who) => plain(project.get('listRentStatuses')({ token: tokenOf(project, who), month: '2026-03' })).statuses;
+  assert.equal(sharedStatuses(ALEX).some((s) => s.comment === 'status comment'), true);
+  for (const who of [SAM, KIM]) { // SAM is an admin but not the collector
+    assert.equal(list(project, who).payments.some((p) => p.payer.roommate_id === JO), false, who);
+    assert.deepEqual(sharedStatuses(who).map((s) => s.member.roommate_id), [who]);
+  }
+  assert.ok(!JSON.stringify(overview(project, SAM)).includes('12345'));
+});
+
+test('the due day comes from RENT_DUE_DAY and is only shown when it is a day from 1 to 28', () => {
+  const project = (value) => loadProject({ properties: { ENVIRONMENT: 'DEV', SPREADSHEET_ID: DEV_SPREADSHEET_ID, RENT_DUE_DAY: value }, spreadsheets: [database()], now: NOW, maintenance: false });
+  assert.equal(overview(project('5'), JO).due_day, 5);
+  for (const bad of ['0', '29', 'x', '', '2.5']) assert.equal(overview(project(bad), JO).due_day, null, bad);
+});
+
+test('the overview needs a month, refuses anything else in the request, and writes nothing', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const before = spreadsheet.snapshot();
+  failed(plain(project.get('getRentOverview')({ token: tokenOf(project, JO) })), 'INVALID_REQUEST');
+  failed(overview(project, JO, { roommate_id: SAM }), 'INVALID_REQUEST');
+  failed(overview(project, JO, { month: '2026-13' }), 'RENT_MONTH_INVALID');
+  assert.equal(spreadsheet.snapshot(), before);
+});
+
+test('a status is a month’s settlement only when the member says paid; setting it back reopens the month', () => {
+  const project = server(database());
+  assert.equal(setStatus(project, KIM, { status: 'paid' }).rent_status.status, 'paid');
+  assert.equal(overview(project, JO).members.find((m) => m.roommate_id === KIM).paid, true);
+  assert.equal(overview(project, JO, { month: '2026-04' }).members.find((m) => m.roommate_id === KIM).paid, false, 'each month starts on its own');
+  setStatus(project, KIM, { status: 'update_needed' });
+  assert.equal(overview(project, JO).members.find((m) => m.roommate_id === KIM).paid, false);
 });

@@ -3,7 +3,7 @@
 These notes describe the local [frontend](../src/frontend/) from source inspection. [Business rules](BUSINESS_RULES.md) govern behaviour.
 
 ## Logo
-The logo sits on a light plate (`--logo-plate`, white in Light and warm off-white in Dark), because its brown and orange disappear on the dark surfaces. The full logo heads the sign-in card only. The compact symbol replaces the old house tile in the header, at the same 32px size, beside the live "ChoreNest" text. No other screen carries it. On phones up to 760px tall the sign-in logo is smaller and the card tighter, so "Have an invitation?" stays on the first screen. Both images are inlined as WebP in [Brand.html](../src/frontend/Brand.html) because Apps Script has no static files; the README and favicon copies are in `docs/brand/`.
+The logo keeps its own colours with no plate behind it. Dark adds a soft light edge (`--logo-lift`) so the brown does not sink into the surface; Light adds nothing. The full logo heads the sign-in card only. The compact symbol replaces the old house tile in the header, at the same 32px size, beside the live "ChoreNest" text. No other screen carries it. On phones up to 760px tall the sign-in logo is smaller and the card tighter, so "Have an invitation?" stays on the first screen. Both images are inlined as WebP in [Brand.html](../src/frontend/Brand.html) because Apps Script has no static files; the README and favicon copies are in `docs/brand/`.
 
 ## Reading the schedule
 
