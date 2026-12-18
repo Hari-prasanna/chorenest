@@ -33,7 +33,7 @@ Changing `PASSWORD_PEPPER` invalidates every password, and changing `SESSION_SEC
 
 The cleaning reminders and the rent messages are private. Each goes to one person's chat with the bot, with an "Open ChoreNest" button. Nothing is sent to a group, and a person without a chat is not messaged.
 
-Use one bot per environment, made with @BotFather. Roommates connect themselves: after signing in they are asked to connect Telegram once, open the bot link and press Start, and the app saves their verified private chat. The app reads the bot's pending updates for this, so the bot must not have a webhook set (a webhook makes the connection step fail with a fixed message), and two environments must not share a bot.
+Use one bot per environment, made with @BotFather. Roommates connect themselves: after signing in they are asked to connect Telegram once, open the bot link and press Start, and the app saves their verified private chat. The app reads the bot's pending updates for this, so the bot must not have a webhook set (a webhook makes the connection step fail with a fixed message), and two environments must not share a bot. If no code arrives, open the admin health checks: the Telegram bot check compares `TELEGRAM_BOT_USERNAME` with the bot that owns the token and reports a webhook, reading only. The Apps Script execution log then shows, per check, how many updates Telegram returned and how many were `/start` commands (counts only). `TELEGRAM_DRY_RUN` never blocks the code: it covers reminders only.
 
 | Property | Purpose |
 |---|---|

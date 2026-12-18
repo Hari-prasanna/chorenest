@@ -41,7 +41,7 @@ Local config: `.clasp.dev.json` has a script ID and a deployment ID. `.clasp.pro
 
 ## Known issues and limits
 
-- Pairing: the link works once and for 15 minutes; a forwarded link only sends its code to the chat that pressed Start, so the roommate in the app cannot finish without it. `getUpdates` returns at most 100 pending updates, so a very busy bot could hide a Start. The connection check is not rate limited beyond the sign-in.
+- Pairing: the link works once and for 15 minutes; a forwarded link only sends its code to the chat that pressed Start, so the roommate in the app cannot finish without it. `getUpdates` returns at most 100 pending updates, so a very busy bot could hide a Start. The connection check is not rate limited beyond the sign-in. The step offers Open Telegram, a copyable `/start` command, Check connection and a new link. A DEV report of no code after pressing Start is not yet explained: the cause is open until the health check and the log counts from a live attempt are read.
 - The 60-day inactivity clock is per account, not per device: activity on one device keeps the others signed in.
 - Recovery rate limits per address and per household use the script cache, which can lose counts. The persistent 1-minute gap per account always holds. A reset request for a real account can answer slower than one for an unknown address. Recovery stays off until the owner accepts this. Admin reset remains available.
 - Reset email comes from the deploying Google account, which roommates will see. The consumer daily quota is 100 recipients, and a positive quota check does not prove delivery.

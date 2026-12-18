@@ -413,7 +413,7 @@ function showTelegramGate() {
 }
 
 function openTelegramStep(reconnect) {
-  telegramFlow = { reconnect: reconnect === true, link: '', codeStep: false, busy: false, message: '', notice: '' };
+  telegramFlow = { reconnect: reconnect === true, link: '', command: '', codeStep: false, busy: false, message: '', notice: '' };
   closeDialogs();
   showTelegramGate();
 }
@@ -427,6 +427,8 @@ function startTelegram() {
   if (!flow || flow.busy) return;
   flow.busy = true;
   flow.message = '';
+  flow.notice = '';
+  flow.command = '';
   flow.codeStep = false;
   showTelegramGate();
   const epoch = sessionEpoch;
@@ -479,10 +481,10 @@ function checkTelegram(silent) {
         showTelegramGate();
         focusById('telegram-code');
       } else if (status === 'waiting') {
-        settle('', 'Not connected yet. Open Telegram, press Start, then come back.');
+        settle('', 'Not connected yet. In Telegram, press Start (or send the copied command), then check again.');
       } else if (status === 'expired' || status === 'none') {
         flow.link = '';
-        settle('That link has expired. Get a new one.');
+        settle('That link has expired or was already used. Get a new link.');
       } else {
         settle(telegramFailure(result));
       }
@@ -535,6 +537,28 @@ function confirmTelegram() {
       if (epoch === sessionEpoch && telegramFlow === flow) settle(authMessage('REQUEST_FAILED'), false);
     })
     .confirmTelegramPairing({ token: sessionToken(), code: code });
+}
+
+/** Copies "/start <token>" for people whose Telegram opens the bot without sending Start. Without clipboard access it is shown to select. */
+function copyTelegramCommand() {
+  const flow = telegramFlow;
+  const parts = flow ? telegramCommandOf(flow.link) : null;
+  if (!parts || flow.busy) return;
+  const done = function (copied) {
+    if (telegramFlow !== flow) return;
+    flow.command = copied ? '' : parts.command;
+    flow.notice = copied ? 'Copied. Send it to @' + parts.bot + ' in Telegram.' : '';
+    showTelegramGate();
+  };
+  try {
+    navigator.clipboard.writeText(parts.command).then(function () {
+      done(true);
+    }, function () {
+      done(false);
+    });
+  } catch (error) {
+    done(false);
+  }
 }
 
 function openTelegramLink() {
@@ -2934,6 +2958,7 @@ authScreen.addEventListener('click', function (event) {
   if (action === 'sign-out' && !authBusy && !(telegramFlow && telegramFlow.busy)) signOut();
   if (action === 'telegram-start') startTelegram();
   if (action === 'telegram-open') openTelegramLink();
+  if (action === 'telegram-copy') copyTelegramCommand();
   if (action === 'telegram-check') checkTelegram(false);
   if (action === 'telegram-cancel') cancelTelegram();
   if (action === 'open-help') openHelp();

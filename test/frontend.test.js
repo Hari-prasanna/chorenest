@@ -332,6 +332,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     setInterval: (callback, ms) => { timers.push({ id: ++timerId, callback, ms }); return timerId; },
     clearInterval: (id) => { const at = timers.findIndex((timer) => timer.id === id); if (at !== -1) timers.splice(at, 1); },
     google: { script: { run } },
+    navigator: {},
     Blob: class { constructor(parts, options) { this.text = parts.join(''); this.type = options.type; } },
     URL: {
       createObjectURL: (blob) => {
@@ -366,6 +367,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   vm.runInContext(scriptOf('App.html'), context);
 
   return {
+    setClipboard: (writeText) => { context.navigator = { clipboard: { writeText } }; },
     app,
     awaySlot,
     whoText,
@@ -1138,7 +1140,7 @@ test('the only buttons are the known ones, and the only navigation is the four-s
     for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
       assert.match(
         button,
-        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|rent)"|id="profile-button"|class="button auth-submit" type="submit"|class="button" type="submit"|data-action="(rent-report|rent-report-close|rent-details|retry-rent-overview|dismiss-beta|close-profile|sign-out|telegram-start|telegram-open|telegram-check|retry-sign-out|telegram-cancel|telegram-reconnect|admin-chat|admin-save-chat|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-invite|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|register|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|retry-rent|retry-rent-status|rent-status-open|rent-status-cancel|rent-status-pick|rent-status-pause|rent-status-resume|rent-month-prev|rent-month-next|rent-section|rent-cancel|rent-ack-ask|rent-ack-back|rent-ack-confirm|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
+        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|rent)"|id="profile-button"|class="button auth-submit" type="submit"|class="button" type="submit"|data-action="(rent-report|rent-report-close|rent-details|retry-rent-overview|dismiss-beta|close-profile|sign-out|telegram-start|telegram-open|telegram-check|telegram-copy|retry-sign-out|telegram-cancel|telegram-reconnect|admin-chat|admin-save-chat|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-invite|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|register|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|retry-rent|retry-rent-status|rent-status-open|rent-status-cancel|rent-status-pick|rent-status-pause|rent-status-resume|rent-month-prev|rent-month-next|rent-section|rent-cancel|rent-ack-ask|rent-ack-back|rent-ack-confirm|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
         `${file}: ${button}`
       );
     }
@@ -5369,12 +5371,13 @@ test('until Telegram is connected the app stays closed, with install help, Help 
   assert.deepEqual(page.calls, ['signIn', 'startTelegramPairing']);
   assert.deepEqual(page.callArguments[1], [{ token: 'token-new' }], 'only the session token goes up');
   page.succeed({ ok: true, link: 'https://t.me/chorenest_dev_bot?start=ABCDEFGH23456789', expires_at: '2099-01-01T00:00:00.000Z' });
-  assert.match(page.authScreen.innerHTML, /data-action="telegram-open"[^>]*>Open Telegram<[^]*data-action="telegram-check"[^>]*>I pressed Start</);
+  assert.match(page.authScreen.innerHTML, /data-action="telegram-open"[^>]*>Open Telegram<[^]*data-action="telegram-check"[^>]*>Check connection</);
+  assert.match(page.authScreen.innerHTML, /data-action="telegram-copy"[^>]*>Copy \/start command<[^]*data-action="telegram-start"[^>]*>Get a new link</, 'a copyable command and a fresh link are always offered');
   assert.doesNotMatch(page.authScreen.innerHTML, /ABCDEFGH23456789/, 'the token is only used when the link opens');
   page.authClick('telegram-check');
   assert.equal(page.calls[2], 'checkTelegramPairing');
   page.succeed({ ok: true, status: 'waiting' });
-  assert.match(textOf(page.authScreen.innerHTML), /Not connected yet\. Open Telegram, press Start, then come back\./);
+  assert.match(textOf(page.authScreen.innerHTML), /Not connected yet\. In Telegram, press Start \(or send the copied command\), then check again\./);
   assert.equal(page.signedIn(), false);
   page.authClick('telegram-check');
   page.succeed({ ok: true, status: 'code' });
@@ -5431,8 +5434,27 @@ test('an expired link asks for a new one, an unusable link is never opened, and 
   page.succeed({ ok: true, link: 'https://t.me/chorenest_dev_bot?start=ABCDEFGH23456789' });
   page.authClick('telegram-check');
   page.succeed({ ok: true, status: 'expired' });
-  assert.match(textOf(page.authScreen.innerHTML), /That link has expired\. Get a new one\./);
+  assert.match(textOf(page.authScreen.innerHTML), /That link has expired or was already used\. Get a new link\./);
   assert.match(page.authScreen.innerHTML, /data-action="telegram-start"/);
+});
+
+test('the /start command is copied, or shown to select when copying is refused, and never for an unusable link', async () => {
+  const page = signInWith(viewerOf('Jijo', NO_TELEGRAM));
+  page.authClick('telegram-start');
+  page.succeed({ ok: true, link: 'https://t.me/chorenest_dev_bot?start=ABCDEFGH23456789' });
+  assert.doesNotMatch(page.authScreen.innerHTML, /telegram-command/, 'the token is not on screen until it has to be');
+  page.setClipboard(() => Promise.reject(new Error('no')));
+  page.authClick('telegram-copy');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(textOf(page.authScreen.innerHTML), /Copying isn’t allowed here\. Send this to @chorenest_dev_bot: \/start ABCDEFGH23456789/);
+  page.setClipboard(() => Promise.resolve());
+  page.authClick('telegram-copy');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(textOf(page.authScreen.innerHTML), /Copied\. Send it to @chorenest_dev_bot in Telegram\./);
+  assert.doesNotMatch(page.authScreen.innerHTML, /telegram-command/);
+  page.authClick('telegram-start');
+  page.succeed({ ok: true, link: 'https://t.me/chorenest_dev_bot?start=ZYXWVUTS23456789' });
+  assert.doesNotMatch(page.authScreen.innerHTML, /ABCDEFGH23456789/, 'a new link drops the old command');
 });
 
 test('a session restored from storage reaches the same step, and a connected or unconfigured household goes straight in', () => {

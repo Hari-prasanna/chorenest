@@ -160,6 +160,10 @@ function readTelegramUpdates_(token) {
   return body.result;
 }
 
+function isStartUpdate_(update) {
+  return Boolean(update && update.message) && typeof update.message.text === 'string' && update.message.text.indexOf('/start') === 0;
+}
+
 /** The private chat of the newest "/start <token>" whose token matches `row`, or null. */
 function matchingPairingChat_(updates, row) {
   const expires = resetSeconds_(row.expires_at);
@@ -167,7 +171,7 @@ function matchingPairingChat_(updates, row) {
     const message = update && update.message;
     if (!message || !message.chat || !message.from || message.chat.type !== 'private' || typeof message.text !== 'string') return false;
     if (!Number.isSafeInteger(message.chat.id) || message.chat.id <= 0 || message.chat.id !== message.from.id || message.from.is_bot === true) return false;
-    const found = TELEGRAM_START_PATTERN.exec(message.text);
+    const found = TELEGRAM_START_PATTERN.exec(message.text.trim()); // a pasted command often carries a trailing space or line break
     return found !== null && constantTimeEqual_(telegramPairingHash_(row.roommate_id, expires, found[1]), row.token_hash);
   });
   return matches.length ? matches[matches.length - 1].message.chat.id : null;
@@ -195,7 +199,10 @@ function checkTelegramPairing_(request) {
       return { ok: true, status: state === 'none' && session.telegramConnected ? 'connected' : state };
     }
 
-    const chatId = matchingPairingChat_(readTelegramUpdates_(config.token), row); // slow: outside the lock
+    const updates = readTelegramUpdates_(config.token); // slow: outside the lock
+    const chatId = matchingPairingChat_(updates, row);
+    // Counts only, so the log shows whether Telegram returned nothing (a second reader, the wrong bot) or Starts that do not match.
+    console.log('Telegram pairing check: ' + updates.length + ' pending updates, ' + updates.filter(isStartUpdate_).length + ' start commands, ' + (chatId === null ? 'no match' : 'match') + '.');
     if (chatId === null) return { ok: true, status: 'waiting' };
 
     const code = generateResetCode_();
@@ -230,6 +237,7 @@ function checkTelegramPairing_(request) {
       });
       throw appError_('TELEGRAM_UNAVAILABLE', 'Telegram did not take the code.');
     }
+    console.log('Telegram pairing code sent.');
     return { ok: true, status: 'code' };
   } catch (error) {
     return apiError_(error, 'INTERNAL_ERROR');

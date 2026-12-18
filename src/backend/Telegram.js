@@ -14,6 +14,9 @@
  *   TELEGRAM_DRY_RUN    "true" or "false". DEV defaults to dry-run (nothing is sent unless it is "false");
  *                       PROD sends unless it is "true".
  *
+ * TELEGRAM_DRY_RUN covers reminders and rent messages only. The pairing code (TelegramLink.js) is an authentication message the
+ * roommate asked for, so it is always sent.
+ *
  * A dry run builds the real message from the real rotation engine and returns it without any network call. Sending
  * never throws and never takes the script lock: a Telegram problem is reported as a short code and cannot affect
  * cleaning, vacations or swaps. Only fixed codes are logged.
@@ -35,10 +38,6 @@ function telegramDryRun_(environment, value) {
   return setting !== 'false';
 }
 
-/**
- * Reads and checks the configuration. Returns { dryRun, token, appUrl, missing }, where `missing` names the
- * properties that are absent or malformed (names only, never values).
- */
 /** True when this deployment's reminders are a dry run. An unreadable configuration is not known to be one: false. */
 function reminderDryRun_() {
   try {
@@ -48,6 +47,10 @@ function reminderDryRun_() {
   }
 }
 
+/**
+ * Reads and checks the configuration. Returns { dryRun, token, appUrl, missing }, where `missing` names the
+ * properties that are absent or malformed (names only, never values).
+ */
 function readTelegramConfig_() {
   const properties = PropertiesService.getScriptProperties();
   const read = function (key) {

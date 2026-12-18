@@ -272,6 +272,27 @@ test('health checks separate configuration, live services and the monitoring pip
   assert.ok(drive.calls.every((c) => c.method === 'get' || /GET/i.test(String(c.method || 'get'))), 'Drive is only read');
 });
 
+test('the Telegram health check also catches a wrong bot name and a webhook, and reads only', () => {
+  const run = (name, hook) => {
+    const urls = [];
+    const urlFetch = (url) => {
+      urls.push(url);
+      const body = url.includes('/getWebhookInfo') ? { ok: true, result: { url: hook } } : { ok: true, result: { username: 'secret_bot_name' } };
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(body) };
+    };
+    const { project } = app({ extra: { TELEGRAM_BOT_TOKEN: TELEGRAM_TOKEN, APP_URL: 'https://example.com/exec', TELEGRAM_BOT_USERNAME: name }, urlFetch });
+    const health = call(project, 'adminHealthCheck', admin(project));
+    assert.ok(urls.length > 0 && urls.every((u) => /\/(getMe|getWebhookInfo)$/.test(u)), 'nothing but read-only calls');
+    assert.ok(!JSON.stringify(health).includes('hook.example'), 'the webhook address is never shown');
+    const found = byId(health).telegram;
+    return [found.status, found.code || ''];
+  };
+  assert.deepEqual(run('secret_bot_name', ''), ['ok', '']);
+  assert.deepEqual(run('@Secret_Bot_Name', ''), ['ok', '']);
+  assert.deepEqual(run('other_bot', ''), ['fail', 'TELEGRAM_BOT_MISMATCH']);
+  assert.deepEqual(run('secret_bot_name', 'https://hook.example/x'), ['fail', 'TELEGRAM_WEBHOOK_SET']);
+});
+
 test('a configuration problem and a failing service are different things', () => {
   // Photos off, no Telegram, no trigger, a maintenance window left open: configuration warnings; Sheets still fine.
   const { project } = app({ extra: { MAINTENANCE_UNTIL: '2026-01-13T12:30:00.000Z' } });

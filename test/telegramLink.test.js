@@ -129,6 +129,23 @@ test('pressing Start sends a code to that chat; only entering it in the app link
   }
 });
 
+test('the code goes out while TELEGRAM_DRY_RUN is on, a pasted command with trailing whitespace still matches, and the log holds counts only', () => {
+  const d = deployment({ properties: { ...CONFIGURED, TELEGRAM_DRY_RUN: 'true' } });
+  const token = tokenOf(start(d.at()).link);
+  const stranger = { update_id: 2, message: { message_id: 2, text: 'hello', chat: { id: 5550002, type: 'private' }, from: { id: 5550002, is_bot: false } } };
+  d.fake.updates = [startMessage('wrongwrongwrong1'), stranger];
+  const first = d.at(minutes(1));
+  assert.equal(check(first).status, 'waiting');
+  assert.ok(first.logs.includes('Telegram pairing check: 2 pending updates, 1 start commands, no match.'), first.logs.join('|'));
+  d.fake.updates.push(startMessage(token + ' \n'));
+  const second = d.at(minutes(2));
+  assert.equal(check(second).status, 'code');
+  assert.equal(d.fake.sent.length, 1, 'dry run covers reminders only; the code the roommate asked for is sent');
+  const logged = first.logs.concat(second.logs).join('|');
+  assert.ok(logged.includes('Telegram pairing check: 3 pending updates, 2 start commands, match.') && logged.includes('Telegram pairing code sent.'), logged);
+  for (const secret of [token, TOKEN, '5550001', sentCode(d)]) assert.ok(!logged.includes(secret), 'no token, chat or code in the log');
+});
+
 test('a token binds to its roommate, its environment and its time: no one else can use it', () => {
   const d = deployment();
   const link = start(d.at(), SAM).link;

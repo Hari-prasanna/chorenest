@@ -2381,10 +2381,13 @@ test.describe('telegram step and invitation link', () => {
     await page.getByRole('button', { name: 'Get my connection link' }).click();
     await expect(page.getByRole('button', { name: 'Open Telegram' })).toBeVisible();
     expect((await calls(page, 'startTelegramPairing'))[0].args[0]).toEqual({ token: 'token-Jijo' });
-    await page.getByRole('button', { name: 'I pressed Start' }).click();
+    await page.getByRole('button', { name: 'Copy /start command' }).click();
+    await expect(page.getByText(/Copied\.|Copying isn’t allowed here/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Get a new link' })).toBeVisible();
+    await page.getByRole('button', { name: 'Check connection' }).click();
     await expect(page.getByText('Not connected yet')).toBeVisible();
     await page.evaluate(() => { window.__mock.telegramStatus = 'code'; });
-    await page.getByRole('button', { name: 'I pressed Start' }).click();
+    await page.getByRole('button', { name: 'Check connection' }).click();
     await expect(page.locator('#telegram-code')).toBeFocused();
     await expect(page.locator('#tabs')).toBeHidden();
     await page.locator('#telegram-code').fill('000000');

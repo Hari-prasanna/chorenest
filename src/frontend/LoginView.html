@@ -24,7 +24,7 @@ const AUTH_MESSAGES = {
   USERNAME_TAKEN: 'That username is already taken. Choose another one.',
   ACCOUNT_INVALID: 'Choose a username of 3–32 lower-case letters, digits, dots, dashes or underscores, starting with a letter.',
   TELEGRAM_NOT_CONFIGURED: 'Telegram isn’t set up for this app yet. Ask the app owner.',
-  TELEGRAM_UNAVAILABLE: 'We couldn’t reach Telegram. Try again in a moment.',
+  TELEGRAM_UNAVAILABLE: 'We couldn’t reach Telegram. Try again in a moment. If it keeps failing, get a new link.',
   TELEGRAM_CODE_INVALID: 'That code isn’t right. Check the message from the bot and try again.',
   TELEGRAM_CODE_EXPIRED: 'That code has expired or was used up. Start again to get a new one.',
   TELEGRAM_CHAT_IN_USE: 'That Telegram account is already connected to another roommate. Ask an admin for help.',
@@ -119,8 +119,15 @@ function registerProblem(draft, password, repeat) {
 
 const TELEGRAM_LINK_PATTERN = /^(https):\/\/t\.me\/[A-Za-z][A-Za-z0-9_]{3,31}\?start=[A-Za-z0-9_-]{8,64}$/;
 
+/** The bot name and the "/start <token>" message that does what the link does, for a valid link, else null. */
+function telegramCommandOf(link) {
+  if (!TELEGRAM_LINK_PATTERN.test(link)) return null;
+  const parts = link.split('t.me/')[1].split('?start=');
+  return { bot: parts[0], command: '/start ' + parts[1] };
+}
+
 /**
- * state: { reconnect, link, codeStep, busy, message, notice }. After Start, the bot sends a code to that chat and the person
+ * state: { reconnect, link, command, codeStep, busy, message, notice }. `command` is set only when copying failed. After Start, the bot sends a code to that chat and the person
  * types it here (codeStep). Shown instead of the app until a private chat is
  * verified. Help & Guide and Sign out stay available; nothing here asks for a phone number.
  */
@@ -128,17 +135,21 @@ function renderTelegramGate(state) {
   const view = state || {};
   const lock = disabledIf(view.busy);
   const hasLink = typeof view.link === 'string' && TELEGRAM_LINK_PATTERN.test(view.link);
+  const parts = hasLink ? telegramCommandOf(view.link) : null;
   const steps = '<ol class="telegram-steps">' +
-    '<li><strong>Install Telegram</strong> if you don’t have it. It is free, from your phone’s app store or on telegram.org. Sign up there first.</li>' +
-    '<li><strong>Open the ChoreNest bot</strong> with the button below and press <em>Start</em>.</li>' +
-    '<li><strong>Come back here</strong>, press “I pressed Start”, then type the six-digit code the bot sends you.</li></ol>';
+    '<li><strong>Install Telegram</strong> if you need it (app store or telegram.org), on your phone or computer.</li>' +
+    '<li><strong>Open the ChoreNest bot</strong> and press <em>Start</em>. If Start doesn’t register, copy the command and send it to the bot yourself.</li>' +
+    '<li><strong>Check connection</strong> here, then type the six-digit code the bot sends you.</li></ol>';
   const codeForm = '<form class="auth-form" data-form="telegram-code" novalidate><div class="field"><label for="telegram-code">Code from the bot</label>' +
     '<input class="text-input" id="telegram-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required' + lock + '></div>' +
     '<button class="button auth-submit" type="submit"' + lock + '>' + (view.busy ? 'Checking…' : 'Connect') + '</button></form>' +
-    '<p class="auth-help"><button class="link-button" type="button" data-action="telegram-start"' + lock + '>Start again with a new link</button></p>';
+    '<p class="auth-help"><button class="link-button" type="button" data-action="telegram-start"' + lock + '>Get a new link</button></p>';
   const main = view.codeStep === true ? codeForm : hasLink
     ? '<button class="button auth-submit" type="button" data-action="telegram-open"' + lock + '>Open Telegram</button>' +
-      '<button class="button button-quiet auth-submit" type="button" data-action="telegram-check"' + lock + '>' + (view.busy ? 'Checking…' : 'I pressed Start') + '</button>'
+      '<button class="button button-quiet auth-submit" type="button" data-action="telegram-check"' + lock + '>' + (view.busy ? 'Checking…' : 'Check connection') + '</button>' +
+      '<p class="auth-help"><button class="link-button" type="button" data-action="telegram-copy"' + lock + '>Copy /start command</button> · ' +
+      '<button class="link-button" type="button" data-action="telegram-start"' + lock + '>Get a new link</button></p>' +
+      (view.command && parts ? '<p class="field-hint">Copying isn’t allowed here. Send this to @' + escapeHtml(parts.bot) + ': <code class="telegram-command">' + escapeHtml(view.command) + '</code></p>' : '')
     : '<button class="button auth-submit" type="button" data-action="telegram-start"' + lock + '>' + (view.busy ? 'Preparing…' : 'Get my connection link') + '</button>';
   return '<section class="card auth-card" aria-labelledby="auth-title"' + (view.busy ? ' aria-busy="true"' : '') + '>' +
     '<div class="auth-head"><h2 id="auth-title">' + (view.reconnect ? 'Reconnect Telegram' : 'Connect Telegram') + '</h2>' +
