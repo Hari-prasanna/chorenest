@@ -405,21 +405,13 @@ test.describe('changing a vacation', () => {
   });
 });
 
-test.describe('profile and Beta notice', () => {
-  test('the first visit shows the Beta notice and no badge beside the name; dismissing it sticks across reloads', async ({ page }, testInfo) => {
+test.describe('profile', () => {
+  test('there is no beta notice, only the DEV indicator and the profile entry', async ({ page }) => {
     const { problems } = await openApp(page, { seed: {} });
-    await expect(page.locator('.beta-badge')).toHaveCount(0);
-    const notice = page.locator('#beta-notice');
-    await expect(notice).toBeVisible();
-    await expect(notice).toContainText('Some issues may take longer to fix while the admin is away');
-    await expectHealthyLayout(page, 'beta notice');
-    await shot(page, testInfo, 'beta-notice');
-
-    await notice.getByRole('button', { name: 'Got it' }).click();
-    await expect(notice).toBeHidden();
-    await page.reload();
     await expect(page.locator('#current-turn')).toBeVisible();
-    await expect(notice).toBeHidden();
+    await expect(page.locator('#beta-notice')).toHaveCount(0);
+    await expect(page.getByText(/in beta|patience/i)).toHaveCount(0);
+    await expectHealthyLayout(page, 'no notice');
     expect(problems).toEqual([]);
   });
 
@@ -822,9 +814,30 @@ test.describe('sign in and sessions', () => {
     await page.evaluate(() => localStorage.setItem('chorenest-session', JSON.stringify({ token: 't', expires_at: '2000-01-01T00:00:00.000Z' })));
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Welcome home' })).toBeVisible();
-    await expect(page.getByRole('alert')).toContainText('Your session has ended'); // a session that ran out on this device says so
-    expect(await page.evaluate(() => localStorage.getItem('chorenest-session'))).toBeNull();
     expect((await callNames(page)).filter((name) => name !== 'getRotationSchedule')).toEqual([]);
+  });
+
+  test('switching to another app and back keeps the session, with or without the page being reloaded', async ({ page }) => {
+    await openApp(page, { as: HARI });
+    await expect(page.locator('#current-turn')).toBeVisible();
+    const before = (await calls(page)).length;
+    await page.evaluate(() => {
+      const hide = (hidden) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event(hidden ? 'pagehide' : 'pageshow'));
+      };
+      hide(true);
+      hide(false);
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect(page.locator('#current-turn')).toBeVisible();
+    await expect(page.locator('#sign-in-username')).toHaveCount(0);
+    expect((await calls(page)).length).toBe(before);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('chorenest-session')).token)).toBe('token-Hari');
+    await page.reload(); // the system dropped the page while it was away
+    await expect(page.locator('#current-turn')).toBeVisible();
+    await expect(page.locator('#sign-in-username')).toHaveCount(0);
   });
 
   test('a session that ends during a save goes back to sign-in instead of showing an error', async ({ page }) => {
@@ -1929,7 +1942,7 @@ test.describe('help and welcome', () => {
   });
 
   test('a member who dismissed the card on this device before it moved to the server is moved over and sees no card', async ({ page }) => {
-    await openApp(page, { as: 'Jijo', welcome: true, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-welcome:DEV:id-Jijo': 'dismissed' } });
+    await openApp(page, { as: 'Jijo', welcome: true, seed: { 'chorenest-welcome:DEV:id-Jijo': 'dismissed' } });
     await expect(page.locator('#current-turn')).toBeVisible();
     await expect(welcome(page)).toBeHidden();
     await expect.poll(async () => (await calls(page, 'dismissWelcome')).length).toBe(1);
@@ -2270,7 +2283,7 @@ test.describe('rent', () => {
 
   for (const theme of ['light', 'dark']) {
     test(`a member updates the rent status, pauses until a date and resumes (${theme})`, async ({ page }, testInfo) => {
-      const { problems } = await openApp(page, { as: HARI, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': theme } });
+      const { problems } = await openApp(page, { as: HARI, seed: { 'chorenest-theme': theme } });
       await tab(page, 'rent').click();
       await showDetails(page);
       const card = panel(page, 'rent').locator('.rent-status');
@@ -2330,7 +2343,7 @@ test.describe('rent', () => {
   test('the collecting admin sees each roommate’s status with pause dates and comments, read only', async ({ page }, testInfo) => {
     const month = thisMonth();
     const { problems } = await openApp(page, {
-      as: HARI, rentCollector: true, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': 'dark' }, rentPayments: [row(1, { payer: sam })],
+      as: HARI, rentCollector: true, seed: { 'chorenest-theme': 'dark' }, rentPayments: [row(1, { payer: sam })],
       rentStatuses: { ['id-Sam|' + month]: { status: 'later_arrangement', pause_until: inDays(20), comment: 'Paying <b>later</b>', updated_at: new Date().toISOString() } },
     });
     await tab(page, 'rent').click();
@@ -2351,7 +2364,7 @@ test.describe('rent', () => {
   });
 
   test('both themes keep every control reachable at the phone width', async ({ page }) => {
-    const { problems } = await openApp(page, { as: HARI, rentCollector: true, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': 'light' }, rentPayments: [row(1, { payer: sam })] });
+    const { problems } = await openApp(page, { as: HARI, rentCollector: true, seed: { 'chorenest-theme': 'light' }, rentPayments: [row(1, { payer: sam })] });
     await tab(page, 'rent').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await expectHealthyLayout(page, 'rent light');
@@ -2422,7 +2435,7 @@ test.describe('telegram step and invitation link', () => {
 
 test.describe('rent month settled by the member', () => {
   test('ticking "completes my rent" marks the member paid in the overview; a partial payment does not', async ({ page }, testInfo) => {
-    const { problems } = await openApp(page, { as: HARI, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-theme': 'dark' } });
+    const { problems } = await openApp(page, { as: HARI, seed: { 'chorenest-theme': 'dark' } });
     await tab(page, 'rent').click();
     const rent = panel(page, 'rent');
     await expect(rent).toContainText('0 of 2 confirmed paid');

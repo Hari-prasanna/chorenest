@@ -10,7 +10,7 @@ const SHOTS = path.join(__dirname, '..', 'results', 'screenshots');
  * `as` signs the page in as that roommate: a stored session, and the mocked server reports them as `viewer`.
  * The default is Jijo, who is not the current assignee; `as: null` starts signed out.
  */
-async function openApp(page, { seed = { 'chorenest-beta-notice': 'dismissed' }, query = '', as = 'Jijo', viewer, welcome = false, ...mock } = {}) {
+async function openApp(page, { seed = { 'chorenest-notice-card': 'dismissed' }, query = '', as = 'Jijo', viewer, welcome = false, ...mock } = {}) {
   if (as) seed = { 'chorenest-session': JSON.stringify({ token: `token-${as}`, expires_at: FAR_FUTURE }), ...seed };
   // The welcome card is for a first visit; most tests start as if the server already has it dismissed.
   mock.viewer = viewer || (as ? viewerOf(as, welcome ? { welcome_dismissed: false } : {}) : null);
@@ -52,7 +52,7 @@ async function expectHealthyLayout(page, label) {
       }
       return false;
     };
-    const clipped = Array.from(document.querySelectorAll('.top *, .tabs *, main *, .beta-notice *'))
+    const clipped = Array.from(document.querySelectorAll('.top *, .tabs *, main *, .notice-card *'))
       .filter((element) => visible(element) && element.getBoundingClientRect().right > viewport.width + 1 && !inScroller(element))
       .map((element) => element.className || element.tagName);
     const lastBlock = Array.from(document.querySelectorAll('main > div:not([hidden]) > *, main > div:not([hidden]) .layout > *')).filter(visible).pop();

@@ -63,3 +63,14 @@ test('an icon Apps Script refuses is logged and the page still loads', () => {
   assert.equal(result, output, 'the page is returned');
   assert.equal(icons.length, 1, 'the icon was tried once');
 });
+
+test('the brand icons are PNGs of the sizes the platforms ask for, made from the one symbol', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const sizes = { 'favicon.png': 64, 'apple-touch-icon.png': 180, 'icon-192.png': 192, 'icon-512.png': 512 };
+  for (const [name, size] of Object.entries(sizes)) {
+    const bytes = fs.readFileSync(path.join(__dirname, '..', 'docs', 'brand', name));
+    assert.equal(bytes.subarray(1, 4).toString(), 'PNG', name);
+    assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [size, size], name);
+  }
+});
