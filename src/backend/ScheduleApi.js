@@ -216,20 +216,6 @@ function turnToJson_(turn, names) {
   };
 }
 
-/**
- * TEMPORARY, DEV only (remove with frontend/Diagnostics.html): why a session was refused, from the fixed list in
- * unauthenticated_ ("expired", "inactive", "revoked", ...). Never set in PROD, never anything but that list.
- */
-function devRefusalReason_(error, code) {
-  try {
-    if (code !== 'UNAUTHENTICATED' || getEnvironment_() !== 'DEV') return '';
-    const reason = String((error && error.message) || '').replace(/^Session rejected: /, '').replace(/\.$/, '');
-    return /^[a-z ]{1,30}$/.test(reason.toLowerCase()) ? reason.toLowerCase() : 'other';
-  } catch (failure) {
-    return '';
-  }
-}
-
 /** An error response with a fixed public message. Unknown codes become the fallback code, so nothing leaks. */
 function apiError_(error, fallbackCode) {
   const known = Boolean(error) && Object.prototype.hasOwnProperty.call(PUBLIC_ERROR_MESSAGES, error.code);
@@ -245,7 +231,5 @@ function apiError_(error, fallbackCode) {
   // A server fault carries the request's reference, so a visitor can quote it and the log can be searched by it.
   const reference = monitorFaultReference_(code);
   if (reference) failure.error.request_id = reference;
-  const reason = devRefusalReason_(error, code);
-  if (reason) failure.error.reason = reason;
   return failure;
 }
