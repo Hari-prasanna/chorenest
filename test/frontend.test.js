@@ -18,18 +18,17 @@ const scriptOf = (file) => read(file).match(/<script>([\s\S]*)<\/script>/)[1];
 const SESSION_KEY = 'chorenest-session';
 const FAR_FUTURE = '2099-01-01T00:00:00.000Z';
 /** The signed-in roommate as the server reports it (Hari holds the ADMIN role in these tests). */
-const viewerOf = (name, extra = {}) => ({ roommate_id: `id-${name}`, name, role: name === 'Hari' ? 'ADMIN' : 'ROOMMATE', must_change_password: false, ...extra });
+const viewerOf = (name, extra = {}) => ({ roommate_id: `id-${name}`, name, role: name === 'Hari' ? 'ADMIN' : 'ROOMMATE', must_change_password: false, welcome_dismissed: true, ...extra });
 
 /**
  * Loads the real page scripts with a fake DOM. `as` signs the page in as that roommate: a stored session, and the
  * fake server adds them as `viewer` to good schedule answers. The default is Jijo, who is not the current assignee;
  * `as: null` starts signed out.
  */
-function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked = false, as = 'Jijo', welcome = false, environment = 'DEV', invite = '' } = {}) {
-  // A first-time member sees the welcome card; the other tests start as if it was dismissed.
-  if (as && !storageBlocked && !welcome) storage.set(`chorenest-welcome:${environment}:id-${as}`, 'dismissed');
+function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked = false, as = 'Jijo', welcome = false, environment = 'DEV', invite = '', tabStore = null } = {}) {
+  // A first-time member (welcome: true) sees the welcome card; the other tests start as if it was dismissed on the server.
   if (as && !storageBlocked && !storage.has(SESSION_KEY)) storage.set(SESSION_KEY, JSON.stringify({ token: `token-${as}`, expires_at: FAR_FUTURE }));
-  let viewer = as ? viewerOf(as) : null;
+  let viewer = as ? viewerOf(as, welcome ? { welcome_dismissed: false } : {}) : null;
   const element = () => ({
     innerHTML: '',
     attributes: {},
@@ -254,7 +253,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
       return this;
     },
   };
-  for (const name of ['getRotationSchedule', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut',
+  for (const name of ['getRotationSchedule', 'attachCleaningPhoto', 'getCleaningPhoto', 'deleteCleaningPhoto', 'requestPasswordReset', 'verifyPasswordReset', 'completePasswordReset', 'getLeaderboard', 'getMemberProfile', 'setMyAvatar', 'markCleaned', 'listVacations', 'saveVacation', 'cancelVacation', 'updateVacation', 'endVacation', 'signIn', 'changePassword', 'signOut', 'dismissWelcome',
     'confirmTelegramPairing', 'listCleaningHistory', 'exportCleaningHistory', 'listSwaps', 'requestSwap', 'acceptSwap', 'declineSwap', 'cancelSwap', 'adminListAccounts', 'adminAddRoommate', 'adminProvisionAccount', 'adminResetSignIn', 'adminDisableSignIn', 'adminEndSessions', 'adminChangeRole', 'adminMonitoringSummary', 'adminHealthCheck', 'submitFeedback', 'adminListFeedback', 'adminSetFeedbackStatus', 'listRentPayments', 'submitRentPayment', 'cancelRentPayment', 'listRentStatuses', 'setRentStatus', 'getRentOverview', 'startTelegramPairing', 'checkTelegramPairing', 'adminLinkTelegramChat', 'adminCreateInvitation']) {
     run[name] = function (...args) {
       calls.push(name);
@@ -324,6 +323,8 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     body: { appendChild() {}, removeChild() {} },
   };
   windowStub.localStorage = localStorage;
+  if (tabStore) windowStub.sessionStorage = { getItem: (key) => (tabStore.has(key) ? tabStore.get(key) : null), setItem: (key, value) => { tabStore.set(key, value); }, removeItem: (key) => { tabStore.delete(key); } };
+  const durable = { asked: 0 };
   windowStub.matchMedia = () => media;
   let timerId = 0;
   const context = vm.createContext({
@@ -332,7 +333,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     setInterval: (callback, ms) => { timers.push({ id: ++timerId, callback, ms }); return timerId; },
     clearInterval: (id) => { const at = timers.findIndex((timer) => timer.id === id); if (at !== -1) timers.splice(at, 1); },
     google: { script: { run } },
-    navigator: {},
+    navigator: { storage: { persist: () => { durable.asked++; return Promise.resolve(true); } } },
     Blob: class { constructor(parts, options) { this.text = parts.join(''); this.type = options.type; } },
     URL: {
       createObjectURL: (blob) => {
@@ -470,6 +471,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     calls,
     callArguments,
     storage,
+    durable,
     themeAtLoad,
     theme: () => root.attributes['data-theme'],
     pressed: () => Object.fromEntries(buttons.map((b) => [b.attributes['data-choice'], b.attributes['aria-pressed']])),
@@ -4527,27 +4529,82 @@ test('an admin who loses the role on the feedback list is sent back to the sched
   assert.deepEqual(page.shown(), ['schedule']);
 });
 
+// Session persistence
+
+const signedInPage = (extra = {}) => {
+  const page = loadFrontend({ as: null, ...extra });
+  page.authInputs['sign-in-username'].value = 'jijo';
+  page.authInputs['sign-in-password'].value = 'a long enough passphrase';
+  page.authSubmit('sign-in');
+  page.succeed({ ok: true, session: { token: 'token-kept', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo') });
+  return page;
+};
+
+test('closing and reopening the app keeps the person signed in and asks the browser to keep the storage', () => {
+  const first = signedInPage();
+  assert.equal(JSON.parse(first.storage.get(SESSION_KEY)).token, 'token-kept');
+  assert.equal(first.durable.asked, 1);
+  const reopened = loadFrontend({ as: null, storage: first.storage }); // the same storage, a new page
+  assert.deepEqual(reopened.callArguments[0], [{ token: 'token-kept' }], 'the stored session is used straight away');
+  assert.equal(reopened.authInputs['sign-in-username'].value, '', 'no sign-in form was needed');
+});
+
+test('with localStorage blocked, a refresh keeps the session from the tab copy and Sign out removes it', () => {
+  const tabStore = new Map();
+  const first = signedInPage({ storageBlocked: true, tabStore });
+  assert.equal(JSON.parse(tabStore.get(SESSION_KEY)).token, 'token-kept');
+  const refreshed = loadFrontend({ as: null, storageBlocked: true, tabStore });
+  assert.deepEqual(refreshed.callArguments[0], [{ token: 'token-kept' }]);
+  refreshed.succeed(schedule());
+  refreshed.profileClick('sign-out');
+  assert.equal(tabStore.has(SESSION_KEY), false);
+  assert.equal(first.storage.has(SESSION_KEY), false);
+});
+
+test('with no storage at all the session lasts for this visit and nothing throws', () => {
+  const page = signedInPage({ storageBlocked: true });
+  assert.equal(page.calls[page.calls.length - 1], 'getRotationSchedule');
+  assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-kept' }]);
+});
+
+test('a stored session that ran out says so once, is forgotten and no request is made', () => {
+  const storage = new Map([[SESSION_KEY, JSON.stringify({ token: 'old', expires_at: '2000-01-01T00:00:00.000Z' })]]);
+  const page = loadFrontend({ as: null, storage });
+  assert.deepEqual(page.calls, []);
+  assert.match(page.authScreen.innerHTML, /Your session has ended/);
+  assert.equal(storage.has(SESSION_KEY), false);
+  const again = loadFrontend({ as: null, storage });
+  assert.doesNotMatch(again.authScreen.innerHTML, /Your session has ended/);
+});
+
+test('a network failure never ends a stored session', () => {
+  const page = loadFrontend({ as: 'Jijo' });
+  page.fail();
+  assert.equal(JSON.parse(page.storage.get(SESSION_KEY)).token, 'token-Jijo');
+});
+
 // Help & Guide and the welcome card
 
-const welcomeKeyFor = (name, environment = 'DEV') => `chorenest-welcome:${environment}:id-${name}`;
+const legacyWelcomeKey = (name, environment = 'DEV') => `chorenest-welcome:${environment}:id-${name}`;
 const firstVisit = (as = 'Jijo', extra = {}) => {
   const page = loadFrontend({ as, welcome: true, ...extra });
   page.succeed(schedule());
   return page;
 };
+const dismissals = (page) => page.calls.filter((name) => name === 'dismissWelcome').length;
 
 test('the welcome card waits for the password change, names the features and where Help & Guide is', () => {
   const page = loadFrontend({ as: null });
   page.authInputs['sign-in-username'].value = 'jijo';
   page.authInputs['sign-in-password'].value = 'TempPassw0rdXyzK';
   page.authSubmit('sign-in');
-  page.succeed({ ok: true, session: { token: 'token-temp', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo', { must_change_password: true }) });
+  page.succeed({ ok: true, session: { token: 'token-temp', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo', { must_change_password: true, welcome_dismissed: false }) });
   assert.equal(page.welcomeCard.hidden, true, 'not while the password still has to change');
   page.authInputs['current-password'].value = 'TempPassw0rdXyzK';
   page.authInputs['new-password'].value = 'our cosy flat 2026';
   page.authInputs['repeat-password'].value = 'our cosy flat 2026';
   page.authSubmit('change-password');
-  page.succeed({ ok: true, session: { token: 'token-new', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo') });
+  page.succeed({ ok: true, session: { token: 'token-new', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo', { welcome_dismissed: false }) });
   assert.equal(page.welcomeCard.hidden, false);
   const text = textOf(page.welcomeCard.innerHTML);
   assert.match(text, /^Welcome to ChoreNest, Jijo\./);
@@ -4555,30 +4612,63 @@ test('the welcome card waits for the password change, names the features and whe
   assert.deepEqual(page.welcomeCard.innerHTML.match(/data-action="[^"]+"/g), ['data-action="welcome-help"', 'data-action="dismiss-welcome"']);
 });
 
-test('Got it dismisses the welcome card for that member and environment only', () => {
+test('the welcome card shows only while the server says it was not dismissed', () => {
+  assert.equal(firstVisit('Jijo').welcomeCard.hidden, false, 'a first visit');
+  const done = loadFrontend({ as: 'Jijo' });
+  done.succeed(schedule());
+  assert.equal(done.welcomeCard.hidden, true, 'dismissed on the server, whatever this device remembers');
+  // An answer without the field (or an older server) never shows the card.
+  const unknown = loadFrontend({ as: 'Jijo' });
+  const { welcome_dismissed, ...bare } = viewerOf('Jijo');
+  unknown.succeed({ ...schedule(), viewer: bare });
+  assert.equal(unknown.welcomeCard.hidden, true);
+  assert.equal(dismissals(done) + dismissals(unknown), 0);
+});
+
+test('Got it saves the dismissal on the server once and the card does not come back in this visit', () => {
   const page = firstVisit('Jijo');
-  assert.equal(page.welcomeCard.hidden, false);
   page.welcomeClick('dismiss-welcome');
   assert.equal(page.welcomeCard.hidden, true);
   assert.equal(page.welcomeCard.innerHTML, '');
-  assert.equal(page.storage.get(welcomeKeyFor('Jijo')), 'dismissed');
-  assert.deepEqual([...page.storage.keys()].filter((key) => key.startsWith('chorenest-welcome')), [welcomeKeyFor('Jijo')]);
-
-  const again = firstVisit('Jijo', { storage: page.storage });
-  assert.equal(again.welcomeCard.hidden, true, 'not shown again on a later visit');
-  const other = firstVisit('Arun', { storage: page.storage });
-  assert.equal(other.welcomeCard.hidden, false, 'another member on the same device sees it');
-  const prod = firstVisit('Jijo', { storage: page.storage, environment: 'PROD' });
-  assert.equal(prod.welcomeCard.hidden, false, 'another environment sees it');
+  assert.equal(dismissals(page), 1);
+  assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-Jijo' }]);
+  // A schedule answer that was already on its way still says "not dismissed": the card stays gone.
+  page.succeedCall(0, schedule());
+  assert.equal(page.welcomeCard.hidden, true);
+  assert.equal(dismissals(page), 1);
 });
 
-test('the welcome card is not on the sign-in screen, does not return after a refresh and goes on sign-out', () => {
-  assert.equal(loadFrontend({ as: null }).welcomeCard.hidden, true, 'nothing before sign-in');
+test('after a dismissal, a later visit on any device (no local trace) shows no card', () => {
+  const other = loadFrontend({ as: 'Jijo' }); // the server now reports welcome_dismissed: true
+  other.succeed(schedule());
+  assert.equal(other.welcomeCard.hidden, true);
+  assert.deepEqual([...other.storage.keys()].filter((key) => key.startsWith('chorenest-welcome')), []);
+});
 
-  const visit = firstVisit('Jijo');
-  visit.welcomeClick('dismiss-welcome');
-  visit.succeed(schedule());
-  assert.equal(visit.welcomeCard.hidden, true, 'a refresh does not bring it back');
+test('a member who dismissed the card here before it moved to the server is moved over, and sees no card', () => {
+  const storage = new Map([[legacyWelcomeKey('Jijo'), 'dismissed']]);
+  const page = firstVisit('Jijo', { storage });
+  assert.equal(page.welcomeCard.hidden, true);
+  assert.equal(dismissals(page), 1);
+  page.succeedCall(page.calls.indexOf('dismissWelcome'), { ok: true });
+  assert.equal(page.storage.has(legacyWelcomeKey('Jijo')), false, 'the old local flag is dropped once the server has it');
+  const another = firstVisit('Arun', { storage });
+  assert.equal(another.welcomeCard.hidden, false, 'another member on the same device still sees it');
+});
+
+test('a failed dismissal changes nothing on screen and an ended session goes to sign-in', () => {
+  const page = firstVisit('Jijo');
+  page.welcomeClick('dismiss-welcome');
+  page.fail();
+  assert.equal(page.welcomeCard.hidden, true);
+  const ended = firstVisit('Jijo');
+  ended.welcomeClick('dismiss-welcome');
+  ended.succeed({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'x' } });
+  assert.equal(ended.storage.has(SESSION_KEY), false);
+});
+
+test('the welcome card is not on the sign-in screen and goes on sign-out', () => {
+  assert.equal(loadFrontend({ as: null }).welcomeCard.hidden, true, 'nothing before sign-in');
   const out = firstVisit('Arun');
   out.profileClick('sign-out');
   assert.equal(out.welcomeCard.hidden, true);
@@ -4588,7 +4678,7 @@ test('Open Help & Guide from the welcome card dismisses it and opens the guide',
   const page = firstVisit('Jijo');
   page.welcomeClick('welcome-help');
   assert.equal(page.welcomeCard.hidden, true);
-  assert.equal(page.storage.get(welcomeKeyFor('Jijo')), 'dismissed');
+  assert.equal(dismissals(page), 1);
   assert.equal(page.helpDialog.open, true);
 });
 

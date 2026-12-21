@@ -116,7 +116,7 @@ const monitoringHealth = () => ({
 });
 
 /** The signed-in roommate as the server reports it. Hari holds the ADMIN role in these tests. */
-const viewerOf = (name, extra = {}) => ({ roommate_id: `id-${name}`, name, role: name === 'Hari' ? 'ADMIN' : 'ROOMMATE', must_change_password: false, ...extra });
+const viewerOf = (name, extra = {}) => ({ roommate_id: `id-${name}`, name, role: name === 'Hari' ? 'ADMIN' : 'ROOMMATE', must_change_password: false, welcome_dismissed: true, ...extra });
 const FAR_FUTURE = '2099-01-01T00:00:00.000Z';
 
 const vacations = () => ({
@@ -133,6 +133,8 @@ async function installMock(page, config = {}) {
   await page.addInitScript((settings) => {
     window.__mock = Object.assign({ delay: 0, scheduleResponses: [], vacationsResponse: null, cleanResponse: { ok: true }, responses: {}, avatars: {}, photos: {}, viewer: null, accounts: null, history: null, swaps: null, monitoring: null, health: null, feedback: [] }, settings);
     window.__calls = [];
+    const v = window.__mock.viewer;
+    if (v && localStorage.getItem('mock-server-welcome:' + v.roommate_id)) window.__mock.viewer = { ...v, welcome_dismissed: true };
     // `hold: true` parks every answer until the test calls window.__mock.release(), so loading states can be
     // asserted without racing a timer.
     const held = [];
@@ -176,7 +178,7 @@ async function installMock(page, config = {}) {
           if (name === 'signIn' || name === 'registerWithInvitation') {
             const username = String(args[0] && args[0].username);
             const display = username.charAt(0).toUpperCase() + username.slice(1);
-            window.__mock.viewer = { roommate_id: `id-${display}`, name: display, role: 'ROOMMATE', must_change_password: false };
+            window.__mock.viewer = { roommate_id: `id-${display}`, name: display, role: 'ROOMMATE', must_change_password: false, welcome_dismissed: false };
             return { ok: true, session: { token: `token-${username}`, expires_at: '2099-01-01T00:00:00.000Z' }, viewer: window.__mock.viewer };
           }
           if (name === 'getMemberProfile' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
@@ -229,6 +231,12 @@ async function installMock(page, config = {}) {
           }
           if (name === 'deleteCleaningPhoto' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
             delete window.__mock.photos[args[0].log_id];
+            return { ok: true };
+          }
+          // The server keeps the welcome dismissal with the account; this mock keeps it in its own key so a reload still finds it.
+          if (name === 'dismissWelcome' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {
+            window.__mock.viewer = { ...window.__mock.viewer, welcome_dismissed: true };
+            localStorage.setItem('mock-server-welcome:' + window.__mock.viewer.roommate_id, '1');
             return { ok: true };
           }
           if (name === 'setMyAvatar' && !Object.prototype.hasOwnProperty.call(window.__mock.responses, name)) {

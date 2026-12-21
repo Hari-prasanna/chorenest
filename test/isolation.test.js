@@ -52,7 +52,7 @@ test('the browser can call exactly the page and sign-in functions; maintenance l
   // Sign-in, password change and sign-out; then the schedule, cleaning and vacations, each behind a session.
   assert.deepEqual(browserCallable(files), [
     'acceptSwap', 'adminAddRoommate', 'adminChangeRole', 'adminCreateInvitation', 'adminDisableSignIn', 'adminEndSessions', 'adminHealthCheck', 'adminLinkTelegramChat', 'adminListAccounts', 'adminListFeedback', 'adminMonitoringSummary', 'adminProvisionAccount', 'adminResetSignIn', 'adminSetFeedbackStatus',
-    'attachCleaningPhoto', 'cancelRentPayment', 'cancelSwap', 'cancelVacation', 'changePassword', 'checkTelegramPairing', 'completePasswordReset', 'confirmTelegramPairing', 'declineSwap', 'deleteCleaningPhoto', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRentOverview', 'getRotationSchedule', 'listCleaningHistory', 'listRentPayments', 'listRentStatuses', 'listSwaps', 'listVacations',
+    'attachCleaningPhoto', 'cancelRentPayment', 'cancelSwap', 'cancelVacation', 'changePassword', 'checkTelegramPairing', 'completePasswordReset', 'confirmTelegramPairing', 'declineSwap', 'deleteCleaningPhoto', 'dismissWelcome', 'doGet', 'endVacation', 'exportCleaningHistory', 'getCleaningPhoto', 'getLeaderboard', 'getMemberProfile', 'getRentOverview', 'getRotationSchedule', 'listCleaningHistory', 'listRentPayments', 'listRentStatuses', 'listSwaps', 'listVacations',
     'markCleaned', 'registerWithInvitation', 'requestPasswordReset', 'requestSwap', 'runFridayReminder', 'runRentReminder', 'saveVacation', 'setMyAvatar', 'setRentStatus', 'signIn', 'signOut', 'startTelegramPairing', 'submitFeedback', 'submitRentPayment', 'updateVacation', 'verifyPasswordReset',
   ]);
   for (const file of backendFiles()) {
@@ -220,7 +220,7 @@ test('the schedule response contains only what the page needs', () => {
   const result = schedule(project);
   assert.deepEqual(Object.keys(result).sort(), ['current', 'generated_at', 'ok', 'roommates', 'upcoming', 'vacations', 'viewer']);
   assert.deepEqual(result.vacations, plain(project.get('listVacations')(asSignedIn(project))).vacations, 'exactly what listVacations gives the same roommate, nothing more');
-  assert.deepEqual(Object.keys(result.viewer).sort(), ['must_change_password', 'name', 'role', 'roommate_id', 'telegram_connected', 'telegram_required']);
+  assert.deepEqual(Object.keys(result.viewer).sort(), ['must_change_password', 'name', 'role', 'roommate_id', 'telegram_connected', 'telegram_required', 'welcome_dismissed']);
   const turnKeys = ['assignee', 'due_at', 'opens_at', 'owner', 'rotation_id', 'skipped', 'swap_id', 'vacation_conflict_id', 'weekend_starts_at'];
   assert.deepEqual(Object.keys(result.current).sort(), [...turnKeys, 'status'].sort());
   for (const turn of result.upcoming) assert.deepEqual(Object.keys(turn).sort(), turnKeys);

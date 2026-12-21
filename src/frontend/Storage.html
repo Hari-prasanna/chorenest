@@ -16,4 +16,13 @@ function writeStored(key, value) {
     // Nothing to do: the choice is still applied for this visit.
   }
 }
+
+// Asks the browser to keep this page's storage (a signed-in session) when space runs short. Best effort: it may say no or not exist.
+function requestDurableStorage() {
+  try {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+  } catch (error) {
+    // Nothing to do.
+  }
+}
 </script>

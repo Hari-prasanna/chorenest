@@ -280,7 +280,7 @@ test('the right password signs in, clears earlier failures and returns a token f
   const project = signInApp(household({ failed_logins: 3 }));
   const result = attempt(project, '  ALEX ', GOOD_PASSWORD);
   assert.equal(result.ok, true);
-  assert.deepEqual({ ...result, token: undefined }, { ok: true, token: undefined, roommateId: ALEX_ID, name: 'Alex Example', role: 'ROOMMATE', mustChangePassword: false, telegramConnected: false, expiresAt: at(183 * DAY).toISOString() });
+  assert.deepEqual({ ...result, token: undefined }, { ok: true, token: undefined, roommateId: ALEX_ID, name: 'Alex Example', role: 'ROOMMATE', mustChangePassword: false, telegramConnected: false, welcomeDismissed: false, expiresAt: at(183 * DAY).toISOString() });
   const row = alexRow(project);
   assert.equal(row.failed_logins, 0);
   assert.equal(row.locked_until, '');
@@ -425,7 +425,7 @@ test('a session token identifies the account and role from the server data, last
   assert.match(token, /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
   assert.ok(!token.includes(alex.password_hash.split('$')[3]));
   const session = plain(fn('validateSession_')(token, [alex], at(60 * DAY)));
-  assert.deepEqual(session, { roommateId: alex.roommate_id, role: 'ADMIN', name: 'Alex Example', mustChangePassword: false, temporaryExpired: false, telegramConnected: false, lastActiveMs: NOW.getTime(), expiresAt: at(183 * DAY).toISOString() });
+  assert.deepEqual(session, { roommateId: alex.roommate_id, role: 'ADMIN', name: 'Alex Example', mustChangePassword: false, temporaryExpired: false, telegramConnected: false, welcomeDismissed: false, lastActiveMs: NOW.getTime(), expiresAt: at(183 * DAY).toISOString() });
   assert.equal(codeOf(() => fn('validateSession_')(token, [alex], at(60 * DAY + 1))), 'UNAUTHENTICATED', 'idle for more than 60 days');
   // Recorded activity moves the idle clock but never the six-month ceiling.
   const active = (days) => ({ ...alex, last_active_at: at(days * DAY) });
@@ -549,7 +549,7 @@ test('changing a password needs the current one, ends every other session and cl
   assert.equal(codeOf(() => project.get('requireSession_')(oldToken, roommates(), NOW)), 'PASSWORD_CHANGE_REQUIRED');
 
   const result = plain(project.get('changePassword_')(oldToken, GOOD_PASSWORD, 'a brand new passphrase'));
-  assert.deepEqual({ ...result, token: undefined, expiresAt: undefined }, { token: undefined, expiresAt: undefined, roommateId: ALEX_ID, name: 'Alex Example', role: 'ROOMMATE', mustChangePassword: false, telegramConnected: false });
+  assert.deepEqual({ ...result, token: undefined, expiresAt: undefined }, { token: undefined, expiresAt: undefined, roommateId: ALEX_ID, name: 'Alex Example', role: 'ROOMMATE', mustChangePassword: false, telegramConnected: false, welcomeDismissed: false });
   const row = alexRow(project);
   assert.equal(row.must_change_password, false);
   assert.equal(row.session_version, 4);

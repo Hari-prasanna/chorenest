@@ -203,7 +203,7 @@ test('invalid rotation data is ROTATION_DATA_INVALID, and the reason stays in th
     assert.deepEqual(noReference(result), {
       ok: false,
       error: { code: 'ROTATION_DATA_INVALID', message: 'The rotation data needs attention.' },
-      viewer: { roommate_id: FIXTURES.ROOMMATES[0].roommate_id, name: 'Alex Example', role: 'ADMIN', must_change_password: false, telegram_required: false, telegram_connected: false },
+      viewer: { roommate_id: FIXTURES.ROOMMATES[0].roommate_id, name: 'Alex Example', role: 'ADMIN', must_change_password: false, telegram_required: false, telegram_connected: false, welcome_dismissed: false },
     });
     assert.doesNotMatch(JSON.stringify(result), reason);
   }

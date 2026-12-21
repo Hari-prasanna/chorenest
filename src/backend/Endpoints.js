@@ -171,6 +171,10 @@ function listRentStatuses(request) {
   return observe_('listRentStatuses', listRentStatuses_, request);
 }
 
+function dismissWelcome(request) {
+  return observe_('dismissWelcome', dismissWelcome_, request);
+}
+
 function setMyAvatar(request) {
   return observe_('setMyAvatar', setMyAvatar_, request);
 }

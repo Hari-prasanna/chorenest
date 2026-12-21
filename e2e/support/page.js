@@ -11,10 +11,9 @@ const SHOTS = path.join(__dirname, '..', 'results', 'screenshots');
  * The default is Jijo, who is not the current assignee; `as: null` starts signed out.
  */
 async function openApp(page, { seed = { 'chorenest-beta-notice': 'dismissed' }, query = '', as = 'Jijo', viewer, welcome = false, ...mock } = {}) {
-  // The welcome card is for a first visit; most tests start as if it was dismissed.
-  if (as && !welcome) seed = { [`chorenest-welcome:DEV:id-${as}`]: 'dismissed', ...seed };
   if (as) seed = { 'chorenest-session': JSON.stringify({ token: `token-${as}`, expires_at: FAR_FUTURE }), ...seed };
-  mock.viewer = viewer || (as ? viewerOf(as) : null);
+  // The welcome card is for a first visit; most tests start as if the server already has it dismissed.
+  mock.viewer = viewer || (as ? viewerOf(as, welcome ? { welcome_dismissed: false } : {}) : null);
   const problems = [];
   page.on('console', (message) => {
     if (message.type() === 'error' || message.type() === 'warning') problems.push(`console ${message.type()}: ${message.text()}`);
