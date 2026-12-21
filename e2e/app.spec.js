@@ -822,6 +822,8 @@ test.describe('sign in and sessions', () => {
     await page.evaluate(() => localStorage.setItem('chorenest-session', JSON.stringify({ token: 't', expires_at: '2000-01-01T00:00:00.000Z' })));
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Welcome home' })).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Your session has ended'); // a session that ran out on this device says so
+    expect(await page.evaluate(() => localStorage.getItem('chorenest-session'))).toBeNull();
     expect((await callNames(page)).filter((name) => name !== 'getRotationSchedule')).toEqual([]);
   });
 
@@ -1917,22 +1919,21 @@ test.describe('help and welcome', () => {
     }
     await welcome(page).getByRole('button', { name: 'Got it' }).click();
     await expect(welcome(page)).toBeHidden();
-    expect(await page.evaluate(() => localStorage.getItem('chorenest-welcome:DEV:id-Jijo'))).toBe('dismissed');
+    await expect.poll(async () => (await calls(page, 'dismissWelcome')).length).toBe(1);
+    expect((await calls(page, 'dismissWelcome'))[0].args[0]).toEqual({ token: 'token-Jijo' });
     await page.reload();
     await expect(page.locator('#current-turn')).toBeVisible();
     await expect(welcome(page)).toBeHidden();
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('chorenest-welcome')))).toEqual([]);
     expect(problems).toEqual([]);
   });
 
-  test('the dismissal belongs to one member: another member on the same device still sees the card', async ({ page }) => {
-    await openApp(page, { as: 'Jijo', welcome: true });
-    await welcome(page).getByRole('button', { name: 'Got it' }).click();
-    const other = await page.context().newPage();
-    await openApp(other, { as: HARI, welcome: true });
-    await expect(other.locator('#current-turn')).toBeVisible();
-    await expect(welcome(other)).toBeVisible();
-    expect(await other.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('chorenest-welcome')))).toEqual(['chorenest-welcome:DEV:id-Jijo']);
-    await other.close();
+  test('a member who dismissed the card on this device before it moved to the server is moved over and sees no card', async ({ page }) => {
+    await openApp(page, { as: 'Jijo', welcome: true, seed: { 'chorenest-beta-notice': 'dismissed', 'chorenest-welcome:DEV:id-Jijo': 'dismissed' } });
+    await expect(page.locator('#current-turn')).toBeVisible();
+    await expect(welcome(page)).toBeHidden();
+    await expect.poll(async () => (await calls(page, 'dismissWelcome')).length).toBe(1);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('chorenest-welcome:DEV:id-Jijo'))).toBeNull();
   });
 
   test('Open Help & Guide from the welcome card opens the guide and dismisses the card', async ({ page }) => {

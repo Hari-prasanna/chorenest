@@ -803,27 +803,41 @@ function showBetaNoticeOnce() {
   betaNotice.hidden = false;
 }
 
-// The welcome card is for a member's first visit: after the sign-in and any required password change, until it is
-// dismissed. The key holds the environment and the member, so another member or another environment sees it again.
-let welcomeDismissed = '';
+// The welcome card is for a member's first visit, after the sign-in and any required password change. The server keeps the
+// dismissal with the account (viewer.welcome_dismissed), so it holds on every device and after the storage is lost.
+let welcomeDismissed = ''; // the member who dismissed it in this visit, until the server's answer says so too
 
-function welcomeKey() {
+// Until this release the dismissal lived only in this browser. A member who dismissed it here is moved to the server once.
+function legacyWelcomeKey() {
   return 'chorenest-welcome:' + (pageElement.getAttribute('data-environment') || '') + ':' + viewer.roommate_id;
 }
 
 function syncWelcome() {
-  const show = Boolean(viewer) && typeof viewer.roommate_id === 'string' && viewer.must_change_password !== true &&
-    readStored(welcomeKey()) !== 'dismissed' && welcomeDismissed !== welcomeKey();
+  let show = Boolean(viewer) && typeof viewer.roommate_id === 'string' && viewer.must_change_password !== true &&
+    viewer.welcome_dismissed === false && welcomeDismissed !== viewer.roommate_id;
+  if (show && readStored(legacyWelcomeKey()) === 'dismissed') {
+    dismissWelcome();
+    show = false;
+  }
   if (show && welcomeCard.hidden) welcomeCard.innerHTML = renderWelcomeCard(viewer);
   welcomeCard.hidden = !show;
 }
 
 function dismissWelcome() {
   if (!viewer) return;
-  welcomeDismissed = welcomeKey();
-  writeStored(welcomeKey(), 'dismissed');
+  welcomeDismissed = viewer.roommate_id;
   welcomeCard.innerHTML = '';
   welcomeCard.hidden = true;
+  const epoch = sessionEpoch;
+  // Best effort: if it does not reach the server the card shows once more on the next visit.
+  google.script.run
+    .withSuccessHandler(function (result) {
+      if (epoch !== sessionEpoch) return;
+      if (result && result.ok === true) writeStored(legacyWelcomeKey(), null);
+      else handleSessionRefusal(result);
+    })
+    .withFailureHandler(function () {})
+    .dismissWelcome({ token: sessionToken() });
 }
 
 function openHelp() {
@@ -3219,7 +3233,9 @@ writeStored(LEGACY_PICK_KEY, null); // the old unverified name pick is no longer
 showBetaNoticeOnce();
 bindThemeToggle(document.getElementById('theme-toggle'));
 // A stored session is tried straight away: the schedule answer says who is signed in, or sends the page to sign-in.
+const expiredSession = hasStaleSession();
+if (expiredSession) clearSession(); // it ran out on this device: forget it and say so once
 if (readSession()) enterApp();
 else if (inviteFromLink) startRegister(); // a personal invitation link opens the sign-up form with its code filled in
-else showSignIn('');
+else showSignIn(expiredSession ? authMessage('UNAUTHENTICATED') : '');
 </script>

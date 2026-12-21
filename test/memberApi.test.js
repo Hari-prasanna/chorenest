@@ -151,6 +151,52 @@ test('a profile needs a session, a valid target and nothing else', () => {
   failed(plain(moved.get('getMemberProfile')({ token: as(moved, ALEX).token, roommate_id: SAM })), 'UNKNOWN_ROOMMATE');
 });
 
+// Welcome card
+
+const welcomeOf = (spreadsheet) => table(spreadsheet, 'ROOMMATES').map((r) => r.welcome_sent_at);
+const dismissWelcome = (project, who) => plain(project.get('dismissWelcome')({ token: as(project, who).token }));
+const viewerFor = (project, who) => plain(project.get('getRotationSchedule')({ token: as(project, who).token })).viewer;
+
+test('dismissing the welcome card is stored once with the account and holds on every device', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  assert.equal(viewerFor(project, SAM).welcome_dismissed, false, 'a member who never dismissed it still gets it');
+  assert.deepEqual(dismissWelcome(project, SAM), { ok: true });
+  const stored = welcomeOf(spreadsheet);
+  assert.deepEqual(stored.map((value) => value === ''), [true, false, true, true], 'only the caller changed');
+  assert.deepEqual(project.lock.events.slice(-2), ['lock', 'unlock']);
+  assert.equal(viewerFor(project, SAM).welcome_dismissed, true, 'a new sign-in (another device) sees it as dismissed');
+  assert.equal(viewerFor(project, ALEX).welcome_dismissed, false, 'nobody else is affected');
+  assert.deepEqual(dismissWelcome(project, SAM), { ok: true });
+  assert.deepEqual(welcomeOf(spreadsheet), stored, 'a second dismissal keeps the first time');
+});
+
+test('a member whose welcome time is already on the account is reported as dismissed', () => {
+  const rows = fixtureSheet('ROOMMATES');
+  rows[3][rows[0].indexOf('welcome_sent_at')] = new Date('2025-12-01T10:00:00Z'); // Jo, set by hand in the Sheet
+  const project = server(database(LOGS, { ROOMMATES: rows }));
+  assert.equal(viewerFor(project, JO).welcome_dismissed, true);
+});
+
+test('the welcome call takes only a token, names nobody and needs a working session', () => {
+  const spreadsheet = database();
+  const project = server(spreadsheet);
+  const token = as(project, SAM).token;
+  const before = spreadsheet.snapshot();
+  for (const request of [{ token, roommate_id: ALEX }, { token, welcome_sent_at: 'x' }, {}, null, undefined, 'x', []]) {
+    failed(plain(project.get('dismissWelcome')(request)), 'INVALID_REQUEST');
+  }
+  failed(plain(project.get('dismissWelcome')({ token: 'v1.unsigned.token' })), 'UNAUTHENTICATED');
+  assert.equal(spreadsheet.snapshot(), before);
+  assert.equal(welcomeOf(spreadsheet).every((value) => value === ''), true);
+});
+
+test('a busy lock or a failed write on the welcome call is reported and leaves the card to show again', () => {
+  const busy = database();
+  failed(dismissWelcome(server(busy, { lock: { events: [], held: false, deny: true } }), SAM), 'BUSY');
+  assert.equal(welcomeOf(busy).every((value) => value === ''), true);
+});
+
 // Avatars
 
 test('a roommate sets and clears only their own avatar, and the schedule shows it', () => {

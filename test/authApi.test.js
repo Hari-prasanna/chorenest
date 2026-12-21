@@ -45,7 +45,7 @@ test('signIn returns a session and the viewer, and nothing else about the accoun
   assert.deepEqual(Object.keys(result).sort(), ['ok', 'session', 'viewer']);
   assert.deepEqual(Object.keys(result.session).sort(), ['expires_at', 'token']);
   assert.equal(result.session.expires_at, new Date(NOW.getTime() + 183 * DAY).toISOString(), 'six months at most');
-  assert.deepEqual(result.viewer, { roommate_id: ALEX, name: 'Alex Example', role: 'ADMIN', must_change_password: false, telegram_required: false, telegram_connected: false });
+  assert.deepEqual(result.viewer, { roommate_id: ALEX, name: 'Alex Example', role: 'ADMIN', must_change_password: false, telegram_required: false, telegram_connected: false, welcome_dismissed: false });
   assert.doesNotMatch(JSON.stringify(result), /pbkdf2|password_hash|session_version|alex@example\.com|ALX-001/);
   assert.equal(code(call(project, 'getRotationSchedule', { token: result.session.token })), 'OK');
 });
@@ -94,7 +94,7 @@ test('changing the temporary password opens the household and ends every other s
   }
   const changed = call(project, 'changePassword', { token: first, current_password: TEMPORARY, new_password: 'our cosy flat 2026' });
   assert.equal(changed.ok, true);
-  assert.deepEqual(changed.viewer, { roommate_id: ALEX, name: 'Alex Example', role: 'ADMIN', must_change_password: false, telegram_required: false, telegram_connected: false });
+  assert.deepEqual(changed.viewer, { roommate_id: ALEX, name: 'Alex Example', role: 'ADMIN', must_change_password: false, telegram_required: false, telegram_connected: false, welcome_dismissed: false });
   assert.equal(alexRow(project).password_expires_at, '');
   assert.equal(code(call(project, 'getRotationSchedule', { token: changed.session.token })), 'OK');
   assert.equal(code(call(project, 'getRotationSchedule', { token: first })), 'UNAUTHENTICATED');

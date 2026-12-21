@@ -42,6 +42,7 @@ const HOUSEHOLD = {
   setRentStatus: () => ({ month: '2026-01', status: 'rent_handled' }),
   getMemberProfile: () => ({ roommate_id: SAM }),
   setMyAvatar: () => ({ avatar: 'sun' }),
+  dismissWelcome: () => ({}),
   markCleaned: () => ({ rotation_id: ID, due_at: '2026-01-18T23:00:00.000Z' }),
   requestSwap: () => ({ your_due_at: '2026-01-18T23:00:00.000Z', partner_id: ID, their_due_at: '2026-01-25T23:00:00.000Z' }),
   acceptSwap: () => ({ swap_id: ID }),

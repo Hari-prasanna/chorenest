@@ -21,7 +21,7 @@
 | `email` | Text | Holds the member’s lower-case email address. | `mira@example.com` |
 | `telegram_username` | Text | Holds an optional Telegram handle without the leading `@`. | `mira_example` |
 | `active` | Boolean | Marks whether the roommate can participate in the household app. | `TRUE` |
-| `welcome_sent_at` | Date/time (intended) | Reserves a place for a welcome message timestamp that the current app leaves unused. | *Blank* |
+| `welcome_sent_at` | Date/time | When the member dismissed the welcome card in the app (set once, by the member's own call). Blank means the card still shows at their next visit. No message is sent. Fill it by hand to hide the card for a member. | *Blank* |
 | `created_at` | Date/time | Records when the roommate row was added. | `2028-01-03 10:00` |
 | `username` | Text | Holds the lower-case sign-in name, which can be blank before setup. | `mira.example` |
 | `role` | Text | Holds `ADMIN` or `ROOMMATE` and can be blank before sign-in setup. | `ROOMMATE` |

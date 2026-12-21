@@ -1,9 +1,10 @@
 <script>
 // The signed-in session on this device: the server-signed token and when it expires. The token is the only thing that
-// identifies the roommate to the server; the page never sends a roommate id. It is kept in localStorage so a reload
-// stays signed in until the server's expiry (30 days from sign-in); if storage is blocked it lasts for this visit only.
-// Only the server ending the session (UNAUTHENTICATED, or an expired temporary password) or Sign out clears it: a
-// network or server error never does.
+// identifies the roommate to the server; the page never sends a roommate id. It is kept in localStorage so closing the
+// app or restarting the browser keeps the person signed in; the server decides how long (60 days without use, six months
+// at most) and can end it at any time. If localStorage is blocked, a copy in sessionStorage still survives a refresh,
+// and failing that it lasts for this visit only. Only the server ending the session (UNAUTHENTICATED, or an expired
+// temporary password), its own expiry or Sign out clears it: a network or server error never does.
 const SESSION_STORAGE_KEY = 'chorenest-session';
 const LEGACY_PICK_KEY = 'chorenest-roommate'; // the old, unverified "Who are you?" pick
 // Answers that end this device's session: back to the sign-in screen.
@@ -29,8 +30,28 @@ function isUsableSession(session) {
     !isNaN(Date.parse(session.expires_at)) && Date.parse(session.expires_at) > Date.now();
 }
 
+// The tab-lifetime copy for when localStorage is blocked. Never throws.
+function tabStorage(action) {
+  try {
+    return action(window.sessionStorage);
+  } catch (error) {
+    return null;
+  }
+}
+
+function storedSessionText() {
+  return readStored(SESSION_STORAGE_KEY) || tabStorage(function (store) {
+    return store.getItem(SESSION_STORAGE_KEY);
+  });
+}
+
+/** True when a session was stored but is no longer usable (it passed its expiry): the sign-in screen then says so. */
+function hasStaleSession() {
+  return Boolean(storedSessionText()) && readSession() === null;
+}
+
 function readSession() {
-  const raw = readStored(SESSION_STORAGE_KEY);
+  const raw = storedSessionText();
   let session = memorySession;
   if (raw) {
     try {
@@ -45,11 +66,18 @@ function readSession() {
 function saveSession(session) {
   memorySession = { token: session.token, expires_at: session.expires_at };
   writeStored(SESSION_STORAGE_KEY, JSON.stringify(memorySession));
+  tabStorage(function (store) {
+    store.setItem(SESSION_STORAGE_KEY, JSON.stringify(memorySession));
+  });
+  requestDurableStorage();
 }
 
 function clearSession() {
   memorySession = null;
   writeStored(SESSION_STORAGE_KEY, null);
+  tabStorage(function (store) {
+    store.removeItem(SESSION_STORAGE_KEY);
+  });
 }
 
 /** The token for a request, or '' (the server then answers UNAUTHENTICATED). */

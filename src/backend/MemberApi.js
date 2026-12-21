@@ -79,6 +79,38 @@ function setMyAvatar_(request) {
   }
 }
 
+/**
+ * Browser API: records that the signed-in roommate dismissed the welcome card. Request: { token }. Stored in the account's
+ * welcome_sent_at (the first time only), so the card stays gone on every device. Returns { ok: true } or { ok: false, error }.
+ */
+function dismissWelcome_(request) {
+  let locked = false;
+  const lock = LockService.getScriptLock();
+  try {
+    memberRequest_(request, ['token']);
+    if (!lock.tryLock(LOCK_WAIT_MS)) throw appError_('BUSY', 'Someone else is saving right now.');
+    locked = true;
+    const roommates = SheetDb.list('ROOMMATES');
+    const session = sessionOf_(request, roommates);
+    const member = roommates.filter(function (roommate) {
+      return roommate.roommate_id === session.roommateId;
+    })[0];
+    if (!welcomeDismissed_(member)) {
+      try {
+        SheetDb.update('ROOMMATES', session.roommateId, { welcome_sent_at: new Date() });
+      } catch (error) {
+        logError_(error);
+        throw appError_('WRITE_FAILED', 'Could not save.');
+      }
+    }
+    return { ok: true };
+  } catch (error) {
+    return apiError_(error, 'INTERNAL_ERROR');
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+}
+
 /** A plain object with exactly these fields; the token must be text (the session check does the rest). */
 function memberRequest_(request, fields) {
   const valid = Boolean(request) && typeof request === 'object' && !Array.isArray(request) &&

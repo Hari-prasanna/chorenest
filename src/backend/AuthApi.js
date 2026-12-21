@@ -38,7 +38,8 @@ function sessionOf_(request, roommates, options) {
 
 /**
  * What the page may know about the signed-in person. telegram_required is true when this environment can pair Telegram
- * (bot token and bot name set); telegram_connected, when a verified private chat is on file.
+ * (bot token and bot name set); telegram_connected, when a verified private chat is on file; welcome_dismissed, once the
+ * member has dismissed the welcome card (stored with the account, so it holds on every device).
  */
 function viewerOf_(session) {
   return {
@@ -48,6 +49,7 @@ function viewerOf_(session) {
     must_change_password: session.mustChangePassword === true,
     telegram_required: telegramPairingConfigured_(),
     telegram_connected: session.telegramConnected === true,
+    welcome_dismissed: session.welcomeDismissed === true,
   };
 }
 

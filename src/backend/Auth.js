@@ -344,6 +344,7 @@ function signInWithPassword_(username, password) {
       role: current.role,
       mustChangePassword: current.must_change_password === true,
       telegramConnected: telegramChatOf_(current) !== '',
+      welcomeDismissed: welcomeDismissed_(current),
       expiresAt: new Date(lockedAt.getTime() + AUTH_SETTINGS.sessionMaxDays * 24 * 60 * 60 * 1000),
     };
   });
@@ -425,6 +426,7 @@ function validateSession_(token, roommates, now) {
     mustChangePassword: roommate.must_change_password === true,
     temporaryExpired: temporaryPasswordExpired_(roommate, now),
     telegramConnected: telegramChatOf_(roommate) !== '',
+    welcomeDismissed: welcomeDismissed_(roommate),
     lastActiveMs: lastActiveMs,
     expiresAt: new Date(payload.exp),
   };
@@ -434,6 +436,11 @@ function validateSession_(token, roommates, now) {
 function sessionInactive_(roommate, now) {
   const last = dateMs_(roommate.last_active_at);
   return last > 0 && now.getTime() - last > AUTH_SETTINGS.inactivityDays * 24 * 60 * 60 * 1000;
+}
+
+/** The member has dismissed the welcome card: welcome_sent_at holds the time they did (blank until then). */
+function welcomeDismissed_(roommate) {
+  return roommate.welcome_sent_at !== '' && roommate.welcome_sent_at !== null && roommate.welcome_sent_at !== undefined;
 }
 
 function dateMs_(value) {
@@ -555,6 +562,7 @@ function changePassword_(token, currentPassword, newPassword) {
       role: fresh.role,
       mustChangePassword: false,
       telegramConnected: telegramChatOf_(fresh) !== '',
+      welcomeDismissed: welcomeDismissed_(fresh),
       expiresAt: new Date(lockedAt.getTime() + AUTH_SETTINGS.sessionMaxDays * 24 * 60 * 60 * 1000),
     };
   });

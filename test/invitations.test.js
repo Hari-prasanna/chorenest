@@ -81,7 +81,7 @@ test('registering makes a ROOMMATE account, signs in, uses the code up and keeps
   const before = roommate(d.db, KIM);
   const result = register(d.at(later(5)), code, { username: '  KimMy ', email: ' Kim@Example.com ' });
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.deepEqual(result.viewer, { roommate_id: KIM, name: 'Kim Example', role: 'ROOMMATE', must_change_password: false, telegram_required: false, telegram_connected: false });
+  assert.deepEqual(result.viewer, { roommate_id: KIM, name: 'Kim Example', role: 'ROOMMATE', must_change_password: false, telegram_required: false, telegram_connected: false, welcome_dismissed: false });
   const after = roommate(d.db, KIM);
   assert.deepEqual([after.username, after.role, after.must_change_password, after.active, after.email, after.member_code], ['kimmy', 'ROOMMATE', false, true, before.email, before.member_code]);
   assert.match(after.password_hash, /^pbkdf2_sha256_pepper\$/);
