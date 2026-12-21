@@ -4575,6 +4575,7 @@ test('DEV diagnostics say whether storage kept the session and what the server r
   let panel = textOf(stored.authScreen.innerHTML);
   assert.match(panel, /Diagnostics \(DEV only\)/);
   assert.match(panel, /localStorage works/);
+  assert.match(panel, /Frame origin unknown Parent origin unknown/, 'the fake page has no location; the real one shows its origins');
   assert.match(panel, /Stored session at start found/);
   assert.match(panel, /Last server refusal UNAUTHENTICATED \(inactive\)/);
   assert.doesNotMatch(stored.authScreen.innerHTML, /token-Jijo/);

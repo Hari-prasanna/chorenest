@@ -62,6 +62,9 @@ function diagNote() {
     earlier: before.at ? Math.max(0, Math.round((Date.now() - Date.parse(before.at)) / 60000)) + ' min ago, ' + (before.signed_in ? 'signed in' : 'signed out') : 'none kept',
     navigation: navigation || 'unknown',
     discarded: document.wasDiscarded === true ? 'yes' : 'no',
+    // The frame's own origin: if it differs between two launches, the browser keeps a separate storage for each.
+    origin: String(window.location && window.location.origin || 'unknown'),
+    parent: String(window.location && window.location.ancestorOrigins && window.location.ancestorOrigins[0] || 'unknown'),
     standalone: (navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) ? 'yes' : 'no',
   });
   if (window.addEventListener) {
@@ -80,6 +83,7 @@ function diagHtml() {
     ['localStorage', diagFacts.local], ['sessionStorage', diagFacts.tab], ['Stored session at start', diagFacts.session],
     ['Earlier visit kept', diagFacts.earlier], ['Page load type', diagFacts.navigation], ['Restored from back/forward cache', diagFacts.restored ? 'yes' : 'no'],
     ['Page was discarded', diagFacts.discarded], ['Home Screen window', diagFacts.standalone],
+    ['Frame origin', diagFacts.origin], ['Parent origin', diagFacts.parent],
     ['Last server refusal', rejected ? rejected.code + (rejected.reason ? ' (' + rejected.reason + ')' : '') + ', ' + rejected.at : 'none'],
   ];
   return '<details class="card help-topic" data-topic="diagnostics"><summary>Diagnostics (DEV only)</summary><dl class="help-list">' + rows.map(function (row) {
