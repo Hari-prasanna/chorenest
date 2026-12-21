@@ -23,7 +23,7 @@ Set these in each project. Never put their values in Git, logs or docs.
 | `MONITOR_SPREADSHEET_ID` | Optional monitoring Sheet. Without it only the execution log is kept |
 | `PASSWORD_RESET_ENABLED` | Optional. Turns on password recovery by email |
 | `PASSWORD_RESET_DEV_RECIPIENTS` | DEV only |
-| `FAVICON_URL` | Optional https URL of `docs/brand/favicon.png`, hosted by you. Apps Script takes no inline icon, so there is no tab icon until it is set |
+| `FAVICON_URL` | Optional https URL of `docs/brand/icon-512.png`, hosted by you (an image link that returns the PNG itself, such as a public repository's raw file link or GitHub Pages). Apps Script takes no inline icon and exposes only this one link, so there is no tab or Home Screen icon until it is set. Browsers scale the one image to the tab, the Home Screen shortcut and the app switcher. `apple-touch-icon.png` (180 px), `icon-192.png` and `favicon.png` (64 px) are the same symbol for hosts that can serve them separately. Set it per environment, then add the Home Screen shortcut again to pick it up |
 | `RENT_COLLECTOR_MEMBER_CODE` | Member code of the one admin who sees the household's rent reports and gets the report messages. Optional: members can report payments without it |
 | `RENT_DUE_DAY` | Optional day of the month (1 to 28) shown as the rent due date on the Rent tab. Without it no due date is shown |
 

@@ -15,7 +15,6 @@ const rentDialog = document.getElementById('rent-dialog');
 const welcomeCard = document.getElementById('welcome-card');
 const memberDialog = document.getElementById('member-dialog');
 const profileButton = document.getElementById('profile-button');
-const betaNotice = document.getElementById('beta-notice');
 const tabsElement = document.getElementById('tabs');
 const authScreen = document.getElementById('auth-screen');
 const mainElement = document.getElementById('main-content');
@@ -123,7 +122,7 @@ function errorCodeOf(result) {
 function handleSessionRefusal(result) {
   const code = errorCodeOf(result);
   if (SESSION_END_CODES.indexOf(code) !== -1) {
-    endSession(code);
+    endSession(code, result);
     return true;
   }
   if (code === 'PASSWORD_CHANGE_REQUIRED') {
@@ -139,7 +138,6 @@ function setSignedIn(signedIn) {
   mainElement.hidden = !signedIn;
   profileButton.hidden = !signedIn;
   if (!signedIn) welcomeCard.hidden = true;
-  betaNotice.hidden = !signedIn || readStored(BETA_STORAGE_KEY) === 'dismissed' || !betaNotice.innerHTML;
 }
 
 function focusById(id) {
@@ -153,7 +151,7 @@ function showSignIn(message, username, notice, retrySignOut) {
   resetFlow = null;
   registerDraft = null;
   setSignedIn(false);
-  authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '', notice: notice || '', retry: retrySignOut === true });
+  authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '', notice: notice || '', retry: retrySignOut === true }) + diagHtml();
   focusById(username ? 'sign-in-password' : 'sign-in-username');
 }
 
@@ -394,7 +392,8 @@ function closeDialogs() {
   pendingEnd = null;
 }
 
-function endSession(code) {
+function endSession(code, result) {
+  diagRejected(code, result);
   clearSession();
   resetSignedInState();
   showSignIn(authMessage(code));
@@ -572,6 +571,7 @@ function cancelTelegram() {
 }
 
 document.addEventListener('visibilitychange', function () {
+  diagTouch();
   if (!document.hidden) checkTelegram(true);
 });
 
@@ -643,7 +643,7 @@ function changePassword() {
         return;
       }
       if (SESSION_END_CODES.indexOf(errorCodeOf(result)) !== -1) {
-        endSession(errorCodeOf(result));
+        endSession(errorCodeOf(result), result);
         return;
       }
       showPasswordChange(withReference(authMessage(errorCodeOf(result)), result));
@@ -797,12 +797,6 @@ function showPlansSection(section) {
   if (section === 'swaps' && (swapStatus === 'idle' || (swapStatus === 'ready' && !swapBusy && Date.now() - swapsLoadedAt > STALE_AFTER_MS))) loadSwaps();
 }
 
-function showBetaNoticeOnce() {
-  if (readStored(BETA_STORAGE_KEY) === 'dismissed') return;
-  betaNotice.innerHTML = renderBetaNotice();
-  betaNotice.hidden = false;
-}
-
 // The welcome card is for a member's first visit, after the sign-in and any required password change. The server keeps the
 // dismissal with the account (viewer.welcome_dismissed), so it holds on every device and after the storage is lost.
 let welcomeDismissed = ''; // the member who dismissed it in this visit, until the server's answer says so too
@@ -844,12 +838,6 @@ function openHelp() {
   if (profileDialog.open) profileDialog.close();
   helpDialog.innerHTML = renderHelpDialog();
   if (!helpDialog.open) helpDialog.showModal();
-}
-
-function dismissBetaNotice() {
-  writeStored(BETA_STORAGE_KEY, 'dismissed');
-  betaNotice.innerHTML = '';
-  betaNotice.hidden = true;
 }
 
 // The menu opens right under the profile button, aligned to its right edge.
@@ -3114,10 +3102,6 @@ helpDialog.addEventListener('click', function (event) {
   if (event.target === helpDialog || actionOf(event) === 'help-close') helpDialog.close();
 });
 
-betaNotice.addEventListener('click', function (event) {
-  if (actionOf(event) === 'dismiss-beta') dismissBetaNotice();
-});
-
 profileButton.addEventListener('click', function () {
   openProfile();
 });
@@ -3230,12 +3214,10 @@ dialogElement.addEventListener('click', function (event) {
 // ---------- start ----------
 
 writeStored(LEGACY_PICK_KEY, null); // the old unverified name pick is no longer used
-showBetaNoticeOnce();
 bindThemeToggle(document.getElementById('theme-toggle'));
 // A stored session is tried straight away: the schedule answer says who is signed in, or sends the page to sign-in.
-const expiredSession = hasStaleSession();
-if (expiredSession) clearSession(); // it ran out on this device: forget it and say so once
+diagNote();
 if (readSession()) enterApp();
 else if (inviteFromLink) startRegister(); // a personal invitation link opens the sign-up form with its code filled in
-else showSignIn(expiredSession ? authMessage('UNAUTHENTICATED') : '');
+else showSignIn('');
 </script>

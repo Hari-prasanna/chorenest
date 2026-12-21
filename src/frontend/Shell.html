@@ -1,18 +1,11 @@
 <script>
-// App shell: section navigation (with the Plans switch), the Beta notice, the profile entry and "Work in progress" pages.
+// App shell: section navigation (with the Plans switch), the profile entry and "Work in progress" pages.
 // Data in, HTML strings out; no DOM access. Nothing here changes data or calls the server.
 const TABS = ['schedule', 'plans', 'history', 'rent'];
 // Plans holds two sections, shown one at a time. Vacation comes first and is the one shown: its list arrives with the schedule.
 const PLANS_SECTIONS = [{ id: 'vacation', label: 'Vacation', icon: 'luggage' }, { id: 'swaps', label: 'Swaps', icon: 'swap' }];
-const BETA_STORAGE_KEY = 'chorenest-beta-notice';
-const BETA_NOTICE = 'Some issues may take longer to fix while the admin is away. Thanks for your patience!';
 // How the signed-in roommate's role (from the server) is shown. It is a label only: the server decides what is allowed.
 const ROLE_LABELS = { ADMIN: 'Admin', ROOMMATE: 'Roommate' };
-
-function renderBetaNotice() {
-  return '<div class="beta-notice-body"><p><strong>ChoreNest is in beta.</strong> ' + escapeHtml(BETA_NOTICE) + '</p>' +
-    '<button class="button button-quiet" type="button" data-action="dismiss-beta">Got it</button></div>';
-}
 
 // The switch between Swaps and Vacation inside the Plans tab.
 function renderPlansSections(section) {

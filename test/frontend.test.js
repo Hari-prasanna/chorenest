@@ -25,7 +25,7 @@ const viewerOf = (name, extra = {}) => ({ roommate_id: `id-${name}`, name, role:
  * fake server adds them as `viewer` to good schedule answers. The default is Jijo, who is not the current assignee;
  * `as: null` starts signed out.
  */
-function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked = false, as = 'Jijo', welcome = false, environment = 'DEV', invite = '', tabStore = null } = {}) {
+function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked = false, as = 'Jijo', welcome = false, environment = 'DEV', invite = '' } = {}) {
   // A first-time member (welcome: true) sees the welcome card; the other tests start as if it was dismissed on the server.
   if (as && !storageBlocked && !storage.has(SESSION_KEY)) storage.set(SESSION_KEY, JSON.stringify({ token: `token-${as}`, expires_at: FAR_FUTURE }));
   let viewer = as ? viewerOf(as, welcome ? { welcome_dismissed: false } : {}) : null;
@@ -82,7 +82,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     this.open = false;
   };
   const profileButton = element();
-  const betaNotice = Object.assign(element(), { hidden: true });
   const authScreen = Object.assign(element(), { hidden: false });
   const mainContent = Object.assign(element(), { hidden: true });
   const input = (type = 'text') => Object.assign(element(), { value: '', type, focused: 0, focus() { this.focused++; } });
@@ -274,7 +273,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     'vacation-dialog': vacationDialog,
     'profile-dialog': profileDialog,
     'profile-button': profileButton,
-    'beta-notice': betaNotice,
     'welcome-card': welcomeCard,
     'help-dialog': helpDialog,
     'auth-screen': authScreen,
@@ -323,8 +321,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     body: { appendChild() {}, removeChild() {} },
   };
   windowStub.localStorage = localStorage;
-  if (tabStore) windowStub.sessionStorage = { getItem: (key) => (tabStore.has(key) ? tabStore.get(key) : null), setItem: (key, value) => { tabStore.set(key, value); }, removeItem: (key) => { tabStore.delete(key); } };
-  const durable = { asked: 0 };
   windowStub.matchMedia = () => media;
   let timerId = 0;
   const context = vm.createContext({
@@ -333,7 +329,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     setInterval: (callback, ms) => { timers.push({ id: ++timerId, callback, ms }); return timerId; },
     clearInterval: (id) => { const at = timers.findIndex((timer) => timer.id === id); if (at !== -1) timers.splice(at, 1); },
     google: { script: { run } },
-    navigator: { storage: { persist: () => { durable.asked++; return Promise.resolve(true); } } },
+    navigator: {},
     Blob: class { constructor(parts, options) { this.text = parts.join(''); this.type = options.type; } },
     URL: {
       createObjectURL: (blob) => {
@@ -361,6 +357,7 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   vm.runInContext(scriptOf('MemberView.html'), context);
   vm.runInContext(scriptOf('PhotoView.html'), context);
   vm.runInContext(scriptOf('Session.html'), context);
+  vm.runInContext(scriptOf('Diagnostics.html'), context);
   vm.runInContext(scriptOf('LoginView.html'), context);
   vm.runInContext(scriptOf('AdminView.html'), context);
   vm.runInContext(scriptOf('MonitoringView.html'), context);
@@ -377,7 +374,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     vacationDialog,
     profileDialog,
     profileButton,
-    betaNotice,
     welcomeCard,
     helpDialog,
     welcomeClick: (action) => welcomeCard.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) } }),
@@ -442,7 +438,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
       if (section) plansSections.listeners.click({ target: { getAttribute: (name) => (name === 'data-section' ? section : null) } });
     },
     current: () => tabButtons.filter((b) => b.attributes['aria-current'] === 'page').map((b) => b.attributes['data-tab']),
-    betaClick: (action) => betaNotice.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) } }),
     openProfile: () => profileButton.listeners.click({ target: profileButton }),
     profileClick: (action) => profileDialog.listeners.click({ target: { getAttribute: (name) => (name === 'data-action' ? action : null) } }),
     setDates: (start, back) => {
@@ -471,7 +466,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
     calls,
     callArguments,
     storage,
-    durable,
     themeAtLoad,
     theme: () => root.attributes['data-theme'],
     pressed: () => Object.fromEntries(buttons.map((b) => [b.attributes['data-choice'], b.attributes['aria-pressed']])),
@@ -936,6 +930,7 @@ test('the page includes only frontend files that exist', () => {
     'frontend/MemberView',
     'frontend/PhotoView',
     'frontend/Session',
+    'frontend/Diagnostics',
     'frontend/LoginView',
     'frontend/AdminView',
     'frontend/MonitoringView',
@@ -963,7 +958,7 @@ test('a first visit starts in Dark, whatever the system says, and it is applied 
   const first = loadFrontend({ as: null });
   assert.equal(first.themeAtLoad, 'dark');
   assert.deepEqual(first.pressed(), { light: 'false', dark: 'true', system: 'false' });
-  assert.equal(first.storage.size, 0, 'the default is not saved: it is only a starting point');
+  assert.deepEqual([...first.storage.keys()].filter((key) => key !== 'chorenest-diag'), [], 'the default is not saved: it is only a starting point');
   first.setSystemDark(true);
   first.setSystemDark(false);
   assert.equal(first.theme(), 'dark', 'the default does not follow the system');
@@ -1142,7 +1137,7 @@ test('the only buttons are the known ones, and the only navigation is the four-s
     for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
       assert.match(
         button,
-        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|rent)"|id="profile-button"|class="button auth-submit" type="submit"|class="button" type="submit"|data-action="(rent-report|rent-report-close|rent-details|retry-rent-overview|dismiss-beta|close-profile|sign-out|telegram-start|telegram-open|telegram-check|telegram-copy|retry-sign-out|telegram-cancel|telegram-reconnect|admin-chat|admin-save-chat|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-invite|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|register|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|retry-rent|retry-rent-status|rent-status-open|rent-status-cancel|rent-status-pick|rent-status-pause|rent-status-resume|rent-month-prev|rent-month-next|rent-section|rent-cancel|rent-ack-ask|rent-ack-back|rent-ack-confirm|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
+        /data-choice="|id="theme-toggle"|data-tab="(schedule|plans|history|rent)"|id="profile-button"|class="button auth-submit" type="submit"|class="button" type="submit"|data-action="(rent-report|rent-report-close|rent-details|retry-rent-overview|close-profile|sign-out|telegram-start|telegram-open|telegram-check|telegram-copy|retry-sign-out|telegram-cancel|telegram-reconnect|admin-chat|admin-save-chat|toggle-password|open-admin|admin-add|admin-retry|admin-back|admin-provision|admin-invite|admin-reset|admin-end-sessions|admin-disable|admin-role|admin-save-add|admin-save-provision|admin-confirm|admin-copy|admin-done|admin-close|admin-section|monitor-range|monitor-refresh|monitor-filters|monitor-health|forgot-password|register|reset-back|reset-resend|retry|mark-cleaned|confirm-clean|cancel-clean|retry-vacations|plan-vacation|save-vacation|close-vacation|cancel-vacation|confirm-cancel-vacation|edit-vacation|end-vacation|save-edit|confirm-end-vacation|retry-history|retry-rent|retry-rent-status|rent-status-open|rent-status-cancel|rent-status-pick|rent-status-pause|rent-status-resume|rent-month-prev|rent-month-next|rent-section|rent-cancel|rent-ack-ask|rent-ack-back|rent-ack-confirm|view-photo|add-photo|photo-start|photo-dismiss|photo-camera|photo-gallery|photo-upload|photo-discard|photo-close|photo-retry|photo-delete|photo-delete-confirm|photo-keep|member-gallery|history-section|plans-section|open-help|help-close|welcome-help|dismiss-welcome|open-feedback|feedback-category|feedback-send|feedback-close|feedback-status|feedback-filter|feedback-retry|league-period|retry-league|open-member|member-avatar|pick-avatar|member-back|close-member|retry-member|history-range|history-prev|history-next|download-history|swap-request|swap-retry|swap-accept|swap-decline|swap-cancel|swap-send|swap-confirm|swap-close)"/,
         `${file}: ${button}`
       );
     }
@@ -1296,7 +1291,7 @@ test('signed out, the page shows only the sign-in card and asks the server for n
   assert.equal(page.mainContent.hidden, true);
   assert.equal(page.profileButton.hidden, true);
   assert.match(page.authScreen.innerHTML, /^<section class="card auth-card" aria-labelledby="auth-title"><div class="auth-logo" role="img" aria-label="ChoreNest"><\/div><div class="auth-head">/, 'the full logo heads the sign-in card');
-  assert.match(textOf(page.authScreen.innerHTML), /^Welcome home Sign in to see whose turn it is\. Username Password Show Sign in Forgot password\? Have an invitation\? Create your account$/);
+  assert.match(textOf(page.authScreen.innerHTML), /^Welcome home Sign in to see whose turn it is\. Username Password Show Sign in Forgot password\? Have an invitation\? Create your account Diagnostics \(DEV only\) /);
   assert.match(page.authScreen.innerHTML, /autocomplete="username"/);
   assert.match(page.authScreen.innerHTML, /type="password" autocomplete="current-password"/);
   assert.equal(page.authInputs['sign-in-username'].focused, 1);
@@ -2244,9 +2239,8 @@ test('closing the dialog drops drafts and pending confirmations', () => {
   assert.deepEqual(page.calls, LOADED);
 });
 
-// App shell: navigation, Beta notice, profile entry, work-in-progress pages
+// App shell: navigation, profile entry, work-in-progress pages
 
-const BETA_KEY = 'chorenest-beta-notice';
 
 test('the page has a four-section navigation, with Schedule showing first', () => {
   const nav = read('Index.html').match(/<nav class="tabs"[^>]*>([\s\S]*?)<\/nav>/);
@@ -2352,45 +2346,25 @@ test('Vacation is a real section on the tab, not behind a dialog', () => {
   assert.deepEqual(page.calls, LOADED);
 });
 
-test('the first visit gets a dismissible beta notice, and no badge sits next to the name', () => {
-  assert.doesNotMatch(read('Index.html'), /beta-badge/);
-  assert.match(read('Index.html'), /environment === 'DEV'[\s\S]*?<span class="env-badge">DEV<\/span>/, 'the DEV indicator stays');
+test('there is no beta notice or disclaimer, and the DEV indicator stays', () => {
+  const index = read('Index.html');
+  assert.doesNotMatch(index, /beta/i);
+  assert.match(index, /environment === 'DEV'[\s\S]*?<span class="env-badge">DEV<\/span>/);
+  for (const file of ['App.html', 'Shell.html', 'Index.html', 'LoginView.html', 'HelpView.html']) assert.doesNotMatch(read(file), /in beta|renderBetaNotice|dismiss-beta|BETA_/, file);
   const page = loadFrontend();
-  assert.equal(page.betaNotice.hidden, false);
-  assert.equal(textOf(page.betaNotice.innerHTML), 'ChoreNest is in beta. Some issues may take longer to fix while the admin is away. Thanks for your patience! Got it');
-  assert.deepEqual(page.betaNotice.innerHTML.match(/<button[^>]*>/g), ['<button class="button button-quiet" type="button" data-action="dismiss-beta">']);
-  page.betaClick('something-else');
-  assert.equal(page.betaNotice.hidden, false, 'only Got it dismisses it');
-
-  page.betaClick('dismiss-beta');
-  assert.equal(page.betaNotice.hidden, true);
-  assert.equal(page.betaNotice.innerHTML, '');
-  assert.equal(page.storage.get(BETA_KEY), 'dismissed');
-  assert.deepEqual(page.calls, ['getRotationSchedule'], 'it is only remembered in this browser');
+  page.succeed(schedule());
+  assert.doesNotMatch(textOf(page.app.innerHTML), /beta/i);
+  assert.equal(page.welcomeCard.hidden, true, 'a returning member sees no card at all');
 });
 
-test('a dismissed notice stays away on later visits, and still works when browser storage is blocked', () => {
-  const first = loadFrontend();
-  first.betaClick('dismiss-beta');
-  const again = loadFrontend({ storage: first.storage });
-  assert.equal(again.betaNotice.hidden, true);
-  assert.equal(again.betaNotice.innerHTML, '');
-
-  const other = loadFrontend({ storage: new Map([[BETA_KEY, 'something else']]) });
-  assert.equal(other.betaNotice.hidden, false, 'only a real dismissal counts');
-
-  // Without storage the session lasts for this visit only: sign in, then the notice shows and can be dismissed.
+test('with browser storage blocked the session is kept in memory for the visit', () => {
   const blocked = loadFrontend({ storageBlocked: true });
-  assert.equal(blocked.betaNotice.hidden, true, 'not on the sign-in screen');
   blocked.authInputs['sign-in-username'].value = 'hari';
   blocked.authInputs['sign-in-password'].value = 'a long enough passphrase';
   blocked.authSubmit('sign-in');
   blocked.succeed({ ok: true, session: { token: 'token-visit', expires_at: FAR_FUTURE }, viewer: viewerOf('Hari') });
   assert.equal(blocked.signedIn(), true);
   assert.deepEqual(blocked.callArguments[1], [{ token: 'token-visit' }], 'the session is kept in memory');
-  assert.equal(blocked.betaNotice.hidden, false);
-  blocked.betaClick('dismiss-beta');
-  assert.equal(blocked.betaNotice.hidden, true, 'dismissed for this visit');
 });
 
 test('the profile entry shows the signed-in name and role, as the server reports them', () => {
@@ -2443,7 +2417,7 @@ test('hostile roommate names are escaped in the profile entry and dialog', () =>
   assert.match(page.profileButton.innerHTML, /&lt;img/);
 });
 
-test('the shell grants nothing and sends nothing: no server calls, storage only for the Beta notice', () => {
+test('the shell grants nothing and sends nothing: no server calls, and no storage', () => {
   const shell = read('Shell.html');
   assert.doesNotMatch(shell, /google\.script|selectedRoommateId|localStorage/);
   assert.match(shell, /Data in, HTML strings out/);
@@ -4540,25 +4514,12 @@ const signedInPage = (extra = {}) => {
   return page;
 };
 
-test('closing and reopening the app keeps the person signed in and asks the browser to keep the storage', () => {
+test('closing and reopening the app keeps the person signed in', () => {
   const first = signedInPage();
   assert.equal(JSON.parse(first.storage.get(SESSION_KEY)).token, 'token-kept');
-  assert.equal(first.durable.asked, 1);
   const reopened = loadFrontend({ as: null, storage: first.storage }); // the same storage, a new page
   assert.deepEqual(reopened.callArguments[0], [{ token: 'token-kept' }], 'the stored session is used straight away');
   assert.equal(reopened.authInputs['sign-in-username'].value, '', 'no sign-in form was needed');
-});
-
-test('with localStorage blocked, a refresh keeps the session from the tab copy and Sign out removes it', () => {
-  const tabStore = new Map();
-  const first = signedInPage({ storageBlocked: true, tabStore });
-  assert.equal(JSON.parse(tabStore.get(SESSION_KEY)).token, 'token-kept');
-  const refreshed = loadFrontend({ as: null, storageBlocked: true, tabStore });
-  assert.deepEqual(refreshed.callArguments[0], [{ token: 'token-kept' }]);
-  refreshed.succeed(schedule());
-  refreshed.profileClick('sign-out');
-  assert.equal(tabStore.has(SESSION_KEY), false);
-  assert.equal(first.storage.has(SESSION_KEY), false);
 });
 
 test('with no storage at all the session lasts for this visit and nothing throws', () => {
@@ -4567,14 +4528,79 @@ test('with no storage at all the session lasts for this visit and nothing throws
   assert.deepEqual(page.callArguments[page.calls.length - 1], [{ token: 'token-kept' }]);
 });
 
-test('a stored session that ran out says so once, is forgotten and no request is made', () => {
+test('a stored session that ran out goes to sign-in without any request', () => {
   const storage = new Map([[SESSION_KEY, JSON.stringify({ token: 'old', expires_at: '2000-01-01T00:00:00.000Z' })]]);
   const page = loadFrontend({ as: null, storage });
   assert.deepEqual(page.calls, []);
-  assert.match(page.authScreen.innerHTML, /Your session has ended/);
-  assert.equal(storage.has(SESSION_KEY), false);
-  const again = loadFrontend({ as: null, storage });
-  assert.doesNotMatch(again.authScreen.innerHTML, /Your session has ended/);
+  assert.equal(page.signedIn(), false);
+});
+
+test('leaving the app and coming back keeps the person signed in, whatever else is going on', () => {
+  const page = loadFrontend({ as: 'Jijo' });
+  page.succeed(schedule());
+  const calls = page.calls.length;
+  page.setHidden(true);
+  page.setHidden(false);
+  assert.equal(page.calls.length, calls, 'coming back asks nothing and changes nothing');
+  assert.equal(JSON.parse(page.storage.get(SESSION_KEY)).token, 'token-Jijo');
+  assert.equal(page.authScreen.innerHTML, '');
+  assert.equal(page.welcomeCard.hidden, true);
+});
+
+test('coming back to a reopened page with the welcome moved over from this browser keeps the session, even if that call is refused as busy', () => {
+  const storage = new Map([[legacyWelcomeKey('Jijo'), 'dismissed']]);
+  const page = firstVisit('Jijo', { storage });
+  page.succeedCall(page.calls.indexOf('dismissWelcome'), { ok: false, error: { code: 'BUSY', message: 'x' } });
+  page.setHidden(true);
+  page.setHidden(false);
+  assert.equal(JSON.parse(page.storage.get(SESSION_KEY)).token, 'token-Jijo');
+  assert.equal(page.authScreen.innerHTML, '');
+});
+
+test('a late refusal for an earlier session cannot end a newer one', () => {
+  const page = loadFrontend({ as: 'Jijo' });
+  const first = page.calls.length - 1; // the schedule request of the restored session
+  page.profileClick('sign-out');
+  page.authInputs['sign-in-username'].value = 'jijo';
+  page.authInputs['sign-in-password'].value = 'a long enough passphrase';
+  page.authSubmit('sign-in');
+  page.succeed({ ok: true, session: { token: 'token-second', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo') });
+  page.succeedCall(first, { ok: false, error: { code: 'UNAUTHENTICATED', message: 'x' } });
+  assert.equal(JSON.parse(page.storage.get(SESSION_KEY)).token, 'token-second');
+});
+
+test('DEV diagnostics say whether storage kept the session and what the server refused, and never show the token', () => {
+  const stored = loadFrontend({ as: 'Jijo' });
+  stored.succeed({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'x', reason: 'inactive' } });
+  let panel = textOf(stored.authScreen.innerHTML);
+  assert.match(panel, /Diagnostics \(DEV only\)/);
+  assert.match(panel, /localStorage works/);
+  assert.match(panel, /Stored session at start found/);
+  assert.match(panel, /Last server refusal UNAUTHENTICATED \(inactive\)/);
+  assert.doesNotMatch(stored.authScreen.innerHTML, /token-Jijo/);
+  // A later load with the same storage: the earlier visit and the refusal survived, so the storage itself is working.
+  const again = loadFrontend({ as: null, storage: stored.storage });
+  panel = textOf(again.authScreen.innerHTML);
+  assert.match(panel, /Stored session at start none stored/);
+  assert.match(panel, /Earlier visit kept \d+ min ago, signed out/);
+  assert.match(panel, /Last server refusal UNAUTHENTICATED \(inactive\)/);
+  // Nothing but facts about the device is ever stored.
+  assert.deepEqual(Object.keys(JSON.parse(again.storage.get('chorenest-diag'))).sort(), ['at', 'rejected', 'signed_in']);
+  assert.doesNotMatch(again.storage.get('chorenest-diag'), /token|password|Jijo/);
+});
+
+test('DEV diagnostics report blocked storage, and a visit away is remembered', () => {
+  const blocked = loadFrontend({ as: null, storageBlocked: true });
+  assert.match(textOf(blocked.authScreen.innerHTML), /localStorage blocked/);
+  const page = loadFrontend({ as: 'Jijo' });
+  page.setHidden(true);
+  assert.equal(JSON.parse(page.storage.get('chorenest-diag')).signed_in, true);
+});
+
+test('PROD shows no diagnostics and stores nothing for them', () => {
+  const prod = loadFrontend({ as: null, environment: 'PROD' });
+  assert.doesNotMatch(prod.authScreen.innerHTML, /Diagnostics/);
+  assert.equal(prod.storage.has('chorenest-diag'), false);
 });
 
 test('a network failure never ends a stored session', () => {

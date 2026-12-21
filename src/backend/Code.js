@@ -26,7 +26,7 @@ function doGet_(event) {
 
 /**
  * The tab icon. Apps Script only takes an https URL for it (the page runs in a sandboxed frame, so a <link> inside it
- * does nothing), so it stays off until the Script Property FAVICON_URL names one; docs/brand/favicon.png is the image.
+ * does nothing), so it stays off until the Script Property FAVICON_URL names one; docs/brand/icon-512.png is the image (one opaque PNG, scaled by the browser for the tab and the Home Screen).
  * Whatever is set, an icon problem must never stop the page from loading.
  */
 function withFavicon_(output) {

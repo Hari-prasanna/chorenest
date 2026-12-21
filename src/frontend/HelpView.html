@@ -64,9 +64,9 @@ function renderHelpDialog() {
     '<div class="dialog-actions"><button class="button" type="button" data-action="help-close" autofocus>Close</button></div></div>';
 }
 
-// The one-time welcome card, drawn like the Beta notice. `viewer` names the member.
+// The one-time welcome card. `viewer` names the member.
 function renderWelcomeCard(viewer) {
-  return '<div class="beta-notice-body"><div class="welcome-text"><p><strong>Welcome to ChoreNest, ' + escapeHtml(displayName(viewer)) + '.</strong></p>' +
+  return '<div class="notice-card-body"><div class="welcome-text"><p><strong>Welcome to ChoreNest, ' + escapeHtml(displayName(viewer)) + '.</strong></p>' +
     '<ul class="welcome-list">' +
     '<li>Schedule shows whose turn it is. When it is yours, tap Mark as cleaned.</li>' +
     '<li>Plans is for vacations and swaps. History lists every cleaning.</li>' +

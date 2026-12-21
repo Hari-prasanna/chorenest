@@ -30,8 +30,7 @@
       </nav>
       <div class="scroll" id="scroll" data-view="schedule">
       <section class="auth-screen" id="auth-screen" aria-live="polite"></section>
-      <aside class="beta-notice" id="beta-notice" aria-label="Beta notice" hidden></aside>
-      <aside class="beta-notice welcome-card" id="welcome-card" aria-label="Welcome" hidden></aside>
+      <aside class="notice-card welcome-card" id="welcome-card" aria-label="Welcome" hidden></aside>
       <main id="main-content" hidden>
         <div id="panel-schedule" data-settled="false">
           <div id="app" aria-live="polite" aria-busy="true"></div>
@@ -70,6 +69,7 @@
     <?!= include_('frontend/MemberView') ?>
     <?!= include_('frontend/PhotoView') ?>
     <?!= include_('frontend/Session') ?>
+    <?!= include_('frontend/Diagnostics') ?>
     <?!= include_('frontend/LoginView') ?>
     <?!= include_('frontend/AdminView') ?>
     <?!= include_('frontend/MonitoringView') ?>
