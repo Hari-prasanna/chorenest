@@ -233,19 +233,6 @@ test('the schedule response contains only what the page needs', () => {
   assert.doesNotMatch(json, /DEV|PROD|SPREADSHEET|ENVIRONMENT|log_id|created_at/);
 });
 
-test('DEV tells the page why a session was refused, from a fixed list; PROD never does', () => {
-  const refused = (project, token) => plain(project.get('getRotationSchedule')({ token }));
-  const dev = webApp(database());
-  const good = asSignedIn(dev).token;
-  assert.equal(refused(dev, 'v1.abc.def').error.reason, 'bad signature');
-  assert.equal(refused(dev, '').error.reason, 'no session token');
-  assert.equal(refused(webApp(database({ sheets: { ROOMMATES: [fixtureSheet('ROOMMATES')[0]] } })), good).error.reason, 'account unavailable');
-  const later = webApp(database(), { now: new Date(NOW.getTime() + 62 * 24 * 60 * 60 * 1000) });
-  assert.equal(refused(later, good).error.reason, 'inactive');
-  const prod = webApp(database(), { environment: 'PROD' });
-  assert.equal('reason' in refused(prod, 'v1.abc.def').error, false);
-});
-
 test('every failure shows a fixed message by code, and no internal detail ever reaches the browser', () => {
   const secret = 'Service Spreadsheets failed at row 9 of 1AbC-secret';
   const broken = database();
@@ -274,8 +261,7 @@ test('every failure shows a fixed message by code, and no internal detail ever r
     // Only a data problem after a valid sign-in also says who is signed in.
     assert.deepEqual(Object.keys(result).filter((key) => key !== 'viewer'), ['ok', 'error'], code);
     assert.equal('viewer' in result, code === 'ROTATION_DATA_INVALID' || code === 'ROTATION_EMPTY', code);
-    const { request_id: reference, reason, ...error } = result.error; // a server fault also carries its request reference; DEV adds a short reason to a refused session
-    assert.ok(reason === undefined || (code === 'UNAUTHENTICATED' && /^[a-z ]{1,30}$/.test(reason)), code);
+    const { request_id: reference, ...error } = result.error; // a server fault also carries its request reference
     assert.ok(reference === undefined || /^[0-9a-f]{12}$/.test(reference), code);
     assert.deepEqual({ ok: result.ok, error }, { ok: false, error: { code, message: messages[code] } }, code);
     assert.doesNotMatch(result.error.message, leak, code);

@@ -1,7 +1,7 @@
 const ALLOWED_ENVIRONMENTS = ['DEV', 'PROD'];
 const LOCK_WAIT_MS = 10000;
 // The release label the page shows in feedback, so a report says which version it came from. Change it with each release.
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 /**
  * Returns the environment name from the ENVIRONMENT Script Property.

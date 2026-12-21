@@ -357,7 +357,6 @@ function loadFrontend({ storage = new Map(), systemDark = false, storageBlocked 
   vm.runInContext(scriptOf('MemberView.html'), context);
   vm.runInContext(scriptOf('PhotoView.html'), context);
   vm.runInContext(scriptOf('Session.html'), context);
-  vm.runInContext(scriptOf('Diagnostics.html'), context);
   vm.runInContext(scriptOf('LoginView.html'), context);
   vm.runInContext(scriptOf('AdminView.html'), context);
   vm.runInContext(scriptOf('MonitoringView.html'), context);
@@ -930,7 +929,6 @@ test('the page includes only frontend files that exist', () => {
     'frontend/MemberView',
     'frontend/PhotoView',
     'frontend/Session',
-    'frontend/Diagnostics',
     'frontend/LoginView',
     'frontend/AdminView',
     'frontend/MonitoringView',
@@ -958,7 +956,7 @@ test('a first visit starts in Dark, whatever the system says, and it is applied 
   const first = loadFrontend({ as: null });
   assert.equal(first.themeAtLoad, 'dark');
   assert.deepEqual(first.pressed(), { light: 'false', dark: 'true', system: 'false' });
-  assert.deepEqual([...first.storage.keys()].filter((key) => key !== 'chorenest-diag'), [], 'the default is not saved: it is only a starting point');
+  assert.equal(first.storage.size, 0, 'the default is not saved: it is only a starting point');
   first.setSystemDark(true);
   first.setSystemDark(false);
   assert.equal(first.theme(), 'dark', 'the default does not follow the system');
@@ -1291,7 +1289,7 @@ test('signed out, the page shows only the sign-in card and asks the server for n
   assert.equal(page.mainContent.hidden, true);
   assert.equal(page.profileButton.hidden, true);
   assert.match(page.authScreen.innerHTML, /^<section class="card auth-card" aria-labelledby="auth-title"><div class="auth-logo" role="img" aria-label="ChoreNest"><\/div><div class="auth-head">/, 'the full logo heads the sign-in card');
-  assert.match(textOf(page.authScreen.innerHTML), /^Welcome home Sign in to see whose turn it is\. Username Password Show Sign in Forgot password\? Have an invitation\? Create your account Diagnostics \(DEV only\) /);
+  assert.match(textOf(page.authScreen.innerHTML), /^Welcome home Sign in to see whose turn it is\. Username Password Show Sign in Forgot password\? Have an invitation\? Create your account$/);
   assert.match(page.authScreen.innerHTML, /autocomplete="username"/);
   assert.match(page.authScreen.innerHTML, /type="password" autocomplete="current-password"/);
   assert.equal(page.authInputs['sign-in-username'].focused, 1);
@@ -4567,41 +4565,6 @@ test('a late refusal for an earlier session cannot end a newer one', () => {
   page.succeed({ ok: true, session: { token: 'token-second', expires_at: FAR_FUTURE }, viewer: viewerOf('Jijo') });
   page.succeedCall(first, { ok: false, error: { code: 'UNAUTHENTICATED', message: 'x' } });
   assert.equal(JSON.parse(page.storage.get(SESSION_KEY)).token, 'token-second');
-});
-
-test('DEV diagnostics say whether storage kept the session and what the server refused, and never show the token', () => {
-  const stored = loadFrontend({ as: 'Jijo' });
-  stored.succeed({ ok: false, error: { code: 'UNAUTHENTICATED', message: 'x', reason: 'inactive' } });
-  let panel = textOf(stored.authScreen.innerHTML);
-  assert.match(panel, /Diagnostics \(DEV only\)/);
-  assert.match(panel, /localStorage works/);
-  assert.match(panel, /Frame origin unknown Parent origin unknown/, 'the fake page has no location; the real one shows its origins');
-  assert.match(panel, /Stored session at start found/);
-  assert.match(panel, /Last server refusal UNAUTHENTICATED \(inactive\)/);
-  assert.doesNotMatch(stored.authScreen.innerHTML, /token-Jijo/);
-  // A later load with the same storage: the earlier visit and the refusal survived, so the storage itself is working.
-  const again = loadFrontend({ as: null, storage: stored.storage });
-  panel = textOf(again.authScreen.innerHTML);
-  assert.match(panel, /Stored session at start none stored/);
-  assert.match(panel, /Earlier visit kept \d+ min ago, signed out/);
-  assert.match(panel, /Last server refusal UNAUTHENTICATED \(inactive\)/);
-  // Nothing but facts about the device is ever stored.
-  assert.deepEqual(Object.keys(JSON.parse(again.storage.get('chorenest-diag'))).sort(), ['at', 'rejected', 'signed_in']);
-  assert.doesNotMatch(again.storage.get('chorenest-diag'), /token|password|Jijo/);
-});
-
-test('DEV diagnostics report blocked storage, and a visit away is remembered', () => {
-  const blocked = loadFrontend({ as: null, storageBlocked: true });
-  assert.match(textOf(blocked.authScreen.innerHTML), /localStorage blocked/);
-  const page = loadFrontend({ as: 'Jijo' });
-  page.setHidden(true);
-  assert.equal(JSON.parse(page.storage.get('chorenest-diag')).signed_in, true);
-});
-
-test('PROD shows no diagnostics and stores nothing for them', () => {
-  const prod = loadFrontend({ as: null, environment: 'PROD' });
-  assert.doesNotMatch(prod.authScreen.innerHTML, /Diagnostics/);
-  assert.equal(prod.storage.has('chorenest-diag'), false);
 });
 
 test('a network failure never ends a stored session', () => {

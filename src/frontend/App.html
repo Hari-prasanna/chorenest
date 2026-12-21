@@ -122,7 +122,7 @@ function errorCodeOf(result) {
 function handleSessionRefusal(result) {
   const code = errorCodeOf(result);
   if (SESSION_END_CODES.indexOf(code) !== -1) {
-    endSession(code, result);
+    endSession(code);
     return true;
   }
   if (code === 'PASSWORD_CHANGE_REQUIRED') {
@@ -151,7 +151,7 @@ function showSignIn(message, username, notice, retrySignOut) {
   resetFlow = null;
   registerDraft = null;
   setSignedIn(false);
-  authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '', notice: notice || '', retry: retrySignOut === true }) + diagHtml();
+  authScreen.innerHTML = renderSignIn({ username: username || '', message: message || '', notice: notice || '', retry: retrySignOut === true });
   focusById(username ? 'sign-in-password' : 'sign-in-username');
 }
 
@@ -392,8 +392,7 @@ function closeDialogs() {
   pendingEnd = null;
 }
 
-function endSession(code, result) {
-  diagRejected(code, result);
+function endSession(code) {
   clearSession();
   resetSignedInState();
   showSignIn(authMessage(code));
@@ -571,7 +570,6 @@ function cancelTelegram() {
 }
 
 document.addEventListener('visibilitychange', function () {
-  diagTouch();
   if (!document.hidden) checkTelegram(true);
 });
 
@@ -643,7 +641,7 @@ function changePassword() {
         return;
       }
       if (SESSION_END_CODES.indexOf(errorCodeOf(result)) !== -1) {
-        endSession(errorCodeOf(result), result);
+        endSession(errorCodeOf(result));
         return;
       }
       showPasswordChange(withReference(authMessage(errorCodeOf(result)), result));
@@ -3216,7 +3214,6 @@ dialogElement.addEventListener('click', function (event) {
 writeStored(LEGACY_PICK_KEY, null); // the old unverified name pick is no longer used
 bindThemeToggle(document.getElementById('theme-toggle'));
 // A stored session is tried straight away: the schedule answer says who is signed in, or sends the page to sign-in.
-diagNote();
 if (readSession()) enterApp();
 else if (inviteFromLink) startRegister(); // a personal invitation link opens the sign-up form with its code filled in
 else showSignIn('');
